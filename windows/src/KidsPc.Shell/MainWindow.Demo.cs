@@ -37,6 +37,15 @@ public partial class MainWindow
             case "power":
                 OpenPower(this, new RoutedEventArgs());
                 break;
+            case "stuck":    // Ctrl+Shift+Esc with a frozen game
+                ShowStuck((IntPtr)102);
+                break;
+            case "sound":    // the bar's Sound list
+                _bar?.ShowSound();
+                break;
+            case "stores":   // the bar's list of game stores, open
+                _bar?.ShowStores();
+                break;
             case "themes":
                 OpenThemes(this, new RoutedEventArgs());
                 break;

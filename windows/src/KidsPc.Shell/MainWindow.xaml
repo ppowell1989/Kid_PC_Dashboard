@@ -268,6 +268,37 @@
       </Grid>
     </Grid>
 
+    <!-- ======================= Something stuck? (Ctrl+Shift+Esc, the bar's Help, or a game that stops responding) =======================
+         Close a frozen program, or send Mom and Dad a picture of the screen. Built in MainWindow.Stuck.cs. -->
+    <Grid x:Name="StuckOverlay" Background="{DynamicResource Scrim}" Visibility="Collapsed">
+      <Grid Width="640" HorizontalAlignment="Center" VerticalAlignment="Center">
+        <Border Style="{DynamicResource Shadow}"/>
+        <Border Style="{DynamicResource CardBox}" Padding="30,26,30,26">
+          <StackPanel>
+            <TextBlock x:Name="StuckTitle" FontSize="30" FontFamily="{DynamicResource Headline}" Foreground="{DynamicResource Text}" Text="Something stuck?"/>
+            <TextBlock x:Name="StuckSub" FontSize="18" Foreground="{DynamicResource Muted}" Margin="0,6,0,18" TextWrapping="Wrap"
+                       Text="Close a program that froze. Anything the game saved is safe."/>
+            <ScrollViewer MaxHeight="360" VerticalScrollBarVisibility="Auto" Margin="0,0,0,8">
+              <StackPanel x:Name="StuckList"/>
+            </ScrollViewer>
+            <TextBlock x:Name="StuckStatus" FontSize="16" Foreground="{DynamicResource Muted}" Margin="2,4,0,14" TextWrapping="Wrap"/>
+            <DockPanel>
+              <Button DockPanel.Dock="Right" Style="{DynamicResource Pill}" Margin="12,0,0,0" Background="{DynamicResource Well}" Foreground="{DynamicResource Muted}"
+                      BorderBrush="{DynamicResource Line}" Content="Back to my games" Click="CloseStuck"/>
+              <Button x:Name="HelpButton" Style="{DynamicResource Pill}" Margin="0" HorizontalAlignment="Left" Click="AskForHelp">
+                <StackPanel Orientation="Horizontal">
+                  <TextBlock Text="&#xE897;" FontFamily="{DynamicResource Icons}" FontSize="19" VerticalAlignment="Center" Margin="0,1,10,0"/>
+                  <TextBlock Text="Get help from Mom or Dad" VerticalAlignment="Center"/>
+                </StackPanel>
+              </Button>
+            </DockPanel>
+            <TextBlock FontSize="14" Foreground="{DynamicResource Muted}" Margin="2,16,0,0" TextWrapping="Wrap"
+                       Text="Tip: if a game ever freezes, hold Ctrl and Shift and press Esc to come back here."/>
+          </StackPanel>
+        </Border>
+      </Grid>
+    </Grid>
+
     <!-- ======================= Chat (above the lock screen, so he can always reach Mom and Dad) =======================
          Family, his brothers, and each friend a parent invited. Built in MainWindow.Chat.cs. -->
     <Grid HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,44,40">

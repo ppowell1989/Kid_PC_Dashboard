@@ -68,6 +68,8 @@ public sealed record Rules(
     string? Timezone = null,
     // Skylight chore points he can spend on extra time; null when a parent hasn't linked Skylight for him.
     PointsOffer? Points = null,
+    // Minutes a game keeps going after his time runs out mid-game, to finish the match or save (0: off).
+    [property: JsonPropertyName("grace_minutes")] int GraceMinutes = 0,
     // Games a parent asked to take off this PC (they stay approved). Retry is the round, as for installs.
     List<InstallItem>? Uninstalls = null);
 
@@ -109,7 +111,9 @@ public sealed record ShellState(Rules? Rules, List<int> InstalledGameIds, bool L
     List<Nudge>? Nudges = null,
     Dictionary<int, string>? Installing = null,    // game id -> a few words for its tile while it installs by itself, e.g. "Downloading 45%"
     Dictionary<int, int>? InstallPercent = null,   // game id -> how far its download is, for the bar on its tile (only when known)
-    List<string>? SignInNeeded = null);            // stores (steam, battlenet, epic, minecraft) waiting for someone at the PC (sign in, or press Install): their windows stay on screen
+    List<string>? SignInNeeded = null,            // stores (steam, battlenet, epic, minecraft) waiting for someone at the PC (sign in, or press Install): their windows stay on screen
+    // Time ran out while he was in a game: it keeps going until this moment so he can finish (see Rules.GraceMinutes).
+    DateTimeOffset? GraceUntil = null);
 
 /// <summary>Reply to an install request: either the helper did it, or the shell should open a launcher URI.</summary>
 public sealed record InstallResult(string Action, string? Uri, string Message, string? Args = null);

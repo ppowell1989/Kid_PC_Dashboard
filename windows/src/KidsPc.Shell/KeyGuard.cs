@@ -26,7 +26,11 @@ public static class KeyGuard
     private static extern IntPtr GetModuleHandle(string? name);
 
     private const int WH_KEYBOARD_LL = 13;
-    private const int VK_ESCAPE = 0x1B, VK_CONTROL = 0x11, VK_LWIN = 0x5B, VK_RWIN = 0x5C;
+    private const int VK_ESCAPE = 0x1B, VK_CONTROL = 0x11, VK_SHIFT = 0x10, VK_LWIN = 0x5B, VK_RWIN = 0x5C;
+    private const int WM_KEYDOWN = 0x100, WM_SYSKEYDOWN = 0x104;
+
+    /// <summary>Ctrl+Shift+Esc was pressed: the kid screen shows "Something stuck?".</summary>
+    public static event Action? StuckKeys;
 
     private static HookProc? _proc;     // kept so the delegate is not collected while Windows still calls it
     private static IntPtr _hook;
@@ -50,6 +54,14 @@ public static class KeyGuard
         {
             var key = Marshal.ReadInt32(lParam);    // KBDLLHOOKSTRUCT.vkCode
             if (key is VK_LWIN or VK_RWIN) return 1;
+            // Ctrl+Shift+Esc (Task Manager on other PCs): "something is stuck". Seen here even when a game has frozen,
+            // because this hook runs in the shell, not in the game.
+            if (key == VK_ESCAPE && (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0 && (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0)
+            {
+                if ((int)wParam is WM_KEYDOWN or WM_SYSKEYDOWN)
+                    System.Windows.Application.Current?.Dispatcher.BeginInvoke(() => StuckKeys?.Invoke());
+                return 1;
+            }
             if (key == VK_ESCAPE && (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0) return 1;
         }
         return CallNextHookEx(_hook, code, wParam, lParam);
