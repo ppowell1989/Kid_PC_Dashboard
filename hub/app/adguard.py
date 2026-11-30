@@ -18,7 +18,7 @@ log = logging.getLogger("hub.adguard")
 # Domains that are noise rather than "a site he visited".
 NOISE_SUFFIXES = (
     "steamserver.net", "steamcontent.com", "steampowered.com", "blizzard.com", "battle.net",
-    "epicgames.com", "epicgames.dev", "unrealengine.com",
+    "epicgames.com", "epicgames.dev", "unrealengine.com", "minecraft.net", "mojang.com", "minecraftservices.com",
     "microsoft.com", "windowsupdate.com", "msftconnecttest.com", "nvidia.com", "gstatic.com",
     "googleapis.com", "doubleclick.net", "local", "arpa",
 )

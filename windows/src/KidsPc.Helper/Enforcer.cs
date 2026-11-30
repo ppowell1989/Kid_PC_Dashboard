@@ -16,7 +16,7 @@ public sealed class Enforcer(EventQueue events, ILogger<Enforcer> log)
         foreach (var p in activity.Processes)
         {
             var reason = locked ? "time is up"
-                : p.Kind is "steam" or "battlenet" or "epic" && p.Approved is null ? "game not approved"
+                : p.Kind is "steam" or "battlenet" or "epic" or "minecraft" && p.Approved is null ? "game not approved"
                 : p.Kind == "browser" ? "only Chrome is allowed"
                 : p.Kind == "tool" ? "not for the kid's account"
                 : null;

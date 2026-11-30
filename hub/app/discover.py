@@ -20,6 +20,8 @@ DEFAULT_CAP = "E10+"
 # (shelf title, [(launcher, launch_ref, title, fallback ESRB)]). Steam ids are the store app id.
 SHELVES: list[tuple[str, list[tuple[str, str, str, str]]]] = [
     ("Build and create", [
+        ("minecraft", "java", "Minecraft: Java Edition", "E10+"),
+        ("minecraft", "bedrock", "Minecraft for Windows", "E10+"),
         ("steam", "413150", "Stardew Valley", "E10+"),
         ("steam", "220200", "Kerbal Space Program", "E"),
         ("steam", "493340", "Planet Coaster", "E"),

@@ -34,7 +34,7 @@ public static class Launcher
 
     public static bool LaunchGame(Game g)
     {
-        if (g.Launcher is "steam" or "battlenet" or "epic") KidOpenedStoreAt = DateTimeOffset.Now;
+        if (g.Launcher is "steam" or "battlenet" or "epic" or "minecraft") KidOpenedStoreAt = DateTimeOffset.Now;
         return Try(g.Title, () => StartGame(g));
     }
 
@@ -53,6 +53,12 @@ public static class Launcher
                 // Straight to the launcher with its own link, like steam:// to steam.exe: the protocol may be registered
                 // only for the account that installed it. silent=true keeps the launcher in the background.
                 StartEpic(Epic.LaunchUri(g.LaunchRef));
+                break;
+            case "minecraft":
+                // Bedrock starts straight from its own link once it is installed. Java has no way in from outside the
+                // launcher: it opens on his screen and he presses Play (it remembers the edition he played last).
+                if (g.LaunchRef.Equals("bedrock", StringComparison.OrdinalIgnoreCase) && TryOpen(Minecraft.BedrockUri)) break;
+                Process.Start(new ProcessStartInfo(Minecraft.LauncherExe) { UseShellExecute = false })?.Dispose();
                 break;
             case "gamepass":
                 // launch_ref is the app's AUMID, e.g. Microsoft.MinecraftUWP_8wekyb3d8bbwe!App
@@ -127,6 +133,10 @@ public static class Launcher
                     // The Epic launcher's own Install box for a game a parent approved. Someone at the PC presses Install once.
                     StartEpic(Epic.InstallUri(n.Arg));
                     break;
+                case "minecraft_start" when Minecraft.LauncherInstalled:
+                    // The Minecraft Launcher on his screen: for a sign-in, or to press Play/Install once so it downloads the game.
+                    Process.Start(new ProcessStartInfo(Minecraft.LauncherExe) { UseShellExecute = false })?.Dispose();
+                    break;
                 case "battlenet_install" when File.Exists(BattleNet) && !string.IsNullOrWhiteSpace(n.Arg):
                     Process.Start(new ProcessStartInfo(BattleNet, $"--exec=\"install {n.Arg}\"") { UseShellExecute = false })?.Dispose();   // GUESS: Battle.net CLI verb
                     break;
@@ -134,13 +144,6 @@ public static class Launcher
         }
         catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"nudge {n.Kind} failed: {ex.Message}"); }
     }
-
-    // GUESS: where the Minecraft Launcher's installer puts it (PR 47 adds the full Minecraft support).
-    private static readonly string[] MinecraftLaunchers =
-    [
-        @"C:\Program Files (x86)\Minecraft Launcher\MinecraftLauncher.exe",
-        @"C:\Program Files\Minecraft Launcher\MinecraftLauncher.exe",
-    ];
 
     /// <summary>The stores he can open from the bar, in the order they are listed, with their names.</summary>
     public static readonly (string Id, string Name)[] Stores =
@@ -152,7 +155,7 @@ public static class Launcher
         "steam" => File.Exists(Steam) ? Steam : null,
         "battlenet" => File.Exists(BattleNet) ? BattleNet : null,
         "epic" => Epic.LauncherInstalled ? Epic.LauncherExe : null,
-        "minecraft" => MinecraftLaunchers.FirstOrDefault(File.Exists),
+        "minecraft" => Minecraft.LauncherInstalled ? Minecraft.LauncherExe : null,
         _ => null,
     };
 
@@ -182,6 +185,13 @@ public static class Launcher
         var psi = new ProcessStartInfo(Epic.LauncherExe) { UseShellExecute = false };
         psi.ArgumentList.Add(uri);
         Process.Start(psi)?.Dispose();
+    }
+
+    /// <summary>Opens a link with whatever app Windows has for it; false when nothing is registered for it.</summary>
+    private static bool TryOpen(string uri)
+    {
+        try { Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true })?.Dispose(); return true; }
+        catch (System.ComponentModel.Win32Exception) { return false; }
     }
 
     private static void Open(string uri)

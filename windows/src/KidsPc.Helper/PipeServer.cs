@@ -221,6 +221,12 @@ public sealed class PipeServer(HttpClient http, DeviceConfig cfg, StateCache cac
             case "epic":
                 if (LauncherMissing("epic", "Epic Games", game) is { } noEpic) return noEpic;
                 return new("uri", Epic.InstallUri(game.LaunchRef), "The Epic Games app will download it. Press Install there.");
+            case "minecraft":
+                // The launcher downloads Minecraft itself when he presses Play (Java) or Install (Bedrock) in it.
+                if (LauncherMissing("minecraft", "The Minecraft Launcher", game) is { } noMinecraft) return noMinecraft;
+                return new("exec", Minecraft.LauncherExe, game.LaunchRef.Equals("bedrock", StringComparison.OrdinalIgnoreCase)
+                    ? "The Minecraft Launcher will download it. Pick Minecraft for Windows there and press Install."
+                    : "The Minecraft Launcher will download it. Press Play there.");
             case "gamepass":
                 return new("uri", $"ms-windows-store://pdp/?ProductId={game.LaunchRef}", "The Xbox app will download it.");
             case "direct":
