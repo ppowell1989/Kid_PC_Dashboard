@@ -343,6 +343,8 @@ class Heartbeat(BaseModel):
     running: str = ""            # title of the foreground game/app, "" when on the home screen
     active: bool = False         # true when a game or Chrome is in use (counts against time)
     apps: dict[str, AppState] = Field(default_factory=dict)   # managed apps on this PC
+    # Whether each store app on the PC is signed in (true/false; null = can't tell), so the PCs page can offer Sign in.
+    signins: dict[Literal["steam", "battlenet", "epic"], bool | None] | None = None
     game_id: int | None = None   # catalogue id of the game in that title, when it is one
     voice: Literal["", "family", "friends"] = ""   # voice room the shell has open
     # Minutes played while the PC couldn't reach the hub (cable out, Wi-Fi off, hub down). The helper keeps
@@ -463,6 +465,9 @@ def device_heartbeat(hb: Heartbeat, kid: Kid = Depends(current_device), db: DB =
         db.x("INSERT INTO kv(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
              (f"epic_library:{kid.id}", json.dumps(lib)))
     sweep_purchases(db)   # a game a parent was buying that is now in his library or downloading: that purchase is done
+    if hb.signins is not None:
+        db.x("INSERT INTO kv(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+             (f"signins:{kid.id}", json.dumps(hb.signins)))
     if hb.disk_free_gb is not None:
         db.x("INSERT INTO kv(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
              (f"disk_free_gb:{kid.id}", f"{hb.disk_free_gb:.1f}"))
@@ -844,6 +849,7 @@ def parent_overview(parent: str = Depends(current_parent), db: DB = Depends(get_
             "pending": db.one("SELECT COUNT(*) n FROM requests WHERE kid_id=? AND state='pending'", (kid.id,))["n"],
             "apps": db.q("SELECT app,state,detail,at FROM device_apps WHERE kid_id=? ORDER BY app", (kid.id,)),
             "auto_update": auto_update(db, kid.id),
+            "signins": json.loads((db.one("SELECT value FROM kv WHERE key=?", (f"signins:{kid.id}",)) or {}).get("value") or "{}"),
             "installs": install_counts(installs_for(db, settings, kid, rules.local_now(settings.timezone))),
             "flagged_today": db.one("SELECT COUNT(*) n FROM searches WHERE kid_id=? AND flagged=1 AND at >= ?",
                                     (kid.id, rules.day_key(rules.local_now(settings.timezone))))["n"],
@@ -1215,7 +1221,7 @@ def parent_resume(kid_id: str, parent: str = Depends(current_parent), db: DB = D
 
 
 class CommandIn(BaseModel):
-    kind: Literal["message", "restart", "shutdown", "install_app"]
+    kind: Literal["message", "restart", "shutdown", "install_app", "open_signin"]   # open_signin: arg = steam/battlenet/epic
     arg: str = Field(default="", max_length=300)
 
 
@@ -1227,6 +1233,8 @@ def parent_command(kid_id: str, c: CommandIn, parent: str = Depends(current_pare
     # "kidspc" is the kid shell and helper themselves: put the waiting build in now.
     if c.kind == "install_app" and c.arg not in ("steam", "chrome", "battlenet", "epic", "kidspc"):
         raise HTTPException(422, "unknown app")
+    if c.kind == "open_signin" and c.arg not in ("steam", "battlenet", "epic"):
+        raise HTTPException(422, "unknown store")
     cid = db.x("INSERT INTO commands(kid_id,kind,arg,created_by) VALUES(?,?,?,?)", (kid.id, c.kind, c.arg.strip(), parent))
     return {"id": cid}
 

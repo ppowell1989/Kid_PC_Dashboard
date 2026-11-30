@@ -88,7 +88,8 @@ public sealed record InstallItem([property: JsonPropertyName("game_id")] int Gam
 
 /// <summary>Something the helper needs done in the kid's own session, where Steam and Battle.net run as him:
 /// steam_start, steam_restart (so Steam reads a game it was just given), battlenet_install (Arg = product code),
-/// epic_install (Arg = Epic app name: opens the Epic launcher's Install box for it), epic_start (opens it to be signed in).
+/// epic_install (Arg = Epic app name: opens the Epic launcher's Install box for it), epic_start (opens it to be signed in),
+/// steam_signin and battlenet_signin (a parent's Sign in button: the app in the foreground).
 /// The shell carries out each Id once.</summary>
 public sealed record Nudge(string Id, string Kind, string Arg = "");
 

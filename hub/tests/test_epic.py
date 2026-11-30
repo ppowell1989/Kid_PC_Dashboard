@@ -119,6 +119,8 @@ def test_an_older_hub_database_learns_the_epic_launcher():
             launcher TEXT NOT NULL CHECK (launcher IN ('steam','battlenet','gamepass','direct')),
             launch_ref TEXT NOT NULL, rating TEXT DEFAULT '', image_url TEXT DEFAULT '');
         CREATE TABLE approvals (kid_id TEXT NOT NULL, game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE, PRIMARY KEY (kid_id, game_id));
+        CREATE TABLE commands (id INTEGER PRIMARY KEY, kid_id TEXT NOT NULL,
+            kind TEXT NOT NULL CHECK (kind IN ('message','restart','shutdown','install_app')), arg TEXT DEFAULT '');
         INSERT INTO games(title,launcher,launch_ref) VALUES('Portal 2','steam','620');
         INSERT INTO approvals VALUES('adam', 1);
     """)
@@ -128,6 +130,17 @@ def test_an_older_hub_database_learns_the_epic_launcher():
     db.x("INSERT INTO games(title,launcher,launch_ref) VALUES('Fortnite','epic','Fortnite')")
     assert [g["launcher"] for g in db.q("SELECT launcher FROM games ORDER BY id")] == ["steam", "epic"]
     assert db.q("SELECT * FROM approvals")[0]["game_id"] == 1
+    db.x("INSERT INTO commands(kid_id,kind,arg) VALUES('adam','open_signin','epic')")
     with pytest.raises(sqlite3.IntegrityError):
         db.x("INSERT INTO games(title,launcher,launch_ref) VALUES('x','origin','y')")   # the check still holds
     DB(path)   # opening again is a no-op
+
+
+def test_parent_can_open_a_store_sign_in_and_sees_who_is_signed_in(parent):
+    assert parent.post("/api/device/heartbeat", headers=ADAM, json={"signins": {"steam": True, "battlenet": None, "epic": False}}).status_code == 200
+    kid = next(k for k in parent.get("/api/parent/overview").json()["kids"] if k["id"] == "adam")
+    assert kid["signins"] == {"steam": True, "battlenet": None, "epic": False}
+    cid = parent.post("/api/parent/kids/adam/commands", json={"kind": "open_signin", "arg": "epic"}).json()["id"]
+    assert [c["kind"] for c in parent.get("/api/device/rules", headers=ADAM).json()["commands"] if c["id"] == cid] == ["open_signin"]
+    assert parent.post("/api/parent/kids/adam/commands", json={"kind": "open_signin", "arg": "chrome"}).status_code == 422
+    assert parent.post("/api/device/heartbeat", headers=ADAM, json={"signins": {"origin": True}}).status_code == 422

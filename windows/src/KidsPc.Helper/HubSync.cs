@@ -110,7 +110,7 @@ public sealed class HubSync(HttpClient http, DeviceConfig cfg, StateCache cache,
                 var (epicLib, epicKey) = EpicLibraryToSend();
                 var hb = await http.PostAsJsonAsync("/api/device/heartbeat", new { running = activity.Title, active = activity.Active, apps = appStates, game_id = activity.GameId, voice = kidHere ? cache.Voice : "", offline_minutes = owed, games, disk_free_gb = deployer.FreeGb(), computer = Environment.MachineName,
                     steam_account = deployer.SteamAccountHere() is { } sa ? new { id = sa.Id, name = sa.Name, login = sa.Login } : null,
-                    epic_library = epicLib }, ct);
+                    epic_library = epicLib, signins = deployer.SignedIn() }, ct);
                 if (epicLib is not null && hb.IsSuccessStatusCode) _epicSent = (epicKey, DateTimeOffset.Now);
                 if (owed > 0 && hb.IsSuccessStatusCode)
                 {
