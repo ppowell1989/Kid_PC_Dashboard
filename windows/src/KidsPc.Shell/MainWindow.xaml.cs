@@ -21,10 +21,11 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        CoverWholeScreen();
         _poll.Tick += async (_, _) => await RefreshAsync();
         Loaded += async (_, _) =>
         {
-            DrawBackdrop(); await RefreshAsync(); _poll.Start(); StartChat();
+            DrawBackdrop(); StartTaskBar(); await RefreshAsync(); _poll.Start(); StartChat();
             if (App.DemoScene is { } scene) await ShowDemoSceneAsync(scene);
         };
         SizeChanged += (_, _) => DrawBackdrop();
@@ -148,6 +149,7 @@ public partial class MainWindow : Window
         {
             LockOverlay.Visibility = Visibility.Collapsed;
             Topmost = false;
+            _bar?.SetLocked(false);
         }
 
         ShowPoints(rules);
@@ -184,6 +186,7 @@ public partial class MainWindow : Window
         LockAsk.Visibility = canAsk ? Visibility.Visible : Visibility.Collapsed;
         if (!canAsk) LockStatus.Text = "";
         LockOverlay.Visibility = Visibility.Visible;
+        _bar?.SetLocked(true);   // nothing to switch to while locked
         Topmost = true;      // stay above games while locked
         Activate();
     }
@@ -386,7 +389,9 @@ public partial class MainWindow : Window
         var total = Math.Max(1, t.Allowance + t.Granted);
         var left = Math.Clamp((double)t.MinutesLeft / total, 0, 1);
         FuelFill.Width = Math.Round(FuelLane.Width * left);
-        FuelFill.SetResourceReference(Border.BackgroundProperty, t.Warn || left <= 0.12 ? "FuelEmpty" : left <= 0.34 ? "FuelLow" : "FuelOk");
+        var fuel = t.Warn || left <= 0.12 ? "FuelEmpty" : left <= 0.34 ? "FuelLow" : "FuelOk";
+        FuelFill.SetResourceReference(Border.BackgroundProperty, fuel);
+        _bar?.SetTime(TimeLeft.Text, fuel);
     }
 
     // ------------------------------------------------------------------ actions

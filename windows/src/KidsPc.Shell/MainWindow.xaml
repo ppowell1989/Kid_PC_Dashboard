@@ -4,7 +4,8 @@
         Title="Home" WindowStyle="None" ResizeMode="NoResize" WindowState="Maximized"
         Topmost="False" ShowInTaskbar="False" Background="{DynamicResource Bg}"
         FontFamily="{DynamicResource Body}" Foreground="{DynamicResource Text}" UseLayoutRounding="True">
-  <Grid>
+  <!-- Root's bottom margin leaves room for the bar of open programs (MainWindow.TaskBar.cs) -->
+  <Grid x:Name="Root">
     <!-- Soft washes of colour behind everything (drawn in code, MainWindow.Backdrop.cs) -->
     <Canvas x:Name="Backdrop" IsHitTestVisible="False" ClipToBounds="True"/>
 
