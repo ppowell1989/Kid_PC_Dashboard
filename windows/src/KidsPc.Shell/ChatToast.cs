@@ -12,13 +12,17 @@ namespace KidsPc.Shell;
 /// which chat it is in, with a sound. It floats over a game without taking the keyboard away from
 /// it, goes away by itself, and a click on it opens the chat. This is the kid screen's own card, not a Windows
 /// notification (those are switched off for his account).
+///
+/// A parent's message (a sign-in code sent from the dashboard, say) uses the same card while a store window like Epic
+/// is in front: it stays up until it is clicked, so the code can be read and typed into the store without the
+/// home screen jumping over it.
 /// </summary>
 public sealed class ChatToast : Window
 {
     private static ChatToast? _showing;
     private readonly DispatcherTimer _hide = new() { Interval = TimeSpan.FromSeconds(8) };
 
-    private ChatToast(FrameworkElement look, string heading, string text, Action onClick)
+    private ChatToast(FrameworkElement look, string heading, string text, Action onClick, bool stay)
     {
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
@@ -48,23 +52,25 @@ public sealed class ChatToast : Window
 
         MouseLeftButtonUp += (_, _) => { Close(); onClick(); };
         _hide.Tick += (_, _) => Close();
+        if (stay) words.FontSize = 24;
         Closed += (_, _) => { _hide.Stop(); if (_showing == this) _showing = null; };
         Loaded += (_, _) =>
         {
             var area = SystemParameters.WorkArea;
             Left = area.Right - ActualWidth - 20;
             Top = area.Top + 20;
-            _hide.Start();
+            if (!stay) _hide.Start();
         };
     }
 
-    /// <summary>Shows the card (replacing one that is still up) and plays a sound.</summary>
-    public static void Show(FrameworkElement look, string heading, string text, Action onClick)
+    /// <summary>Shows the card (replacing one that is still up) and plays a sound. With <paramref name="stay"/> it
+    /// stays until clicked instead of going away after 8 seconds.</summary>
+    public static void Show(FrameworkElement look, string heading, string text, Action onClick, bool stay = false)
     {
         try
         {
             _showing?.Close();
-            _showing = new ChatToast(look, heading, text, onClick);
+            _showing = new ChatToast(look, heading, text, onClick, stay);
             _showing.Show();
             SystemSounds.Asterisk.Play();
         }
