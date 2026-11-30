@@ -10,7 +10,7 @@ namespace KidsPc.Helper;
 public sealed record AppStatus(string State, string Detail = "");
 
 /// <summary>
-/// Installs the launchers the hub says each PC should have (Steam, Chrome, Battle.net, Epic Games), silently and
+/// Installs the launchers the hub says each PC should have (Steam, Chrome, Battle.net, Epic Games, the Minecraft Launcher), silently and
 /// as SYSTEM, so nobody has to sit at the PC. Reports progress to the hub in every heartbeat.
 /// </summary>
 public sealed class AppInstaller(DeviceConfig cfg, EventQueue events, ILogger<AppInstaller> log)
@@ -54,6 +54,14 @@ public sealed class AppInstaller(DeviceConfig cfg, EventQueue events, ILogger<Ap
             "EpicGamesLauncherInstaller.msi",
             f => new ProcessStartInfo("msiexec.exe", $"/i \"{f}\" /qn /norestart /L*v \"{Path.Combine(Path.GetDirectoryName(f)!, "epic-msi.log")}\""),
             ByHand: "The Epic Games app would not install by itself. Sign in to an admin account on this PC and install it from store.epicgames.com."),
+        // Mojang's Windows installer package for the Minecraft Launcher, silent for the whole PC like Epic's. The launcher
+        // then runs as the kid and keeps games in his own folders (.minecraft), so nothing else needs opening up for him.
+        ["minecraft"] = new("minecraft",
+            () => Minecraft.LauncherExe,
+            () => Minecraft.InstallerUrl,
+            "MinecraftInstaller.msi",
+            f => new ProcessStartInfo("msiexec.exe", $"/i \"{f}\" /qn /norestart /L*v \"{Path.Combine(Path.GetDirectoryName(f)!, "minecraft-msi.log")}\""),
+            ByHand: "The Minecraft Launcher would not install by itself. Sign in to an admin account on this PC and install it from minecraft.net/download."),
     };
 
     private bool _epicFolderReady;
@@ -91,6 +99,31 @@ public sealed class AppInstaller(DeviceConfig cfg, EventQueue events, ILogger<Ap
         catch (Exception ex) { log.LogWarning("could not prepare the Epic games folder: {Msg}", ex.Message); }
     }
 
+    private bool _minecraftFolderReady;
+
+    /// <summary>The Minecraft Launcher installed for the whole PC updates itself (and fetches the Java runtime it plays
+    /// Java Edition with) inside its own folder, while running as the kid, a standard account. GUESS: without write rights
+    /// there it asks for an admin password on its first update. So the kid gets Modify on that folder only, once per start.
+    /// The helper never runs anything from it, and an edition a parent hasn't approved is still closed on sight.</summary>
+    private void PrepareMinecraftFolder()
+    {
+        if (_minecraftFolderReady) return;
+        _minecraftFolderReady = true;
+        try
+        {
+            if (string.IsNullOrEmpty(cfg.KidUser)) return;
+            var dir = new DirectoryInfo(Path.GetDirectoryName(Minecraft.LauncherExe)!);
+            if (!dir.Exists) return;
+            var sid = (SecurityIdentifier)new NTAccount(cfg.KidUser).Translate(typeof(SecurityIdentifier));
+            var acl = dir.GetAccessControl();
+            acl.AddAccessRule(new FileSystemAccessRule(sid, FileSystemRights.Modify,
+                InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+            dir.SetAccessControl(acl);
+            log.LogInformation("Minecraft Launcher folder ready for {Kid}", cfg.KidUser);
+        }
+        catch (Exception ex) { log.LogWarning("could not prepare the Minecraft Launcher folder: {Msg}", ex.Message); }
+    }
+
     private readonly ConcurrentDictionary<string, AppStatus> _status = new();
     private readonly ConcurrentDictionary<string, DateTimeOffset> _lastAttempt = new();
     private readonly HttpClient _download = new() { Timeout = TimeSpan.FromMinutes(20) };
@@ -110,6 +143,7 @@ public sealed class AppInstaller(DeviceConfig cfg, EventQueue events, ILogger<Ap
             {
                 _status[name] = new("installed");
                 if (name == "epic") PrepareEpicFolders();   // also for a launcher a parent installed by hand
+                if (name == "minecraft") PrepareMinecraftFolder();
                 continue;
             }
             if (_lastAttempt.TryGetValue(name, out var last) && DateTimeOffset.Now - last < TimeSpan.FromMinutes(30)) continue;

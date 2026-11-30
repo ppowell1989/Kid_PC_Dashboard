@@ -26,6 +26,8 @@ public sealed record GameInstallStatus(string State, string Detail = "", long Do
 /// and the helper watches the game's folder grow.
 /// Epic: the shell opens the Epic launcher's own Install box for the game (its com.epicgames.launcher:// link), where
 /// someone at the PC presses Install once; the helper follows the launcher's install record and the game's folder.
+/// Minecraft: the shell opens the Minecraft Launcher on the kid's screen, where pressing Play (Java) or Install
+/// (Bedrock) once downloads the game; the helper watches for the game's files.
 /// Installer share ("direct" games): the helper runs the installer itself, silently, as SYSTEM.
 /// What a store needs from a person (signing in once, owning the game) is found and reported in plain words.
 /// </summary>
@@ -113,7 +115,7 @@ public sealed partial class GameDeployer(DeviceConfig cfg, GameLibrary library, 
     public List<string> SignInNeeded()
     {
         lock (_gate)
-            return _status.Where(kv => (kv.Value.State == "needs_signin" || kv.Value.Stage == EpicPress) && _launcherOf.ContainsKey(kv.Key))
+            return _status.Where(kv => (kv.Value.State == "needs_signin" || kv.Value.Stage is EpicPress or MinecraftPlay or MinecraftInstall) && _launcherOf.ContainsKey(kv.Key))
                 .Select(kv => _launcherOf[kv.Key])
                 .Concat(_signInAsked.Where(kv => DateTimeOffset.Now < kv.Value).Select(kv => kv.Key))
                 .Distinct().ToList();
@@ -126,12 +128,13 @@ public sealed partial class GameDeployer(DeviceConfig cfg, GameLibrary library, 
     /// parent.</summary>
     public (bool Ok, string Result) OpenSignIn(string store, bool kidHere)
     {
-        var name = store switch { "steam" => "Steam", "battlenet" => "Battle.net", "epic" => "Epic Games", _ => "" };
+        var name = store switch { "steam" => "Steam", "battlenet" => "Battle.net", "epic" => "Epic Games", "minecraft" => "the Minecraft Launcher", _ => "" };
         if (name == "") return (false, "unknown store");
         var installed = store switch
         {
             "steam" => File.Exists(Path.Combine(cfg.SteamPath, "steam.exe")),
             "battlenet" => File.Exists(cfg.BattleNetPath),
+            "minecraft" => Minecraft.LauncherInstalled,
             _ => Epic.LauncherInstalled,
         };
         if (!installed) return (false, $"{name} isn't on this PC yet");
@@ -139,7 +142,7 @@ public sealed partial class GameDeployer(DeviceConfig cfg, GameLibrary library, 
         lock (_gate)
         {
             _signInAsked[store] = DateTimeOffset.Now.AddMinutes(15);
-            _nudges.Add((new Nudge($"signin-{store}-{DateTimeOffset.Now.ToUnixTimeSeconds()}", store == "epic" ? "epic_start" : $"{store}_signin"), DateTimeOffset.Now));
+            _nudges.Add((new Nudge($"signin-{store}-{DateTimeOffset.Now.ToUnixTimeSeconds()}", store switch { "epic" => "epic_start", "minecraft" => "minecraft_start", _ => $"{store}_signin" }), DateTimeOffset.Now));
         }
         log.LogInformation("opening {Store} on the kid's screen for a sign-in", name);
         return (true, $"{name} is opening on the screen");
@@ -151,6 +154,7 @@ public sealed partial class GameDeployer(DeviceConfig cfg, GameLibrary library, 
         ["steam"] = File.Exists(Path.Combine(cfg.SteamPath, "steam.exe")) ? SteamSignedInNow() ?? (SteamEverSignedIn() ? null : false) : null,
         ["battlenet"] = File.Exists(cfg.BattleNetPath) ? BattleNetSignedIn() : null,
         ["epic"] = Epic.LauncherInstalled ? EpicSignedIn() : null,
+        ["minecraft"] = Minecraft.LauncherInstalled ? MinecraftSignedIn() : null,
     };
 
     /// <summary>Free space on the drive games go to, in GB, for the parents' PC page.</summary>
@@ -187,6 +191,7 @@ public sealed partial class GameDeployer(DeviceConfig cfg, GameLibrary library, 
                 if (toRemove) st = Remove(g, at, kidHere, gameRunning);
                 else if (g.Launcher == "battlenet") st = BattleNet(g, at, isWanted, kidHere);   // its folder appears long before it is done
                 else if (g.Launcher == "epic") st = EpicGame(g, at, isWanted, kidHere, gameRunning);
+                else if (g.Launcher == "minecraft") st = MinecraftGame(g, at, isWanted, installed.Contains(g.Id), kidHere, gameRunning);
                 else if (installed.Contains(g.Id)) st = new("installed");
                 else if (!isWanted) st = new("not_installed");
                 else st = g.Launcher switch
@@ -510,6 +515,81 @@ public sealed partial class GameDeployer(DeviceConfig cfg, GameLibrary library, 
         catch { return true; }
     }
 
+    // ------------------------------------------------------------------ Minecraft
+
+    private const string MinecraftPlay = "Press Play in Minecraft", MinecraftInstall = "Press Install in Minecraft";
+
+    /// <summary>The Minecraft Launcher downloads a game only when someone presses Play (Java) or Install (Bedrock) in it,
+    /// and only while it is signed in to his Microsoft account. So: open the launcher on his screen (once per attempt,
+    /// never over a game), say on his tile what to press, and watch for the game's files.</summary>
+    private GameInstallStatus MinecraftGame(Game g, Attempt at, bool wanted, bool installed, bool kidHere, bool gameRunning)
+    {
+        if (installed)
+        {
+            if (at.KickedAt is not null) { events.Add("game_installed", $"{g.Title} (Minecraft)"); at.KickedAt = null; }
+            return new("installed");
+        }
+        if (!wanted) return new("not_installed");
+        if (!Minecraft.IsEdition(g.LaunchRef)) return new("manual", "The hub doesn't know this Minecraft edition.");
+        if (LauncherNotReady("minecraft", "The Minecraft Launcher") is { } wait) return wait;
+        if (!kidHere) return new("waiting", $"Starts when {_kidName} is signed in on the PC.", Stage: "Waiting for the PC");
+        if (!MinecraftSignedIn())
+        {
+            if (!gameRunning && (at.PromptedAt is null || DateTimeOffset.Now - at.PromptedAt > TimeSpan.FromMinutes(15)) && !MinecraftLauncherRunning())
+            {
+                at.PromptedAt = DateTimeOffset.Now;
+                _nudges.Add((new Nudge($"minecraft_start-{g.Id}-{DateTimeOffset.Now.ToUnixTimeSeconds()}", "minecraft_start"), DateTimeOffset.Now));
+                log.LogInformation("opened the Minecraft Launcher on the kid's screen to be signed in");
+            }
+            return new("needs_signin", $"The Minecraft Launcher is open on {_kidName}'s screen, waiting for a sign-in. Sign in once with {_kidName}'s " +
+                "Microsoft account (the one that has Minecraft). After that, Minecraft installs from here.", Stage: "Needs Minecraft sign-in");
+        }
+        var java = !g.LaunchRef.Equals("bedrock", StringComparison.OrdinalIgnoreCase);
+        if (at.KickedAt is null)      // once per attempt; "Try again" on the dashboard starts a new attempt
+        {
+            if (gameRunning) return new("waiting", $"Starts after {_kidName} closes his game, so it doesn't interrupt him.", Stage: "After his game");
+            at.KickedAt = DateTimeOffset.Now;
+            if (!MinecraftLauncherRunning())
+                _nudges.Add((new Nudge($"minecraft-{g.Id}-{at.Retry}-{DateTimeOffset.Now.ToUnixTimeSeconds()}", "minecraft_start", g.LaunchRef), DateTimeOffset.Now));
+            events.Add("game_install_started", $"{g.Title} (Minecraft)");
+        }
+        if (DateTimeOffset.Now - at.KickedAt > TimeSpan.FromMinutes(30))
+            return new("stuck", $"Nobody pressed {(java ? "Play" : "Install")} in the Minecraft Launcher on {_kidName}'s PC. If it says his account doesn't have " +
+                $"{g.Title}, it needs buying for his Microsoft account first (or PC Game Pass). Then press Try again.", Stage: "Stuck");
+        return new("waiting", $"The Minecraft Launcher was opened on {_kidName}'s screen at {at.KickedAt.Value:h:mm tt}. " +
+            (java ? "Pressing Play there once (Minecraft: Java Edition) downloads the game." : "Pressing Install there once (Minecraft for Windows) downloads the game."),
+            Stage: java ? MinecraftPlay : MinecraftInstall);
+    }
+
+    private static bool MinecraftLauncherRunning()
+    {
+        var session = Sessions.ConsoleSessionId;
+        var procs = Process.GetProcessesByName("MinecraftLauncher");
+        try { return procs.Any(p => { try { return (uint)p.SessionId == session; } catch { return false; } }); }
+        finally { foreach (var p in procs) p.Dispose(); }
+    }
+
+    /// <summary>The launcher's account list (launcher_accounts*.json in his .minecraft) has at least one account.
+    /// No list = never signed in. A list that can't be read = signed in, so a parent isn't sent to the PC for nothing.
+    /// GUESS at the file and its "accounts" key.</summary>
+    private bool MinecraftSignedIn()
+    {
+        try
+        {
+            var dir = Minecraft.GameDir(KidProfile());
+            var files = Minecraft.AccountFiles.Select(f => Path.Combine(dir, f)).Where(File.Exists).ToList();
+            if (files.Count == 0) return false;
+            foreach (var f in files)
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(f));
+                if (doc.RootElement.TryGetProperty("accounts", out var a)
+                    && a.ValueKind is System.Text.Json.JsonValueKind.Object && a.EnumerateObject().Any()) return true;
+            }
+            return false;
+        }
+        catch { return true; }
+    }
+
     // ------------------------------------------------------------------ Epic Games
 
     private const string EpicPress = "Press Install in Epic";
@@ -710,6 +790,8 @@ public sealed partial class GameDeployer(DeviceConfig cfg, GameLibrary library, 
         "steam" => RemoveSteam(g, at, kidHere, gameRunning),
         "battlenet" => RemoveBattleNet(g, gameRunning),
         "epic" => RemoveEpic(g, gameRunning),
+        // His worlds live beside the game files, so the PC never deletes them by itself.
+        "minecraft" => new("manual", "Minecraft keeps his worlds with the game, so it isn't removed from here. Uninstall it in the Minecraft Launcher on the PC if you're sure."),
         "gamepass" => new("manual", "Game Pass games are removed in the Xbox app on the PC for now."),
         _ => new("manual", "Remove it on the PC from Windows Settings, Apps (it needs a grown-up's sign-in)."),
     };
@@ -822,6 +904,7 @@ public sealed partial class GameDeployer(DeviceConfig cfg, GameLibrary library, 
         if (app == "steam" && File.Exists(Path.Combine(cfg.SteamPath, "steam.exe")) && st is null) return null;
         if (app == "battlenet" && File.Exists(cfg.BattleNetPath) && st is null) return null;
         if (app == "epic" && Epic.LauncherInstalled && st is null) return null;
+        if (app == "minecraft" && Minecraft.LauncherInstalled && st is null) return null;
         return new("waiting", st?.State == "failed" ? $"{name} isn't on this PC and wouldn't install by itself." : $"{name} is being put on this PC first.");
     }
 
@@ -833,19 +916,7 @@ public sealed partial class GameDeployer(DeviceConfig cfg, GameLibrary library, 
         catch { return null; }
     }
 
-    private string KidProfile()
-    {
-        try
-        {
-            if (KidSid() is { } sid)
-            {
-                using var k = Registry.LocalMachine.OpenSubKey($@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\{sid}");
-                if (k?.GetValue("ProfileImagePath") is string p) return Environment.ExpandEnvironmentVariables(p);
-            }
-        }
-        catch { /* fall back below */ }
-        return Path.Combine(Path.GetPathRoot(Environment.SystemDirectory)!, "Users", cfg.KidUser);
-    }
+    private string KidProfile() => library.KidProfile();
 
     private static long? FreeBytes(string path)
     {

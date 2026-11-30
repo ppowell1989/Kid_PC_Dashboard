@@ -445,9 +445,11 @@ def test_game_search_merges_stores_and_fills_in_the_launcher(parent, monkeypatch
 
 def test_game_pass_results_follow_the_decision_switch(parent, monkeypatch):
     _stub_stores(monkeypatch)
-    mc = parent.get("/api/parent/games/search?q=minecraft").json()["results"][0]
-    assert mc["platforms"][0]["platform"] == "xbox" and mc["default"] is None and mc["esrb"] == "E10+"
-    assert mc["image_url"] == "https://store-images.s-microsoft.com/image/mc?w=460"
+    rows = parent.get("/api/parent/games/search?q=minecraft").json()["results"]
+    mc = next(r for r in rows if r["title"] == "Minecraft for Windows")
+    # On Game Pass and through the Minecraft Launcher: the launcher comes first and can always be added.
+    assert [p["platform"] for p in mc["platforms"]] == ["minecraft", "xbox"] and mc["platforms"][1]["addable"] is False
+    assert mc["default"] == 0 and mc["esrb"] == "E10+"
     assert parent.post("/api/parent/games/from-search", json={"ref": "gamepass:9NBLGGH4R315"}).status_code == 400
 
 
@@ -470,10 +472,11 @@ def test_kid_search_covers_battlenet_and_keeps_the_store(parent, monkeypatch):
     refs = [h["ref"] for h in hits]
     assert {"battlenet:WoW", "battlenet:WoWF", "battlenet:WoWC", "battlenet:WoWCE", "battlenet:WoWA"} <= set(refs)
     assert all(h["store"] == "Battle.net" and h["esrb"] == "T" for h in hits)
-    # A game on several stores comes once, from the preferred one; Game Pass is off, so Minecraft isn't offered.
+    # A game on several stores comes once, from the preferred one. Game Pass is off, so Minecraft comes only from its own launcher.
     ow = parent.get("/api/device/games/search?q=overwatch", headers=ADAM).json()
     assert [(h["name"], h["ref"], h["store"]) for h in ow] == [("Overwatch® 2", "steam:2357570", "Steam")]
-    assert parent.get("/api/device/games/search?q=minecraft", headers=ADAM).json() == []
+    assert [(h["ref"], h["store"]) for h in parent.get("/api/device/games/search?q=minecraft", headers=ADAM).json()] == [
+        ("minecraft:java", "Minecraft Launcher"), ("minecraft:bedrock", "Minecraft Launcher")]
     # The request carries his exact pick, and approving it adds that version.
     rid = parent.post("/api/device/requests", headers=ADAM,
                       json={"kind": "game", "detail": "World of Warcraft: Mists of Pandaria Classic", "ref": "battlenet:WoWC"}).json()["id"]
@@ -487,8 +490,12 @@ def test_kid_search_offers_game_pass_when_it_is_on(parent, monkeypatch):
     _stub_stores(monkeypatch)
     from app import config
     monkeypatch.setattr(config.get_settings().decisions, "game_pass_enabled", True)
+    hits = parent.get("/api/device/games/search?q=overwatch", headers=ADAM).json()
+    assert ("gamepass:9PGW18NPBZV5", "PC Game Pass") not in [(h["ref"], h["store"]) for h in hits]   # Steam's copy wins
+    # Minecraft for Windows is on Game Pass too, but its own launcher is the store it comes from.
     mc = parent.get("/api/device/games/search?q=minecraft", headers=ADAM).json()
-    assert [(h["ref"], h["store"], h["esrb"]) for h in mc] == [("gamepass:9NBLGGH4R315", "PC Game Pass", "E10+")]
+    assert [(h["ref"], h["store"], h["esrb"]) for h in mc] == [("minecraft:java", "Minecraft Launcher", "E10+"),
+                                                                ("minecraft:bedrock", "Minecraft Launcher", "E10+")]
 
 
 def test_rules_carry_the_family_time_zone(parent):

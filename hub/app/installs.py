@@ -15,7 +15,7 @@ STATES = (
     "waiting",        # the PC has it on its list but something else has to happen first (see detail)
     "installing",     # downloading or unpacking; done_bytes/total_bytes say how far
     "installed",
-    "needs_signin",   # the store app (Steam, Battle.net, Epic Games) has to be signed in on that PC once
+    "needs_signin",   # the store app (Steam, Battle.net, Epic Games, Minecraft Launcher) has to be signed in on that PC once
     "not_owned",      # the store says the kid's account doesn't have this game
     "no_space",       # the PC's drive is too full
     "stuck",          # the store didn't start it; Try again usually does
@@ -26,7 +26,7 @@ STATES = (
 )
 REPORTABLE = tuple(s for s in STATES if s != "queued")
 
-STORE = {"steam": "Steam", "battlenet": "Battle.net", "epic": "the Epic Games app", "gamepass": "the Xbox app", "direct": "the home server"}
+STORE = {"steam": "Steam", "battlenet": "Battle.net", "epic": "the Epic Games app", "minecraft": "the Minecraft Launcher", "gamepass": "the Xbox app", "direct": "the home server"}
 
 
 def size(n: int) -> str:

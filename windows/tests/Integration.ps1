@@ -316,6 +316,25 @@ if ($LauncherInstall) {
   Check "the Epic games folder is there for the kid's games" (Test-Path "$env:ProgramFiles\Epic Games") ""
   $ep = Pipe @{ op = "install"; gameId = $fn.id }
   Check "install an Epic game once the Epic app is there -> its install link" ($ep.data.action -eq "uri" -and $ep.data.uri -eq "com.epicgames.launcher://apps/Fortnite?action=install") ($ep | ConvertTo-Json)
+
+  # Minecraft: approving an edition puts Mojang's Minecraft Launcher on the PC, from its Windows installer package.
+  $mc = Invoke-RestMethod "$hub/api/parent/games/from-search" -Method Post -WebSession $s -ContentType application/json `
+    -Body '{"ref":"minecraft:java","approved_for":["adam"]}'
+  $mcExes = foreach ($pf in ${env:ProgramFiles(x86)}, $env:ProgramFiles) { "$pf\Minecraft Launcher\MinecraftLauncher.exe" }
+  $mcApp = $null; $began = Get-Date
+  for ($i = 0; $i -lt 180; $i++) {
+    try { $ov = Invoke-RestMethod "$hub/api/parent/overview" -WebSession $s } catch { Start-Sleep 5; continue }
+    $mcApp = @($ov.kids[0].apps) | Where-Object { $_.app -eq "minecraft" }
+    if ($mcApp.state -in "installed", "failed") { break }
+    Start-Sleep 5
+  }
+  Write-Host "INFO  Minecraft: state=$($mcApp.state) detail=$($mcApp.detail) after $([int]((Get-Date) - $began).TotalSeconds)s exe=$(@($mcExes | Where-Object { Test-Path $_ }) -join ',')"
+  Get-ChildItem "${env:ProgramFiles(x86)}\Minecraft Launcher", "$env:ProgramFiles\Minecraft Launcher" -Recurse -Depth 2 -ErrorAction SilentlyContinue | Select-Object -First 15 | ForEach-Object { Write-Host "INFO    $($_.FullName)" }
+  Get-Content "$env:ProgramData\KidsPc\downloads\minecraft-msi.log" -ErrorAction SilentlyContinue | Select-String -Pattern "error|return value 3|Installation success|INSTALLDIR|APPLICATIONFOLDER|exit" | Select-Object -Last 25 | ForEach-Object { Write-Host "INFO    msi: $_" }
+  Get-Content "$work\helper.out.log" -ErrorAction SilentlyContinue | Select-String -Pattern "minecraft" | Select-Object -Last 10 | ForEach-Object { Write-Host "INFO    helper: $_" }
+  Check "helper installed the Minecraft Launcher by itself and reported it" ($mcApp.state -eq "installed" -and @($mcExes | Where-Object { Test-Path $_ }).Count -gt 0) ($mcApp | ConvertTo-Json)
+  $mi = Pipe @{ op = "install"; gameId = $mc.id }
+  Check "install Minecraft once the launcher is there -> opens the launcher" ($mi.data.action -eq "exec" -and $mi.data.uri -like "*\MinecraftLauncher.exe") ($mi | ConvertTo-Json)
 }
 
 # Remove from PC: a parent takes Portal 2 back off. With Steam closed the helper deletes Steam's record of it

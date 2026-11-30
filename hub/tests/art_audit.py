@@ -48,11 +48,14 @@ PAGES = {
     "epic:Fortnite": ["https://www.fortnite.com/", "https://store.epicgames.com/en-US/p/fortnite"],
     "epic:Sugar": ["https://www.rocketleague.com/en"],
     "epic:0a2d9f6403244d12969e11da6713137b": ["https://www.fallguys.com/en-US"],
+    "minecraft:java": ["https://www.minecraft.net/en-us/store/minecraft-java-bedrock-edition-pc", "https://www.minecraft.net/en-us"],
+    "minecraft:bedrock": ["https://www.minecraft.net/en-us/store/minecraft-java-bedrock-edition-pc", "https://www.minecraft.net/en-us"],
 }
 
 
 # Curated games with no art we can link to: they show the plain tile, and that's expected.
-NO_ART_OK = {"battlenet:RTRO"}
+# Minecraft: until a person picks one of the candidates the --discover run finds (sheet-candidates.png).
+NO_ART_OK = {"battlenet:RTRO", "minecraft:java", "minecraft:bedrock"}
 
 
 def curated() -> list[dict]:
@@ -67,6 +70,9 @@ def curated() -> list[dict]:
     for e in gamesearch.EPIC:
         out.append({"key": f"epic:{e['app']}", "title": e["title"], "where": "Epic list", "launcher": "epic",
                     "ref": e["app"], "steam": e.get("steam")})
+    for m in gamesearch.MINECRAFT:
+        out.append({"key": f"minecraft:{m['edition']}", "title": m["title"], "where": "Minecraft list", "launcher": "minecraft",
+                    "ref": m["edition"]})
     once: dict[str, dict] = {}
     for g in out:   # once each, where it first appears, keeping the Steam twin from the store lists
         k = g["key"].lower()

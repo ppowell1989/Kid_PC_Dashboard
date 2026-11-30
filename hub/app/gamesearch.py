@@ -10,6 +10,7 @@ Sources, none of which needs an account or an API key:
   Epic       a short curated list of Epic's own games, plus the games on each kid's Epic account, which the
              kid's PC reads from the Epic launcher's library cache and sends with its heartbeat. Epic's store
              search sits behind bot protection, so the hub doesn't call it.
+  Minecraft  its two editions, through Mojang's own Minecraft Launcher (one purchase has both)
   Xbox       the PC Game Pass catalogue: Microsoft's public "sigl" list of product ids, plus the
              public display catalogue for titles, art and ratings. Cached for a week.
 """
@@ -67,6 +68,16 @@ EPIC = [
 ]
 EPIC_BY_APP = {g["app"].lower(): g for g in EPIC}
 EPIC_APP_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+# Minecraft through the Minecraft Launcher, by edition (the hub's launch_ref). One purchase on a Microsoft account,
+# "Minecraft: Java & Bedrock Edition for PC", has both; PC Game Pass includes it too.
+MINECRAFT = [
+    {"edition": "java", "title": "Minecraft: Java Edition", "esrb": "E10+",
+     "aliases": ["minecraft", "minecraft java", "java edition", "mc"]},
+    {"edition": "bedrock", "title": "Minecraft for Windows", "esrb": "E10+",
+     "aliases": ["minecraft", "minecraft bedrock", "bedrock edition", "minecraft windows", "mc"]},
+]
+MINECRAFT_BY_EDITION = {g["edition"]: g for g in MINECRAFT}
 
 STEAM_ART = "https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/{}/header.jpg"
 
@@ -131,6 +142,10 @@ def matches(q: str, title: str, aliases: list[str] = ()) -> bool:
 
 def battlenet_search(q: str) -> list[dict]:
     return [g for g in BATTLENET if matches(q, g["title"], g.get("aliases", []))]
+
+
+def minecraft_search(q: str) -> list[dict]:
+    return [dict(g) for g in MINECRAFT if matches(q, g["title"], g.get("aliases", []))]
 
 
 def epic_search(q: str, library: list[dict] = ()) -> list[dict]:
@@ -215,7 +230,7 @@ def xbox_search(q: str, catalogue: list[dict]) -> list[dict]:
 # Merging ---------------------------------------------------------------------
 
 def merge(q: str, steam: list[dict], battlenet: list[dict], xbox: list[dict], game_pass_enabled: bool, in_catalogue: dict,
-          epic: list[dict] = ()) -> list[dict]:
+          epic: list[dict] = (), minecraft: list[dict] = ()) -> list[dict]:
     """One row per game, with every platform it's on. The first addable platform is the default."""
     rows: dict[str, dict] = {}
 
@@ -256,6 +271,11 @@ def merge(q: str, steam: list[dict], battlenet: list[dict], xbox: list[dict], ga
         add_platform(r, "epic", "epic", e["app"], note="On his Epic account" if e.get("owned") else "")
         if e.get("prefer"):
             r["prefer"] = "epic"
+    for m in minecraft:
+        r = row(m["title"])
+        r["esrb"] = r["esrb"] or m["esrb"]
+        r["image_url"] = r["image_url"] or art_for("minecraft", m["edition"])
+        add_platform(r, "minecraft", "minecraft", m["edition"])
     for x in xbox:
         r = row(x["title"])
         if not r["image_url"]:
@@ -277,5 +297,5 @@ def merge(q: str, steam: list[dict], battlenet: list[dict], xbox: list[dict], ga
     return out[:12]
 
 
-LABELS = {"steam": "Steam", "battlenet": "Battle.net", "epic": "Epic Games", "xbox": "PC Game Pass"}
-ORDER = ["steam", "battlenet", "epic", "xbox"]   # preferred launcher when a game is on several
+LABELS = {"steam": "Steam", "battlenet": "Battle.net", "epic": "Epic Games", "minecraft": "Minecraft Launcher", "xbox": "PC Game Pass"}
+ORDER = ["steam", "battlenet", "epic", "minecraft", "xbox"]   # preferred launcher when a game is on several

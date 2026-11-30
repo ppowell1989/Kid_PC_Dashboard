@@ -127,7 +127,7 @@ public sealed class HubSync(HttpClient http, DeviceConfig cfg, StateCache cache,
                     clock.Apply(rules.Timezone);
                     apps.Ensure(rules.ManagedApps ?? ["steam", "chrome"]);
                     // Approved games go on by themselves. A game the kid is playing is never interrupted for it.
-                    try { deployer.Tick(rules, kidHere, activity.Processes.Any(p => p.Kind is "steam" or "battlenet" or "epic" or "direct")); }
+                    try { deployer.Tick(rules, kidHere, activity.Processes.Any(p => p.Kind is "steam" or "battlenet" or "epic" or "minecraft" or "direct")); }
                     catch (Exception ex) { log.LogWarning("game installs: {Msg}", ex.Message); }
                     await commands.RunAsync(rules.Commands ?? [], ct);
                 }

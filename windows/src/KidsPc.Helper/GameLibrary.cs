@@ -1,8 +1,10 @@
 using System.Management;
+using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using KidsPc.Shared;
+using Microsoft.Win32;
 
 namespace KidsPc.Helper;
 
@@ -27,6 +29,8 @@ public sealed record EpicOwned(string AppName, string Title, string ImageUrl);
 /// Steam: reads steamapps\appmanifest_*.acf to map install folders to app ids.
 /// Battle.net: GUESS, matches catalogue launch_ref to a folder under BattleNetGamesRoot by a small table.
 /// Epic: reads the launcher's .item install records (one JSON file per game) for each game's folder and app name.
+/// Minecraft: Java is in the kid's .minecraft folder once the launcher has downloaded a version; Bedrock is a Windows
+/// app install. Running Minecraft is told by its program (Minecraft.Windows.exe, or the launcher's own Java).
 /// </summary>
 public sealed partial class GameLibrary(DeviceConfig cfg, ILogger<GameLibrary> log)
 {
@@ -250,6 +254,34 @@ public sealed partial class GameLibrary(DeviceConfig cfg, ILogger<GameLibrary> l
     // has 1026 (update required + update started) and must not make the game look installed.
     private const long SteamFullyInstalled = 4;
 
+    // ------------------------------------------------------------------ Minecraft
+
+    /// <summary>The kid's profile folder (C:\Users\adam), from Windows' profile list, for files the stores keep there.</summary>
+    public string KidProfile()
+    {
+        try
+        {
+            var sid = ((SecurityIdentifier)new NTAccount(cfg.KidUser).Translate(typeof(SecurityIdentifier))).Value;
+            using var k = Registry.LocalMachine.OpenSubKey($@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\{sid}");
+            if (k?.GetValue("ProfileImagePath") is string p) return Environment.ExpandEnvironmentVariables(p);
+        }
+        catch { /* fall back below */ }
+        return Path.Combine(Path.GetPathRoot(Environment.SystemDirectory)!, "Users", cfg.KidUser);
+    }
+
+    /// <summary>Java: the launcher has downloaded a game version (versions\&lt;name&gt;\&lt;name&gt;.jar) into his .minecraft.
+    /// Bedrock: Minecraft for Windows is installed on the PC.</summary>
+    public bool MinecraftInstalled(string edition)
+    {
+        if (edition.Equals("bedrock", StringComparison.OrdinalIgnoreCase)) return Minecraft.BedrockInstalled();
+        try
+        {
+            var versions = Path.Combine(Minecraft.GameDir(KidProfile()), "versions");
+            return Directory.Exists(versions) && Directory.EnumerateFiles(versions, "*.jar", SearchOption.AllDirectories).Any();
+        }
+        catch { return false; }
+    }
+
     public List<int> InstalledGameIds(Rules? rules)
     {
         if (rules is null) return [];
@@ -261,6 +293,7 @@ public sealed partial class GameLibrary(DeviceConfig cfg, ILogger<GameLibrary> l
             "steam" => steamIds.Contains(g.LaunchRef),
             "epic" => epicDone.Contains(g.LaunchRef),
             "battlenet" => BattleNetFolders.TryGetValue(g.LaunchRef, out var f) && Directory.Exists(Path.Combine(cfg.BattleNetGamesRoot, f)),
+            "minecraft" => Minecraft.LauncherInstalled && MinecraftInstalled(g.LaunchRef),
             "direct" => File.Exists(g.LaunchRef),
             "gamepass" => true,   // TODO: query installed packages (PackageManager.FindPackagesForUser) for the kid's SID
             _ => false,
@@ -292,6 +325,13 @@ public sealed partial class GameLibrary(DeviceConfig cfg, ILogger<GameLibrary> l
                 var appId = steamHit.Value.AppId;
                 if (SteamToolAppIds.Contains(appId)) continue;
                 found.Add(new(pid, path, "steam", appId, approved.FirstOrDefault(g => g.Launcher == "steam" && g.LaunchRef == appId)));
+                continue;
+            }
+            if (Minecraft.EditionOf(path) is { } edition)
+            {
+                // Minecraft (Java or Bedrock). An edition a parent hasn't approved is closed like an unapproved Steam game.
+                found.Add(new(pid, path, "minecraft", null, approved.FirstOrDefault(g => g.Launcher == "minecraft" && g.LaunchRef.Equals(edition, StringComparison.OrdinalIgnoreCase)),
+                    Minecraft.Title(edition)));
                 continue;
             }
             if (EpicGameAt(path, epic) is { } ep)
