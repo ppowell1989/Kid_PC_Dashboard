@@ -25,7 +25,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import adguard, chat, media, consoles, discover, gamesearch, mailcodes, skylight, installs, purchases, retention, rules, steamlink, updates, xbox
+from . import adguard, chat, media, consoles, discover, gamesearch, gmailapi, mailcodes, skylight, installs, purchases, retention, rules, steamlink, updates, xbox
 from .config import Kid, Settings, get_settings
 from .db import DB
 from .security import (SESSION_COOKIE, SESSION_SECONDS, current_device, current_extension, current_parent, livekit_admin_token, livekit_token,
@@ -2251,7 +2251,8 @@ def mail_view(db: DB, settings: Settings, cfg: dict) -> dict:
     return {"linked": mailcodes.linked(cfg), "user": cfg["user"], "host": cfg["host"], "folder": cfg["folder"],
             "error": cfg["error"], "checked_at": cfg["checked_at"],
             "kids": [{"id": i, "name": n, "addresses": cfg["kids"].get(i, [])} for i, n in kids],
-            "suggested": mailcodes.suggest_addresses(cfg["user"], kids) if cfg["user"] else {}}
+            "suggested": mailcodes.suggest_addresses(cfg["user"], kids) if cfg["user"] else {},
+            "gmail": gmailapi.view(gmailapi.load(db))}
 
 
 @app.get("/api/parent/mail")
@@ -2335,6 +2336,67 @@ def parent_mail_unlink(parent: str = Depends(current_parent), db: DB = Depends(g
     cfg.update(password="", error="")
     mailcodes.save(db, cfg)
     return {}
+
+
+# Each kid's own Gmail, signed in with Google (gmailapi.py) ---------------------------------
+
+def _gmail_error(e: gmailapi.GmailError):
+    raise HTTPException(400, str(e))
+
+
+class GmailClient(BaseModel):
+    text: str = Field(min_length=10, max_length=4000)   # the client JSON Google gives you, or "id secret"
+
+
+@app.put("/api/parent/gmail/client")
+def parent_gmail_client(body: GmailClient, parent: str = Depends(current_parent), db: DB = Depends(get_db)):
+    try:
+        cid, sec = gmailapi.read_client(body.text)
+    except gmailapi.GmailError as e:
+        _gmail_error(e)
+    cfg = gmailapi.load(db)
+    if cfg.get("client_id") and cfg["client_id"] != cid:
+        cfg["kids"] = {}          # tokens belong to the old client
+    cfg.update(client_id=cid, client_secret=sec)
+    gmailapi.save(db, cfg)
+    return gmailapi.view(cfg)
+
+
+@app.post("/api/parent/gmail/{kid_id}/start")
+def parent_gmail_start(kid_id: str, parent: str = Depends(current_parent), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
+    """The Google sign-in address to open. Sign in as the kid, allow read-only Gmail, then paste back the address
+    the browser ends on (it starts with http://localhost and won't load: that's expected)."""
+    kid_or_404(settings, kid_id)
+    hint = next((a for a in mailcodes.load(db)["kids"].get(kid_id, []) if a.endswith("@gmail.com") and "+" not in a), "")
+    try:
+        return {"url": gmailapi.start(gmailapi.load(db), kid_id, hint)}
+    except gmailapi.GmailError as e:
+        _gmail_error(e)
+
+
+class GmailFinish(BaseModel):
+    url: str = Field(min_length=10, max_length=4000)
+
+
+@app.post("/api/parent/gmail/finish")
+async def parent_gmail_finish(body: GmailFinish, parent: str = Depends(current_parent), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
+    try:
+        r = await gmailapi.finish(db, body.url)
+    except gmailapi.GmailError as e:
+        _gmail_error(e)
+    except httpx.HTTPError as e:
+        raise HTTPException(502, f"Couldn't reach Google: {e}")
+    cfg = await mailcodes.check(db, force=True)
+    return {**r, **mail_view(db, settings, cfg)}
+
+
+@app.delete("/api/parent/gmail/{kid_id}")
+async def parent_gmail_unlink(kid_id: str, parent: str = Depends(current_parent), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
+    """Forget the kid's Google sign-in and ask Google to cancel it. His emails already on the hub stay until History clears them."""
+    kid_or_404(settings, kid_id)
+    await gmailapi.unlink(db, kid_id)
+    return gmailapi.view(gmailapi.load(db))
+
 
 
 def mail_or_404(db: DB, mid: int) -> dict:

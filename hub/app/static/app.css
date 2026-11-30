@@ -624,3 +624,9 @@ a.button.small { flex: none; min-height: 34px; padding: 5px 12px; font-size: .82
 .mailrow .subj { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .card.mail h2.sub select { width: auto; min-height: 0; padding: 4px 8px; font-size: .9rem; }
 #sheetText { max-height: 55dvh; overflow-y: auto; }
+.card.mail textarea { width: 100%; font: 600 .9rem ui-monospace, Menlo, Consolas, monospace; border: 2px solid var(--line); border-radius: 12px; padding: 10px; }
+.card.mail details.imap { margin: 14px 0 4px; }
+.card.mail details.imap summary { cursor: pointer; }
+.card.mail .list li .alert { margin-top: 8px; }
+.card.mail .list li > .split { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.card.mail .list li > .split button { flex: none; white-space: nowrap; }
