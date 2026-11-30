@@ -178,6 +178,7 @@ EVENT_WORDS: dict[str, tuple[str, str]] = {
     "app_install_failed": ("installs", "Couldn't install {d}"),
     "launcher_missing": ("installs", "Needs a launcher: {d}"),
     "launch_failed": ("installs", "A game wouldn't start: {d}"),
+    "app_closed": ("installs", "{k} closed {d}"),
     "pc_setup": ("installs", "PC set up: {d}"),
     "web_filter": ("installs", "Web filter set: {d}"),
     "stopped_time_up": ("time", "Time ran out, so {d} was closed"),

@@ -169,6 +169,10 @@ public sealed class PipeServer(HttpClient http, DeviceConfig cfg, StateCache cac
                 if (!string.IsNullOrWhiteSpace(req.Detail)) TellParents("launch_failed", req.Detail.Length > 300 ? req.Detail[..300] : req.Detail);
                 return Ok(new { });
 
+            case "app_closed":   // he closed a program from "Something stuck?" or the bar (often a frozen game): parents see it
+                if (!string.IsNullOrWhiteSpace(req.Detail)) TellParents("app_closed", req.Detail.Length > 300 ? req.Detail[..300] : req.Detail);
+                return Ok(new { });
+
             default:
                 return new(false, $"unknown op {req.Op}");
         }

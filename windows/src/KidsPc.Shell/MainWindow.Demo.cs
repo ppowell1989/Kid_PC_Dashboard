@@ -37,6 +37,9 @@ public partial class MainWindow
             case "power":
                 OpenPower(this, new RoutedEventArgs());
                 break;
+            case "stuck":    // Ctrl+Shift+Esc with a frozen game
+                ShowStuck((IntPtr)102);
+                break;
             case "stores":   // the bar's list of game stores, open
                 _bar?.ShowStores();
                 break;

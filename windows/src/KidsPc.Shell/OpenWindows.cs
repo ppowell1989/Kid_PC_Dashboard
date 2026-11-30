@@ -87,6 +87,86 @@ internal static class OpenWindows
         }
     }
 
+    /// <summary>Windows' own "not responding": the window hasn't taken a message for about 5 seconds.</summary>
+    public static bool IsHung(IntPtr h) => h != IntPtr.Zero && IsWindow(h) && IsHungAppWindow(h);
+
+    /// <summary>How a <see cref="CloseAsync"/> went.</summary>
+    public enum Closed { Gone, Ended, StillThere }
+
+    /// <summary>Closes a program window he picked: asks it nicely first (so a game can save), and ends the program if
+    /// it doesn't go within a few seconds or is frozen. Only windows <see cref="List"/> would show: never the shell,
+    /// never Windows' own parts.</summary>
+    public static async Task<Closed> CloseAsync(IntPtr h)
+    {
+        if (!IsWindow(h)) return Closed.Gone;
+        GetWindowThreadProcessId(h, out var pid);
+        if (pid == Me || pid == 0) return Closed.StillThere;
+        string? name = null;
+        try { using var p = Process.GetProcessById((int)pid); name = p.ProcessName; } catch { return Closed.Gone; }
+        if (name is null || NeverListed.Contains(name)) return Closed.StillThere;
+        if (!IsHungAppWindow(h))
+        {
+            PostMessage(h, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+            for (var i = 0; i < 10; i++)
+            {
+                await Task.Delay(500);
+                if (!IsWindow(h) || !IsWindowVisible(h)) return Closed.Gone;
+            }
+        }
+        try
+        {
+            using var p = Process.GetProcessById((int)pid);
+            p.Kill(entireProcessTree: false);
+            p.WaitForExit(5000);
+            return Closed.Ended;
+        }
+        catch { return IsWindow(h) ? Closed.StillThere : Closed.Gone; }
+    }
+
+    /// <summary>Puts one of the shell's own windows in front even over a game in full screen, when the key press that
+    /// asked for it went to the game (Windows normally refuses to let a program in the back take the front).</summary>
+    public static void ForceToFront(IntPtr mine)
+    {
+        var fg = GetForegroundWindow();
+        var fgThread = GetWindowThreadProcessId(fg, out _);
+        var me = GetCurrentThreadId();
+        var attached = fgThread != me && fgThread != 0 && AttachThreadInput(me, fgThread, true);
+        try
+        {
+            if (IsIconic(mine)) ShowWindow(mine, SW_RESTORE);
+            BringWindowToTop(mine);
+            SetForegroundWindow(mine);
+        }
+        finally { if (attached) AttachThreadInput(me, fgThread, false); }
+    }
+
+    /// <summary>A picture of the main screen as it is now, for "Get help". Null if Windows won't give one.</summary>
+    public static System.Windows.Media.Imaging.BitmapSource? Screenshot()
+    {
+        var w = GetSystemMetrics(SM_CXSCREEN);
+        var h = GetSystemMetrics(SM_CYSCREEN);
+        var screen = GetDC(IntPtr.Zero);
+        if (screen == IntPtr.Zero) return null;
+        var mem = CreateCompatibleDC(screen);
+        var bmp = CreateCompatibleBitmap(screen, w, h);
+        var old = SelectObject(mem, bmp);
+        try
+        {
+            if (!BitBlt(mem, 0, 0, w, h, screen, 0, 0, SRCCOPY | CAPTUREBLT)) return null;
+            var img = Imaging.CreateBitmapSourceFromHBitmap(bmp, IntPtr.Zero, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+            img.Freeze();
+            return img;
+        }
+        catch { return null; }
+        finally
+        {
+            SelectObject(mem, old);
+            DeleteObject(bmp);
+            DeleteDC(mem);
+            ReleaseDC(IntPtr.Zero, screen);
+        }
+    }
+
     /// <summary>True when the window in front covers the whole screen (a game in full screen, a video): the bar
     /// then gets out of the way, like Windows' own taskbar does.</summary>
     public static bool FullScreenInFront()
@@ -202,6 +282,7 @@ internal static class OpenWindows
     private const int GWL_EXSTYLE = -20, GCLP_HICON = -14, GW_OWNER = 4;
     private const long WS_EX_TOOLWINDOW = 0x80, WS_EX_APPWINDOW = 0x40000, WS_EX_NOACTIVATE = 0x8000000;
     private const int SW_MINIMIZE = 6, SW_RESTORE = 9;
+    private const int WM_CLOSE = 0x10, SRCCOPY = 0x00CC0020, CAPTUREBLT = 0x40000000;
     private const int WM_GETICON = 0x7F, ICON_BIG = 1, ICON_SMALL2 = 2, SMTO_ABORTIFHUNG = 2;
     private const int DWMWA_CLOAKED = 14;
     private const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000, MONITOR_DEFAULTTONEAREST = 2;
@@ -236,6 +317,17 @@ internal static class OpenWindows
     [DllImport("user32.dll")] private static extern int GetSystemMetrics(int i);
     [DllImport("user32.dll")] private static extern bool SystemParametersInfo(int action, int param, ref RECT rect, int flags);
     [DllImport("user32.dll")] private static extern bool DestroyIcon(IntPtr h);
+    [DllImport("user32.dll")] private static extern bool IsHungAppWindow(IntPtr h);
+    [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] private static extern bool BringWindowToTop(IntPtr h);
+    [DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr h);
+    [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr h, IntPtr dc);
+    [DllImport("gdi32.dll")] private static extern IntPtr CreateCompatibleDC(IntPtr dc);
+    [DllImport("gdi32.dll")] private static extern IntPtr CreateCompatibleBitmap(IntPtr dc, int w, int h);
+    [DllImport("gdi32.dll")] private static extern IntPtr SelectObject(IntPtr dc, IntPtr obj);
+    [DllImport("gdi32.dll")] private static extern bool BitBlt(IntPtr dst, int x, int y, int w, int h, IntPtr src, int sx, int sy, int rop);
+    [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr obj);
+    [DllImport("gdi32.dll")] private static extern bool DeleteDC(IntPtr dc);
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern uint ExtractIconEx(string file, int index, IntPtr[]? large, IntPtr[]? small, uint n);
     [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr h, int attr, out int value, int size);
     [DllImport("kernel32.dll")] private static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);

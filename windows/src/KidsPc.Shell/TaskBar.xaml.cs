@@ -31,6 +31,28 @@ public partial class TaskBar : Window
     private string _sig = "";
     private bool _locked = true;   // until the kid screen says he has time: the bar never flashes up over a lock
 
+    /// <summary>The bar's Help button, or a program in front that has stopped responding (its window; zero for Help).</summary>
+    public event Action<IntPtr>? HelpRequested;
+
+    /// <summary>"Close" on a program's button (right-click).</summary>
+    public event Action<IntPtr, string>? CloseRequested;
+
+    private IntPtr _hungWindow;
+    private DateTime _hungSince;
+    private readonly HashSet<IntPtr> _hungShown = [];
+
+    private void AskHelp(object s, RoutedEventArgs e) => HelpRequested?.Invoke(IntPtr.Zero);
+
+    /// <summary>A game in front that has stopped responding for 10 seconds brings up "Something stuck?" by itself,
+    /// once per window, so he isn't left staring at a frozen picture.</summary>
+    private void WatchForFreeze(IntPtr front)
+    {
+        if (front == IntPtr.Zero || front == _homeHandle() || !OpenWindows.IsHung(front)) { _hungWindow = IntPtr.Zero; return; }
+        if (front != _hungWindow) { _hungWindow = front; _hungSince = DateTime.Now; return; }
+        if (DateTime.Now - _hungSince < TimeSpan.FromSeconds(10) || !_hungShown.Add(front)) return;
+        HelpRequested?.Invoke(front);
+    }
+
     /// <summary>Raised when the bar shows or hides, so the kid screen can make room for it.</summary>
     public event Action? ShownChanged;
 
@@ -171,6 +193,7 @@ public partial class TaskBar : Window
         {
             try { open = OpenWindows.List(); front = OpenWindows.Foreground(); }
             catch { return; }
+            try { WatchForFreeze(front); } catch { /* only a convenience */ }
         }
         var voice = Application.Current.Windows.OfType<VoiceWindow>().FirstOrDefault(w => w.IsVisible);
 
@@ -196,10 +219,17 @@ public partial class TaskBar : Window
         foreach (var w in shown)
         {
             var h = w.Handle;
-            Programs.Children.Add(Item(w.Title, w.Icon, w.Glyph, h == front, () =>
+            var b = Item(w.Title, w.Icon, w.Glyph, h == front, () =>
             {
                 if (App.DemoScene is null) OpenWindows.SwitchTo(h, minimiseIfInFront: true);
-            }));
+            });
+            // Right-click: close it (a frozen game, or one he's done with).
+            var title = w.Title;
+            var close = new MenuItem { Header = $"Close {title}" };
+            close.Click += (_, _) => CloseRequested?.Invoke(h, title);
+            b.ContextMenu = new ContextMenu { Items = { close } };
+            b.ToolTip = $"{title} (right-click to close)";
+            Programs.Children.Add(b);
         }
         SizeButtons();
     }

@@ -17,6 +17,14 @@
       <Border DockPanel.Dock="Left" Width="2" Height="30" Background="{DynamicResource Line}" Margin="6,0,12,0" VerticalAlignment="Center"/>
 
       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+        <!-- Help: "Something stuck?" on the home screen (same as Ctrl+Shift+Esc) -->
+        <Button x:Name="HelpButton" Style="{DynamicResource Nav}" Height="46" Padding="14,0" FontSize="15" Margin="0,0,8,0" VerticalAlignment="Center"
+                ToolTip="Something stuck? (Ctrl+Shift+Esc)" Click="AskHelp">
+          <StackPanel Orientation="Horizontal">
+            <TextBlock Text="&#xE897;" FontFamily="{DynamicResource Icons}" FontSize="18" VerticalAlignment="Center" Margin="0,1,9,0"/>
+            <TextBlock Text="Help" VerticalAlignment="Center"/>
+          </StackPanel>
+        </Button>
         <!-- Stores: opens a list of the game stores a parent turned on, to open one (TaskBar.xaml.cs) -->
         <Grid x:Name="StoresSlot" VerticalAlignment="Center" Margin="0,0,16,0" Visibility="Collapsed">
           <Button x:Name="StoresButton" Style="{DynamicResource Nav}" Height="46" Padding="14,0" FontSize="15" Margin="0"

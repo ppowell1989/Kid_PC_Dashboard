@@ -25,7 +25,7 @@ public partial class MainWindow : Window
         _poll.Tick += async (_, _) => await RefreshAsync();
         Loaded += async (_, _) =>
         {
-            DrawBackdrop(); StartTaskBar(); await RefreshAsync(); _poll.Start(); StartChat();
+            DrawBackdrop(); StartTaskBar(); StartStuck(); await RefreshAsync(); _poll.Start(); StartChat();
             if (App.DemoScene is { } scene) await ShowDemoSceneAsync(scene);
         };
         SizeChanged += (_, _) => DrawBackdrop();
@@ -148,7 +148,7 @@ public partial class MainWindow : Window
         else
         {
             LockOverlay.Visibility = Visibility.Collapsed;
-            Topmost = false;
+            Topmost = StuckOverlay.Visibility == Visibility.Visible;   // "Something stuck?" stays above a frozen game
             _bar?.SetLocked(false);
         }
 
