@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import secrets
 import time
 from contextlib import asynccontextmanager
@@ -24,7 +25,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import adguard, chat, media, consoles, discover, gamesearch, skylight, installs, purchases, retention, rules, steamlink, updates, xbox
+from . import adguard, chat, media, consoles, discover, gamesearch, mailcodes, skylight, installs, purchases, retention, rules, steamlink, updates, xbox
 from .config import Kid, Settings, get_settings
 from .db import DB
 from .security import (SESSION_COOKIE, SESSION_SECONDS, current_device, current_extension, current_parent, livekit_admin_token, livekit_token,
@@ -70,6 +71,7 @@ async def lifespan(app: FastAPI):
         tasks.append(asyncio.create_task(skylight.refresh_forever(app.state.db)))
         tasks.append(asyncio.create_task(steamlink.keep_fresh(app.state.db, lambda: [k.id for k in settings.kids])))
         tasks.append(asyncio.create_task(purchases_forever(app.state.db)))
+        tasks.append(asyncio.create_task(mailcodes.poll_forever(app.state.db)))
     yield
     for t in tasks:
         t.cancel()
@@ -2240,6 +2242,131 @@ def parent_skylight_unlink(parent: str = Depends(current_parent), db: DB = Depen
         cfg.pop(k, None)
     skylight.save(db, cfg)
     return {}
+
+
+# Sign-in codes: the kids' account emails (mailcodes.py) ------------------------------------
+
+def mail_view(db: DB, settings: Settings, cfg: dict) -> dict:
+    kids = [(k.id, k.name) for k in settings.kids]
+    return {"linked": mailcodes.linked(cfg), "user": cfg["user"], "host": cfg["host"], "folder": cfg["folder"],
+            "error": cfg["error"], "checked_at": cfg["checked_at"],
+            "kids": [{"id": i, "name": n, "addresses": cfg["kids"].get(i, [])} for i, n in kids],
+            "suggested": mailcodes.suggest_addresses(cfg["user"], kids) if cfg["user"] else {}}
+
+
+@app.get("/api/parent/mail")
+async def parent_mail(kid_id: str | None = None, parent: str = Depends(current_parent), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
+    """The mailbox link, each kid's addresses, and the latest emails to them (newest first)."""
+    if kid_id:
+        kid_or_404(settings, kid_id)
+    cfg = await mailcodes.check(db)
+    out = mail_view(db, settings, cfg)
+    out["messages"] = mailcodes.recent(db, kid_id, limit=60)
+    return out
+
+
+@app.get("/api/parent/mail/codes")
+async def parent_mail_codes(parent: str = Depends(current_parent), db: DB = Depends(get_db)):
+    """Codes from the last few minutes that no parent has dismissed: Home shows them on top."""
+    cfg = await mailcodes.check(db)
+    return {"linked": mailcodes.linked(cfg), "codes": mailcodes.fresh_codes(db), "error": cfg["error"] if mailcodes.linked(cfg) else ""}
+
+
+class MailLink(BaseModel):
+    user: str = Field(min_length=3, max_length=200)
+    password: str = Field(min_length=1, max_length=200)
+    host: str = Field(default="", max_length=200)
+    port: int = Field(default=0, ge=0, le=65535)
+
+
+@app.post("/api/parent/mail/link")
+async def parent_mail_link(body: MailLink, parent: str = Depends(current_parent), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
+    """Check the email and app password with the mail server, then keep them on this box."""
+    user = body.user.strip()
+    try:
+        host = body.host.strip() or mailcodes.server_for(user)
+    except mailcodes.MailError as e:
+        raise HTTPException(400, str(e))
+    cfg = mailcodes.load(db)
+    cfg.update(user=user, password=body.password.replace(" ", "") if "gmail" in host else body.password,
+               host=host, port=body.port or (1143 if host in ("127.0.0.1", "localhost") else 993),
+               last_uid=0, uidvalidity="", error="", checked_at=0)
+    try:
+        await asyncio.to_thread(mailcodes.test_login, cfg)
+    except mailcodes.MailError as e:
+        raise HTTPException(400, str(e))
+    if not cfg["kids"]:
+        cfg["kids"] = mailcodes.suggest_addresses(user, [(k.id, k.name) for k in settings.kids])
+    mailcodes.save(db, cfg)
+    cfg = await mailcodes.check(db, force=True)
+    return mail_view(db, settings, cfg)
+
+
+class MailSettings(BaseModel):
+    kids: dict[str, list[str]] | None = None
+    folder: str | None = Field(default=None, max_length=100)
+
+
+@app.put("/api/parent/mail")
+async def parent_mail_settings(body: MailSettings, parent: str = Depends(current_parent), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
+    cfg = mailcodes.load(db)
+    if body.kids is not None:
+        kids = {}
+        for kid_id, addrs in body.kids.items():
+            kid_or_404(settings, kid_id)
+            clean = sorted({a.strip().lower() for a in addrs if a.strip()})
+            bad = [a for a in clean if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", a)]
+            if bad:
+                raise HTTPException(422, f"That doesn't look like an email address: {bad[0]}")
+            kids[kid_id] = clean
+        cfg["kids"] = {k: v for k, v in kids.items() if v}
+    if body.folder is not None:
+        cfg["folder"] = body.folder.strip() or "INBOX"
+    cfg.update(last_uid=0, uidvalidity="", checked_at=0)   # look back again for the new addresses (repeats are skipped)
+    mailcodes.save(db, cfg)
+    cfg = await mailcodes.check(db, force=True)
+    return mail_view(db, settings, cfg)
+
+
+@app.delete("/api/parent/mail")
+def parent_mail_unlink(parent: str = Depends(current_parent), db: DB = Depends(get_db)):
+    """Forget the app password. Emails already on the hub stay until the retention window (or Clear)."""
+    cfg = mailcodes.load(db)
+    cfg.update(password="", error="")
+    mailcodes.save(db, cfg)
+    return {}
+
+
+def mail_or_404(db: DB, mid: int) -> dict:
+    m = db.one("SELECT * FROM mail WHERE id=?", (mid,))
+    if not m:
+        raise HTTPException(404, "That email is gone (old emails are cleared after a while).")
+    return m
+
+
+@app.get("/api/parent/mail/{mid}")
+def parent_mail_open(mid: int, parent: str = Depends(current_parent), db: DB = Depends(get_db)):
+    return mail_or_404(db, mid)
+
+
+@app.post("/api/parent/mail/{mid}/seen")
+def parent_mail_seen(mid: int, parent: str = Depends(current_parent), db: DB = Depends(get_db)):
+    mail_or_404(db, mid)
+    db.x("UPDATE mail SET seen=1 WHERE id=?", (mid,))
+    return {}
+
+
+@app.post("/api/parent/mail/{mid}/show", status_code=201)
+def parent_mail_show(mid: int, parent: str = Depends(current_parent), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
+    """Put the code on the kid's own screen, as a parent message (only when a parent presses the button)."""
+    m = mail_or_404(db, mid)
+    if not m["code"]:
+        raise HTTPException(422, "That email has no code in it.")
+    kid = kid_or_404(settings, m["kid_id"])
+    text = f"Your {m['service']} code: {m['code']}"
+    cid = db.x("INSERT INTO commands(kid_id,kind,arg,created_by) VALUES(?,?,?,?)", (kid.id, "message", text, parent))
+    db.x("UPDATE mail SET seen=1 WHERE id=?", (mid,))
+    return {"id": cid, "text": text}
 
 
 from . import portal  # noqa: E402  (the new dashboard pages' endpoints; imports this module)
