@@ -120,13 +120,14 @@ public partial class TaskBar : Window
         foreach (var w in open.Where(w => !_order.Contains(w.Handle)).Reverse()) _order.Add(w.Handle);   // Windows lists newest first
         var shown = _order.Select(h => open.First(w => w.Handle == h)).ToList();
         var voiceHandle = voice is null ? IntPtr.Zero : new WindowInteropHelper(voice).Handle;
-        var homeInFront = App.DemoScene is not null || front == _homeHandle() || front == IntPtr.Zero;
+        var voiceInFront = voice is not null && front == voiceHandle;
+        var homeInFront = !voiceInFront && (App.DemoScene is not null || front == _homeHandle() || front == IntPtr.Zero);
 
-        var sig = string.Join("|", shown.Select(w => $"{w.Handle}:{w.Title}:{w.Handle == front}")) + $"|voice:{voice is not null}:{front == voiceHandle}|home:{homeInFront}";
+        var sig = string.Join("|", shown.Select(w => $"{w.Handle}:{w.Title}:{w.Handle == front}")) + $"|voice:{voice is not null}:{voiceInFront}|home:{homeInFront}";
         if (sig == _sig) return;
         _sig = sig;
 
-        HomeButton.Tag = homeInFront && front != voiceHandle ? "on" : null;
+        HomeButton.Tag = homeInFront ? "on" : null;
         Programs.Children.Clear();
         if (voice is not null)
             Programs.Children.Add(Item("Voice chat", null, "", front == voiceHandle, () =>
