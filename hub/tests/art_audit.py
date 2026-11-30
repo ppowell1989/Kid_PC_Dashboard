@@ -54,8 +54,7 @@ PAGES = {
 
 
 # Curated games with no art we can link to: they show the plain tile, and that's expected.
-# Minecraft: until a person picks one of the candidates the --discover run finds (sheet-candidates.png).
-NO_ART_OK = {"battlenet:RTRO", "minecraft:java", "minecraft:bedrock"}
+NO_ART_OK = {"battlenet:RTRO"}
 
 
 def curated() -> list[dict]:

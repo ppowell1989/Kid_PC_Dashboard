@@ -32,11 +32,14 @@ includes it too.
 2. **Xbox family settings** (the Xbox Family Settings app, or family.microsoft.com). Minecraft follows these for an
    under-13 account: multiplayer, Realms, chat, and joining friends' worlds.
 
+## Proven on CI (2026-11-30)
+
+The helper downloaded `launcher.mojang.com/download/MinecraftInstaller.msi` (Minecraft Launcher 2.0.0.0) and installed it
+silently as SYSTEM in about 10 seconds, to `C:\Program Files (x86)\Minecraft Launcher\MinecraftLauncher.exe`.
+
 ## Guesses to check on a real PC
 
 Each one is marked `GUESS` in `windows/src/KidsPc.Shared/Minecraft.cs` and `GameDeployer.cs`:
-- the installer package is still at `launcher.mojang.com/download/MinecraftInstaller.msi` and installs to
-  `Program Files (x86)\Minecraft Launcher` (CI tries this on a real Windows; see the launchers job);
 - the launcher needs write rights in its own folder for its self-update;
 - the account list's file names and its `accounts` key;
 - where Bedrock installs now (`C:\XboxGames\Minecraft for Windows`, or the older Store package in WindowsApps);

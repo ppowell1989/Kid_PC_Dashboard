@@ -100,6 +100,8 @@ ART: dict[str, str] = {
     "battlenet:d3": "https://store-images.s-microsoft.com/image/apps.46364.64140138686919815.d9e5eb6a-300a-42c9-ad36-95f5a7005152.86c286a6-7528-42fe-bf96-c6d007f180f4?w=460",
     "battlenet:osi": "https://store-images.s-microsoft.com/image/apps.36735.13762945046819896.a6fd9d59-7e4a-4d04-9ffd-42dcbbe9a791.7ecac3c2-f946-4316-90f8-c3fba6772ca2?w=460",
     "battlenet:anbs": "https://blz-contentstack-images.akamaized.net/v3/assets/blt9c12f249ac15c7ec/blt47deaa9e2be4b752/6a1f4beaeb54a6907d694fb8/DI_Warlock_OG-Image@2x_enUS.jpg",
+    "minecraft:java": "https://store-images.s-microsoft.com/image/apps.12171.14492077886571533.da32bb0b-aeec-4028-a235-8a96c1292b6b.7c93ce73-8b7b-47f0-bfda-c7616b9f204f?w=460",
+    "minecraft:bedrock": "https://store-images.s-microsoft.com/image/apps.415.13510798885735219.53a3b855-fde7-4304-925c-9db1cd1c34a8.b07e27c9-cdb1-4433-982b-7df0888f871c?w=460",
     "epic:fortnite": "https://store-images.s-microsoft.com/image/apps.21491.70702278257994163.f7265b8a-f10e-49c4-8115-73c4d800af63.a3060383-ea77-4eac-8882-c5c52237b18b?w=460",
 }
 
