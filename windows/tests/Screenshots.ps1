@@ -7,7 +7,7 @@
 param([Parameter(Mandatory)] [string] $BuildDir, [string] $Out = "shots", [int] $Width = 1920, [int] $Height = 1080)
 $ErrorActionPreference = "Stop"
 # Every screen in the default look, then a few screens in each of the other themes. "theme/scene"; no theme = clean.
-$shots = "home", "catalogue", "search", "ask", "chat", "chat-friend", "voice", "family", "warning", "lock", "themes", "power", "stores", "stuck", "sound",
+$shots = "home", "catalogue", "search", "ask", "ask-short", "chat", "chat-friend", "voice", "family", "warning", "lock", "themes", "power", "stores", "stuck", "sound",
          "blocks/home", "blocks/catalogue", "blocks/ask", "blocks/voice", "blocks/family", "blocks/themes", "blocks/power", "blocks/stores", "blocks/stuck",
          "royale/home", "royale/catalogue", "royale/chat", "royale/chat-friend", "royale/lock", "royale/stores", "royale/sound",
          "speedway/home", "speedway/catalogue", "speedway/warning", "speedway/stores", "speedway/sound",

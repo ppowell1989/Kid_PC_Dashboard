@@ -23,8 +23,10 @@ public partial class MainWindow
         BuyTimeButton.Content = label;
         BuyTimeButton.Visibility = p.CanBuy ? Visibility.Visible : Visibility.Collapsed;
         BuyTimeButton.IsEnabled = !_buying;
-        PointsWhy.Text = p.Why;
-        PointsWhy.Visibility = p.CanBuy ? Visibility.Collapsed : Visibility.Visible;
+        // Points he offered for a game that's waiting on Mom or Dad are spoken for: the balance above leaves them out.
+        var held = p.Held > 0 ? $"{p.Held:N0} more saved for a game you asked for." : "";
+        PointsWhy.Text = string.Join(" ", new[] { p.CanBuy ? "" : p.Why, held }.Where(x => x.Length > 0));
+        PointsWhy.Visibility = PointsWhy.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         LockBuyText.Text = $"Use {p.PricePoints} points for {p.PriceMinutes} more minutes";
         // On the lock screen only when time ran out (not bedtime or a pause) and he can afford it.
         LockBuy.Visibility = p.CanBuy && rules.Time.LockReason == "time" ? Visibility.Visible : Visibility.Collapsed;

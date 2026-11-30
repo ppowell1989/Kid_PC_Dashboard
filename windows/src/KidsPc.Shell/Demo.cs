@@ -21,7 +21,7 @@ internal sealed class PipeHelper : IHelper
 /// <summary>
 /// Stand-in helper for "KidsPcShell.exe --demo &lt;scene&gt;": canned data, no hub, no helper, nothing launches.
 /// Used by windows\tests\Screenshots.ps1 so every screen of the design can be looked at on real Windows pixels.
-/// Scenes: home, catalogue, ask, chat, chat-friend, voice, family, warning, lock, themes, power. Add "--theme &lt;id&gt;" to see one in another look.
+/// Scenes: home, catalogue, ask (with "Use my points"), ask-short (not enough points), chat, chat-friend, voice, family, warning, lock, themes, power. Add "--theme &lt;id&gt;" to see one in another look.
 /// </summary>
 internal sealed class DemoHelper(string scene) : IHelper
 {
@@ -52,9 +52,11 @@ internal sealed class DemoHelper(string scene) : IHelper
             "state" => State(),
             "game_search" => new List<GameHit>
             {
-                new("steam:427520", "Factorio", ArtFor(427520), "E10+", "Build and maintain factories on an alien planet. Mine resources, research technology and automate production."),
+                new("steam:427520", "Factorio", ArtFor(427520), "E10+", "Build and maintain factories on an alien planet. Mine resources, research technology and automate production.",
+                    Points: new GamePoints(100, "$35.00", scene == "ask-short", "You need 100 points. You have 42.")),
                 new("steam:544550", "Stationeers", ArtFor(544550), "", "Construct and manage your own space station."),
-                new("steam:220200", "Kerbal Space Program", ArtFor(220200), "E", "Take charge of the space program for the alien race known as the Kerbals. Build spacecraft that fly (or don't) based on realistic physics."),
+                new("steam:220200", "Kerbal Space Program", ArtFor(220200), "E", "Take charge of the space program for the alien race known as the Kerbals. Build spacecraft that fly (or don't) based on realistic physics.",
+                    Points: new GamePoints(86, "$29.99", scene != "ask-short", scene == "ask-short" ? "You need 86 points. You have 42." : "")),
                 new("steam:275850", "No Man's Sky", ArtFor(275850), "T", "A game about exploration and survival in an infinite procedurally generated universe."),
             },
             "game_discover" => _art?.Discover ?? DemoShelves(),
@@ -99,7 +101,8 @@ internal sealed class DemoHelper(string scene) : IHelper
             ManagedApps: ["steam", "chrome", "battlenet", "epic", "minecraft"],   // the bar's Stores list
             Family: [new FamilyMember("barrett", "Barrett", true, "Brawlhalla", false, InFamilyVoice: scene == "family",
                 GameTitle: "Brawlhalla", JoinGame: games[0], AskRef: "")],
-            Points: new PointsOffer(42, 10, 15, true, "", 30));   // Skylight chore points he can spend on time
+            Points: scene == "ask-short" ? new PointsOffer(42, 10, 15, true, "", 30, Held: 86)
+                : new PointsOffer(128, 10, 15, true, "", 30));   // Skylight chore points he can spend on time (and games)
         var messages = scene == "warning" ? new List<ParentMessage> { new(1, "Mom", "Dinner in 10 minutes!", DateTimeOffset.Now) } : null;
         // Two games a parent approved, installing by themselves (the catalogue shows how far along).
         if (_art is not null) return new ShellState(rules, games.Select(g => g.Id).ToList(), time.Locked, true, DateTimeOffset.Now, null);
@@ -111,8 +114,11 @@ internal sealed class DemoHelper(string scene) : IHelper
     /// <summary>"Get more games" shelves, as the hub sends them: his brother's games, then ideas up to E10+.</summary>
     private static Discover DemoShelves()
     {
+        // Prices in chore points at 100 points = $35, as the hub works them out from Steam's price.
+        var price = new Dictionary<int, int> { [220200] = 115, [493340] = 129, [433340] = 58, [427520] = 100, [728880] = 72, [996770] = 58, [1055540] = 23, [504230] = 58 };
         GameHit H(int appid, string name, string esrb, string blurb = "", bool asked = false) =>
-            new($"steam:{appid}", name, ArtFor(appid), esrb, blurb, "Steam", asked);
+            new($"steam:{appid}", name, ArtFor(appid), esrb, blurb, "Steam", asked,
+                price.TryGetValue(appid, out var p) ? new GamePoints(p, $"${p * 35 / 100.0 - 0.01:0.00}", p <= 128) : null);
         return new Discover("E10+",
         [
             new("Barrett has these", [H(477160, "Human: Fall Flat", "E10+", "A physics puzzle game for one to eight players.")]),

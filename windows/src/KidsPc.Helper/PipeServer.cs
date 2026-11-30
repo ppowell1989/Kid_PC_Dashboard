@@ -84,6 +84,9 @@ public sealed class PipeServer(HttpClient http, DeviceConfig cfg, StateCache cac
             case "request":   // ask a parent for a game, more time, or a website
                 if (req.Kind is not ("game" or "time" or "site") || string.IsNullOrWhiteSpace(req.Detail))
                     return new(false, "bad request");
+                if (req.Points is > 0)   // paying with points: the hub's own words when it says no ("You need 86 points. You have 40.")
+                    return await HubJson<JsonElement>(await http.PostAsJsonAsync("/api/device/requests",
+                        new { kind = req.Kind, detail = req.Detail, note = req.Note ?? "", @ref = req.Ref ?? "", points = req.Points }, ct), ct);
                 var r = await http.PostAsJsonAsync("/api/device/requests", new { kind = req.Kind, detail = req.Detail, note = req.Note ?? "", @ref = req.Ref ?? "" }, ct);
                 return r.IsSuccessStatusCode ? Ok(new { sent = true }) : new(false, "The hub did not accept the request.");
 

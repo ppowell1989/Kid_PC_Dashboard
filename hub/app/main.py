@@ -364,6 +364,7 @@ class KidRequest(BaseModel):
     detail: str = Field(min_length=1, max_length=200)
     note: str = Field(default="", max_length=500)
     ref: str = Field(default="", pattern=r"^((steam|battlenet|gamepass|epic|minecraft):[A-Za-z0-9_-]{1,64})?$")   # the exact game (and store) the kid picked from search
+    points: int = Field(default=0, ge=0, le=100000)   # game requests: he offers his Skylight points for it (the hub works out how many)
 
 
 class Visit(BaseModel):
@@ -544,15 +545,60 @@ def save_install_reports(db: DB, kid: Kid, hb: Heartbeat, now: datetime) -> None
                 db.x("INSERT INTO events(kid_id,kind,detail,at) VALUES(?,?,?,?)", (kid.id, kind, detail, now.isoformat()))
 
 
+def known_price(db: DB, ref: str) -> tuple[str, bool]:
+    """(price, free) for a store ref like "steam:620", from what the hub already knows; never waits on a store.
+    Steam's price comes from its store page (cached); Minecraft has one list price; other stores: unknown ("")."""
+    launcher, _, gid = ref.partition(":")
+    if launcher == "steam":
+        a = steam_app_cached(db, gid)
+        return a.get("price", ""), bool(a.get("free"))
+    if launcher == "minecraft":
+        return purchases.MINECRAFT_PRICE, False
+    return "", False
+
+
+def points_offer(db: DB, kid_id: str, ref: str) -> dict | None:
+    """What this game costs him in Skylight points, or None when it can't be paid for with points."""
+    if not ref:
+        return None
+    price, free = known_price(db, ref)
+    return skylight.game_offer(db, kid_id, price, free)
+
+
 @app.post("/api/device/requests", status_code=201)
-def device_request(req: KidRequest, kid: Kid = Depends(current_device), db: DB = Depends(get_db)):
+async def device_request(req: KidRequest, kid: Kid = Depends(current_device), db: DB = Depends(get_db)):
     if req.kind == "time" and not (req.detail.isdigit() and 1 <= int(req.detail) <= 240):
         raise HTTPException(422, "time requests carry minutes (1 to 240) as detail")
-    dup = db.one("SELECT id FROM requests WHERE kid_id=? AND kind=? AND detail=? AND state='pending'", (kid.id, req.kind, req.detail))
+    pts, price = 0, ""
+    if req.kind == "game" and req.points:
+        # He offers points: the hub works out the price again (it may have changed since his screen showed it) and
+        # checks he has them, counting points already held for other games. Nothing is taken until a parent buys it.
+        price, free = known_price(db, req.ref)
+        if req.ref.startswith("steam:") and not price and not free:
+            try:
+                a = await asyncio.wait_for(steam_app(req.ref[6:], db), 6)
+            except Exception:
+                a = {}
+            price, free = (a or {}).get("price", ""), bool((a or {}).get("free"))
+        try:
+            await skylight.balances(db)
+        except skylight.SkylightError:
+            pass
+        o = skylight.game_offer(db, kid.id, price, free) if req.ref else None
+        if o is None:
+            raise HTTPException(400, "This game can't be bought with points. You can still ask Mom or Dad for it.")
+        dup = db.one("SELECT points FROM requests WHERE kid_id=? AND kind='game' AND detail=? AND state='pending'", (kid.id, req.detail))
+        if not o["can_pay"] and not (dup and dup["points"] >= o["points"]):
+            raise HTTPException(400, o["why"] or "Can't check your points right now. Try again in a minute.")
+        pts, price = o["points"], o["price"]
+    dup = db.one("SELECT id, points FROM requests WHERE kid_id=? AND kind=? AND detail=? AND state='pending'", (kid.id, req.kind, req.detail))
     if dup:
-        return {"id": dup["id"], "duplicate": True}
-    rid = db.x("INSERT INTO requests(kid_id,kind,detail,note,ref) VALUES(?,?,?,?,?)", (kid.id, req.kind, req.detail, req.note, req.ref))
-    return {"id": rid}
+        if pts and not dup["points"]:   # he asked before and now offers his points for it
+            db.x("UPDATE requests SET points=?, price=?, ref=COALESCE(NULLIF(ref,''),?) WHERE id=?", (pts, price, req.ref, dup["id"]))
+        return {"id": dup["id"], "duplicate": True, "points": pts or dup["points"]}
+    rid = db.x("INSERT INTO requests(kid_id,kind,detail,note,ref,points,price) VALUES(?,?,?,?,?,?,?)",
+               (kid.id, req.kind, req.detail, req.note, req.ref, pts, price))
+    return {"id": rid, "points": pts}
 
 
 @app.get("/api/device/games/search")
@@ -573,8 +619,10 @@ async def device_game_search(q: str, kid: Kid = Depends(current_device), db: DB 
         if r["default"] is None or r["adult"]:
             continue
         p = r["platforms"][r["default"]]
-        out.append({"ref": f"{p['launcher']}:{p['launch_ref']}", "name": r["title"], "image_url": r["image_url"],
-                    "esrb": r["esrb"], "description": (r["details"] or {}).get("description") or "", "store": p["label"]})
+        ref = f"{p['launcher']}:{p['launch_ref']}"
+        out.append({"ref": ref, "name": r["title"], "image_url": r["image_url"],
+                    "esrb": r["esrb"], "description": (r["details"] or {}).get("description") or "", "store": p["label"],
+                    "points": points_offer(db, kid.id, ref)})
     return out
 
 
@@ -937,11 +985,13 @@ async def parent_decide(rid: int, d: Decision, parent: str = Depends(current_par
         g = db.one("SELECT title FROM games WHERE id=?", (d.game_id,))
         what = g["title"] if g else what
     note = f" {parent} says: \"{d.reason.strip()}\"" if d.reason.strip() else ""
+    # Points he offered for a game are only taken by Buy, so a plain yes or a no leaves them with him.
+    kept = f" Your {r['points']} points weren't used." if r["kind"] == "game" and r.get("points") else ""
     if d.approve:
         where = " It's installing on your PC now. Look for it on your home screen." if r["kind"] == "game" else ""
-        text = f"Yes! {what} is approved.{where}{note}"
+        text = f"Yes! {what} is approved.{where}{kept}{note}"
     else:
-        text = f"Not this time: {what}.{note}"
+        text = f"Not this time: {what}.{kept}{note}"
     db.x("INSERT INTO commands(kid_id,kind,arg,created_by) VALUES(?,?,?,?)", (kid.id, "message", text[:300], parent))
     return db.one("SELECT * FROM requests WHERE id=?", (rid,))
 
@@ -1534,7 +1584,8 @@ async def device_game_discover(kid: Kid = Depends(current_device), db: DB = Depe
     def hit(launcher: str, ref: str, title: str, image: str, esrb: str, description: str = "") -> dict:
         r = f"{launcher}:{ref}"
         return {"ref": r, "name": title, "image_url": image, "esrb": esrb, "description": description,
-                "store": STORE_LABEL.get(launcher, ""), "asked": r.lower() in asked_refs or title.lower() in asked_titles}
+                "store": STORE_LABEL.get(launcher, ""), "asked": r.lower() in asked_refs or title.lower() in asked_titles,
+                "points": points_offer(db, kid.id, r)}
 
     shelves = []
     # The family's own catalogue first: approved for a brother, not for him. A parent already said yes once.
@@ -1815,6 +1866,7 @@ class BuyIn(BaseModel):
     game_id: int | None = None
     ref: str = Field(default="", pattern=r"^((steam|battlenet|gamepass|epic|minecraft):[A-Za-z0-9_-]{1,64})?$")   # a search result instead
     request_id: int | None = None   # the kid's game request this answers: it is approved too
+    use_points: bool = True         # the request came with his Skylight points: take them (False = buy it without them)
 
 
 @app.post("/api/parent/purchases", status_code=201)
@@ -1840,16 +1892,46 @@ async def parent_buy(body: BuyIn, parent: str = Depends(current_parent), db: DB 
     guide = await buy_guide(db, kid, g)
     if guide["kind"] == "none":
         raise HTTPException(400, guide["steps"][0])
+    paying = guide["kind"] in ("buy", "subscription")
+    # He offered Skylight points for it: they come off in Skylight now, before anything else changes, so a Skylight
+    # that doesn't answer leaves everything as it was. Free, owned or Game Pass games take nothing.
+    taken, member, balance = 0, "", None
+    if req and req["points"] and body.use_points and paying and not purchases.open_purchase(db, kid.id, gid):
+        cfg = skylight.load(db)
+        member = cfg["members"].get(kid.id, "")
+        if not skylight.linked(cfg) or not member:
+            raise HTTPException(400, f"Skylight isn't linked for {kid.name}, so his points can't be taken. Buy it without points, or link Skylight on Connections.")
+        try:
+            bal = (await skylight.balances(db, fresh=True)).get(member)
+        except skylight.SkylightError:
+            bal = None
+        if bal is None:
+            raise HTTPException(400, "Can't read his points in Skylight right now. Nothing was changed; try again in a minute.")
+        have = bal - skylight.held(db, kid.id, but=req["id"])
+        if have < req["points"]:
+            raise HTTPException(409, f"{kid.name} has {max(have, 0)} points now, not the {req['points']} this costs. Buy it without points, or decline.")
+        try:
+            await skylight.add_points(db, member, -req["points"])
+        except skylight.SkylightError as e:
+            raise HTTPException(400, f"Couldn't take his points in Skylight ({e}). Nothing was changed.")
+        taken, balance = req["points"], bal - req["points"]
     approve(db, kid.id, gid)
     p = None
-    if guide["kind"] in ("buy", "subscription"):
+    if paying:
         p = purchases.start(db, kid.id, gid, g["launcher"], guide["price"], parent, body.request_id)
+        if taken:
+            db.x("UPDATE purchases SET points=?, points_member=? WHERE id=?", (taken, member, p["id"]))
+            db.x("INSERT INTO events(kid_id,kind,detail,at) VALUES(?,?,?,?)",
+                 (kid.id, "points_spent", f"Paid {taken} Skylight points for {g['title']}" + (f" ({guide['price']})" if guide["price"] else ""),
+                  datetime.now().isoformat(timespec="seconds")))
     if req:
         db.x("UPDATE requests SET state='approved', decided_by=?, decided_at=datetime('now') WHERE id=?", (parent, req["id"]))
         later = (f" {parent} is getting it for you now. It installs on your PC by itself as soon as it arrives."
                  if p else " It's installing on your PC now. Look for it on your home screen.")
+        spent = (f" You paid {taken} points" + (f" and have {balance} left." if balance is not None else ".") if taken
+                 else f" Your {req['points']} points weren't used." if req["points"] else "")
         db.x("INSERT INTO commands(kid_id,kind,arg,created_by) VALUES(?,?,?,?)",
-             (kid.id, "message", f"Yes! {g['title']} is approved.{later}"[:300], parent))
+             (kid.id, "message", f"Yes! {g['title']} is approved.{spent}{later}"[:300], parent))
     sweep_purchases(db)   # already there (Steam had it after all)? Then it closes now.
     if p:
         p = db.one("SELECT * FROM purchases WHERE id=?", (p["id"],))
@@ -1875,8 +1957,24 @@ def parent_purchase_bought(pid: int, parent: str = Depends(current_parent), db: 
 
 
 @app.post("/api/parent/purchases/{pid}/cancel")
-def parent_purchase_cancel(pid: int, parent: str = Depends(current_parent), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
-    """Didn't buy it after all. The game stays approved; unapprove it in Games to take it off his list."""
+async def parent_purchase_cancel(pid: int, parent: str = Depends(current_parent), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
+    """Didn't buy it after all. The game stays approved; unapprove it in Games to take it off his list.
+    Skylight points he paid for it go back first; if Skylight doesn't answer, the purchase stays open."""
+    p = db.one("SELECT * FROM purchases WHERE id=?", (pid,))
+    if not p or p["state"] != "started":
+        raise HTTPException(409, "that purchase isn't open")
+    if p["points"] and not p["points_back"] and p["points_member"]:
+        try:
+            await skylight.add_points(db, p["points_member"], p["points"])
+        except skylight.SkylightError as e:
+            raise HTTPException(400, f"Couldn't give his {p['points']} points back in Skylight ({e}). The purchase is still open; try again.")
+        db.x("UPDATE purchases SET points_back=1 WHERE id=?", (pid,))
+        g = db.one("SELECT title FROM games WHERE id=?", (p["game_id"],)) or {"title": "a game"}
+        now = datetime.now().isoformat(timespec="seconds")
+        db.x("INSERT INTO events(kid_id,kind,detail,at) VALUES(?,?,?,?)",
+             (p["kid_id"], "points_returned", f"{parent} didn't buy {g['title']}; {p['points']} Skylight points went back", now))
+        db.x("INSERT INTO commands(kid_id,kind,arg,created_by) VALUES(?,?,?,?)",
+             (p["kid_id"], "message", f"{g['title']} wasn't bought after all, so your {p['points']} points are back.", parent))
     if not purchases.cancel(db, pid):
         raise HTTPException(409, "that purchase isn't open")
     return purchase_view(db, settings, db.one("SELECT * FROM purchases WHERE id=?", (pid,)))
@@ -2130,7 +2228,7 @@ async def device_buy_time(kid: Kid = Depends(current_device), db: DB = Depends(g
 async def parent_skylight(parent: str = Depends(current_parent), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
     """Skylight link status, the household's people (to match to the kids), balances, price and cap."""
     cfg = skylight.load(db)
-    out = {k: cfg[k] for k in ("price_points", "price_minutes", "daily_cap", "members")}
+    out = {k: cfg[k] for k in ("price_points", "price_minutes", "daily_cap", "members", "games_on", "game_points", "game_dollars")}
     out.update(linked=skylight.linked(cfg), frame_id=cfg.get("frame_id", ""), frames=[], people=[], balances={}, error="")
     if not out["linked"]:
         return out
@@ -2155,6 +2253,7 @@ async def parent_skylight(parent: str = Depends(current_parent), db: DB = Depend
     now = rules.local_now(settings.timezone)
     out["bought_today"] = {k.id: skylight.bought_today(db, k.id, rules.day_key(now)) for k in settings.kids}
     out["purchases"] = {k.id: skylight.purchases(db, k.id, rules.day_key(now)) for k in settings.kids}
+    out["held"] = {k.id: skylight.held(db, k.id) for k in settings.kids}   # points offered for games waiting on a parent
     return out
 
 
@@ -2238,6 +2337,9 @@ class SkylightSettings(BaseModel):
     price_points: int | None = Field(default=None, ge=1, le=100000)
     price_minutes: int | None = Field(default=None, ge=5, le=120)
     daily_cap: int | None = Field(default=None, ge=0, le=240)
+    games_on: bool | None = None                                        # kids may pay for games with points
+    game_points: int | None = Field(default=None, ge=1, le=100000)      # this many points...
+    game_dollars: int | None = Field(default=None, ge=1, le=1000)       # ...pay for this many dollars of a game
 
 
 @app.put("/api/parent/skylight")
@@ -2247,11 +2349,11 @@ def parent_skylight_settings(body: SkylightSettings, parent: str = Depends(curre
         for k in body.members:
             kid_or_404(settings, k)
         cfg["members"] = {k: v for k, v in body.members.items() if v}
-    for f in ("frame_id", "price_points", "price_minutes", "daily_cap"):
+    for f in ("frame_id", "price_points", "price_minutes", "daily_cap", "games_on", "game_points", "game_dollars"):
         if getattr(body, f) is not None:
             cfg[f] = getattr(body, f)
     skylight.save(db, cfg)
-    return {k: cfg[k] for k in ("price_points", "price_minutes", "daily_cap", "members")}
+    return {k: cfg[k] for k in ("price_points", "price_minutes", "daily_cap", "members", "games_on", "game_points", "game_dollars")}
 
 
 @app.delete("/api/parent/skylight")
