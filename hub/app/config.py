@@ -81,6 +81,10 @@ class Consoles(BaseModel):
     # an account is linked. False turns the feature off entirely (no Nintendo sign-in, no polling).
     enabled: bool = True
     poll_seconds: int = 180
+    # Nintendo turns away old versions of its parent app ("update_required"). The library pretends to be a
+    # recent one; when Nintendo moves on before the library does, set the current app version and build here.
+    nintendo_app_version: str = ""
+    nintendo_app_build: str = ""
 
 
 class Settings(BaseModel):

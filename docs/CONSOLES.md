@@ -33,6 +33,8 @@ Limits:
 - While bonus time added in Nintendo's own app is running, Nintendo refuses limit changes; the hub waits.
 - The hub replaces the Switch's daily limit for today. Bedtime alarms in Nintendo's app are untouched.
 - Not yet tested against a real Switch: built against the library's code, with Nintendo faked in tests.
+- Nintendo refuses old versions of its parent app ("update_required"). The library pretends to be a recent one;
+  if Nintendo moves ahead first, set `consoles.nintendo_app_version` (and `nintendo_app_build`) in config.yaml.
 
 Turn the feature off completely with `consoles: {enabled: false}` in config.yaml.
 
