@@ -607,3 +607,20 @@ a.button.small { flex: none; min-height: 34px; padding: 5px 12px; font-size: .82
 .list.bought .what { flex: 1 1 180px; min-width: 0; }
 .list.bought .do { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
 .list.bought .do:empty { display: none; }
+
+/* Sign-in codes from the kids' account emails: big on Home while fresh, a list on Connections */
+.card.code { border: 2px solid var(--accent); }
+.codehead { display: flex; align-items: center; gap: 12px; }
+.codehead > span:last-child { display: flex; flex-direction: column; min-width: 0; }
+.codehead .muted { font-size: .85rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.codehead .avatar { width: 40px; height: 40px; flex: none; font-size: 1.1rem; border-radius: 12px; background: var(--accent); }
+.codebig { display: block; width: 100%; margin: 12px 0 4px; padding: 10px; border-radius: 14px; background: var(--accent-soft); color: var(--text);
+  font: 800 2rem/1.2 ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: .18em; text-align: center; }
+.codechip { flex: none; padding: 2px 8px; border-radius: 8px; background: var(--accent-soft); color: var(--accent);
+  font: 800 .9rem ui-monospace, Menlo, Consolas, monospace; letter-spacing: .08em; }
+.mails li { padding: 0; }
+.mailrow { display: block; width: 100%; padding: 10px 12px; background: none; color: var(--text); text-align: left; font-weight: 600; min-height: 0; }
+.mailrow > span { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.mailrow .subj { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.card.mail h2.sub select { width: auto; min-height: 0; padding: 4px 8px; font-size: .9rem; }
+#sheetText { max-height: 55dvh; overflow-y: auto; }

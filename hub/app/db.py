@@ -260,6 +260,20 @@ CREATE TABLE IF NOT EXISTS chat_names (      -- a parent's name for a chat ("Min
     conv TEXT PRIMARY KEY,
     name TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS mail (            -- emails to a kid's own address (sign-in codes and the like), see mailcodes.py
+    id         INTEGER PRIMARY KEY,
+    kid_id     TEXT NOT NULL,
+    service    TEXT DEFAULT '',              -- Steam, Battle.net, Epic Games...
+    sender     TEXT DEFAULT '',
+    subject    TEXT DEFAULT '',
+    code       TEXT DEFAULT '',              -- the verification code found in it, if any
+    body       TEXT DEFAULT '',              -- the message as plain text, for a parent to open
+    message_id TEXT DEFAULT '',
+    uid        INTEGER DEFAULT 0,
+    at         TEXT NOT NULL,                -- when it was sent (UTC ISO)
+    seen       INTEGER NOT NULL DEFAULT 0    -- a parent pressed Done on Home
+);
+CREATE INDEX IF NOT EXISTS mail_at ON mail(at);
 """
 
 

@@ -23,6 +23,7 @@ KINDS: dict[str, tuple[str, int]] = {
     "requests": ("Answered requests", 30),
     "invites":  ("Revoked voice links", 7),
     "chat":     ("Chat messages and pictures", 90),
+    "mail":     ("Account emails and sign-in codes", 14),
 }
 CHOICES = (0, 1, 7, 14, 30, 90, 180, 365)
 PRUNE_EVERY_SECONDS = 3600
@@ -57,6 +58,7 @@ _SQL = {
     "requests": ["DELETE FROM requests WHERE state != 'pending' AND COALESCE(NULLIF(decided_at,''), created_at) < ?{kid}"],
     "invites":  ["DELETE FROM invites WHERE revoked=1 AND COALESCE(NULLIF(revoked_at,''), created_at) < ?{kid}"],
     "chat":     ["DELETE FROM chat WHERE at < ?"],   # all conversations; pictures go with their messages (below)
+    "mail":     ["DELETE FROM mail WHERE at < ?{kid}"],
 }
 
 

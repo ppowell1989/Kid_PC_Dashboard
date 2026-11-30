@@ -107,6 +107,7 @@ async function refresh() {
   }).join("") || `<div class="card"><h2>No kids yet</h2><p class="muted">Add one on Family &amp; Devices.</p></div>`;
   fillKidSelects();
   loadFamily().catch(() => {});
+  loadCodes().catch(() => {});
   // This runs every 10 seconds: leave the cards alone when nothing changed, so nothing jumps or closes.
   if (html === refresh.last) return;
   refresh.last = html;
@@ -161,6 +162,7 @@ async function loadFamilySwitches() {
 function loadConnections() {
   loadConsoles();
   if (typeof loadSkylight === "function") loadSkylight();
+  loadMail().catch(oops);
   loadSteamLink();
   loadChatSettings().catch(oops);
   loadFamilySwitches().catch(oops);
@@ -979,6 +981,91 @@ async function loadSkylight(pending = null) {
     box.querySelector("[data-skyunlink]").onclick = async () => {
     if (!await sheet({ title: "Unlink Skylight?", text: "The kids stop seeing their points. Nothing changes in Skylight.", ok: "Unlink", kind: "bad" })) return;
     await api("/api/parent/skylight", { method: "DELETE" }); loadSkylight();
+  };
+}
+// Sign-in codes: Steam, Battle.net, Epic and the rest email codes to the kids' addresses. The hub reads only mail
+// to those addresses, and the codes show here for a parent (never on the kid's PC unless you press Show on his PC).
+const SERVICE_ICON = { "Battle.net": "B", "Steam": "S", "Epic Games": "E", "Microsoft": "M", "Nintendo": "N" };
+function minsAgo(iso) {
+  const m = Math.round((Date.now() - new Date(iso)) / 6e4);
+  return m < 1 ? "just now" : m < 60 ? `${m} min ago` : new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+function codeCard(c) {
+  return `<div class="card code"><div class="codehead"><span class="avatar">${esc(SERVICE_ICON[c.service] || c.service.slice(0, 1))}</span>
+      <span><b>${esc(c.service)} code for ${esc(kidName(c.kid_id))}</b><span class="muted">${esc(minsAgo(c.at))} · ${esc(c.subject)}</span></span></div>
+    <button class="codebig" data-copycode="${esc(c.code)}" title="Copy">${esc(c.code)}</button>
+    <div class="actions even"><button class="ghost" data-copycode="${esc(c.code)}">Copy</button>
+      <button data-showcode="${c.id}" data-kid="${esc(c.kid_id)}" title="Pops up on ${esc(kidName(c.kid_id))}'s screen">Send to PC</button>
+      <button class="ghost" data-codedone="${c.id}">Done</button></div></div>`;
+}
+function wireCodes(root, after) {
+  root.querySelectorAll("[data-copycode]").forEach((b) => (b.onclick = async () => { await copyText(b.dataset.copycode); }));
+  root.querySelectorAll("[data-codedone]").forEach((b) => (b.onclick = async () => {
+    try { await api(`/api/parent/mail/${b.dataset.codedone}/seen`, { method: "POST" }); } catch (err) { oops(err); } after();
+  }));
+  root.querySelectorAll("[data-showcode]").forEach((b) => (b.onclick = async () => {
+    const name = kidName(b.dataset.kid);
+    if (!await sheet({ title: `Show the code on ${name}'s PC?`, text: `It pops up on his screen like a parent message. Only do this when you're with him: a code can also change his password.`, ok: "Show it" })) return;
+    try { await api(`/api/parent/mail/${b.dataset.showcode}/show`, { method: "POST" }); b.textContent = "Sent"; b.disabled = true; } catch (err) { oops(err); }
+  }));
+}
+async function loadCodes() {
+  const d = await api("/api/parent/mail/codes");
+  const html = d.codes.map(codeCard).join("");
+  if (html === loadCodes.last) return;
+  loadCodes.last = html;
+  $("#codes").innerHTML = html;
+  wireCodes($("#codes"), () => { loadCodes.last = null; loadCodes(); });
+}
+setInterval(() => { if (!$("#app").hidden && !$('[data-panel="home"]').hidden) loadCodes().catch(() => {}); }, 5000);
+
+const mailState = { kid: "" };
+async function loadMail() {
+  const d = await api(`/api/parent/mail${mailState.kid ? `?kid_id=${encodeURIComponent(mailState.kid)}` : ""}`);
+  const box = $("#mailBox");
+  if (!d.linked) {
+    box.innerHTML = `<div class="card"><h2>Sign-in codes from email</h2>
+      <p class="muted">Steam, Battle.net and Epic email a code when the kids sign in on a new PC. Link the mailbox those emails go to and the codes show up on Home the moment they arrive, so nobody has to hunt for them.</p>
+      <p class="muted">It can be your own mailbox: the hub only reads emails sent to each kid's address (like you+adam@gmail.com), never the rest. It opens the mailbox read-only and keeps what it finds on this hub.</p>
+      <form id="mailLink"><label>Email address <input name="user" type="email" autocomplete="username" required value="${esc(d.user)}" placeholder="you@gmail.com"></label>
+        <label>App password <input name="password" type="password" autocomplete="off" required placeholder="16 letters"></label>
+        <p class="hint">Gmail: make one at myaccount.google.com/apppasswords (it needs 2-Step Verification on). iCloud and Yahoo have app passwords too. Outlook and Hotmail don't work.</p>
+        <details><summary class="muted">Other mail server</summary><label>IMAP server <input name="host" placeholder="worked out from the address" value=""></label></details>
+        <button class="wide">Link mailbox</button></form></div>`;
+    $("#mailLink").onsubmit = async (e) => {
+      e.preventDefault(); const f = new FormData(e.target), b = e.target.querySelector("button.wide");
+      b.disabled = true; b.textContent = "Checking with the mail server…";
+      try { await api("/api/parent/mail/link", { method: "POST", body: { user: f.get("user"), password: f.get("password"), host: f.get("host") || "" } }); loadMail(); }
+      catch (err) { b.disabled = false; b.textContent = "Link mailbox"; oops(err); }
+    };
+    return;
+  }
+  const row = (m) => `<li><button class="mailrow" data-openmail="${m.id}"><span class="split"><b>${esc(m.service)}${mailState.kid ? "" : ` · ${esc(kidName(m.kid_id))}`}</b><span class="muted">${esc(Date.now() - new Date(m.at) < 864e5 ? minsAgo(m.at) : ago(m.at))}</span></span>
+      <span class="split"><span class="muted subj">${esc(m.subject)}</span>${m.code ? `<span class="codechip">${esc(m.code)}</span>` : ""}</span></button></li>`;
+  box.innerHTML = `<div class="card mail"><h2 class="split">Sign-in codes from email <button class="ghost small" data-mailunlink="1">Unlink</button></h2>
+    <p class="muted">Reading ${esc(d.user)}, only emails to the addresses below. New codes show on Home for 15 minutes.</p>
+    ${d.error ? `<div class="alert"><span>${esc(d.error)}</span></div>` : ""}
+    <ul class="list">${d.kids.map((k) => `<li class="split"><span><b>${esc(k.name)}</b> <span class="muted">${k.addresses.length ? esc(k.addresses.join(", ")) : "no address yet"}</span></span>
+      <button class="ghost small" data-mailaddr="${esc(k.id)}">${k.addresses.length ? "Change" : "Add"}</button></li>`).join("")}</ul>
+    <h2 class="sub split">Their account emails <select id="mailKid" aria-label="Whose emails"><option value="">Everyone</option>${state.kids.map((k) => `<option value="${esc(k.id)}" ${k.id === mailState.kid ? "selected" : ""}>${esc(k.name)}</option>`).join("")}</select></h2>
+    <ul class="list mails">${d.messages.map(row).join("") || `<li class="muted">Nothing yet. Emails from the last two days to these addresses show here.</li>`}</ul></div>`;
+  $("#mailKid").onchange = (e) => { mailState.kid = e.target.value; loadMail().catch(oops); };
+  box.querySelectorAll("[data-mailaddr]").forEach((b) => (b.onclick = async () => {
+    const k = d.kids.find((x) => x.id === b.dataset.mailaddr);
+    const v = await sheet({ title: `${k.name}'s email address`, input: { value: (k.addresses.length ? k.addresses : d.suggested[k.id] || []).join(", ") },
+      text: "The address his game accounts use. Several? Separate them with commas. Leave it empty to stop reading his emails.", ok: "Save" });
+    if (v === null) return;
+    try { await api("/api/parent/mail", { method: "PUT", body: { kids: { ...Object.fromEntries(d.kids.map((x) => [x.id, x.addresses])), [k.id]: v.split(/[,\s]+/).filter(Boolean) } } }); } catch (err) { oops(err); }
+    loadMail().catch(oops);
+  }));
+  box.querySelectorAll("[data-openmail]").forEach((b) => (b.onclick = async () => {
+    const m = await api(`/api/parent/mail/${b.dataset.openmail}`);
+    sheet({ title: m.subject || "(no subject)", text: `From ${m.sender}\n${new Date(m.at).toLocaleString()}${m.code ? `\nCode: ${m.code}` : ""}\n\n${m.body}`, ok: m.code ? "Copy code" : "Close", cancel: m.code ? "Close" : "" })
+      .then((ok) => { if (ok && m.code) copyText(m.code); });
+  }));
+  box.querySelector("[data-mailunlink]").onclick = async () => {
+    if (!await sheet({ title: "Unlink the mailbox?", text: "The hub forgets the app password and stops reading. Emails it already has stay until History clears them.", ok: "Unlink", kind: "bad" })) return;
+    await api("/api/parent/mail", { method: "DELETE" }); loadMail().catch(oops);
   };
 }
 // Steam accounts: each PC says which account it's signed in to; with a Web API key the hub reads what that account
