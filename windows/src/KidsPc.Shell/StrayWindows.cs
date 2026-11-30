@@ -68,6 +68,15 @@ internal static class StrayWindows
         foreach (var h in Hidden.Keys.Where(h => !IsWindow(h)).ToList()) Hidden.Remove(h);
     }
 
+    /// <summary>The store (steam, battlenet, epic) whose window is in front right now, or null.</summary>
+    public static string? InFront()
+    {
+        var h = GetForegroundWindow();
+        if (h == IntPtr.Zero) return null;
+        GetWindowThreadProcessId(h, out var pid);
+        return StoreOf(pid, Process.GetCurrentProcess().SessionId);
+    }
+
     private static string? StoreOf(uint pid, int session)
     {
         try
@@ -94,4 +103,5 @@ internal static class StrayWindows
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int max);
     [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hWnd, int cmd);
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hWnd);
+    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
 }

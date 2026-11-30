@@ -34,13 +34,15 @@ public partial class MainWindow : Window
 
     private readonly HashSet<string> _nudged = [];
     private DateTimeOffset _tidyUntil = DateTimeOffset.MinValue;
+    private readonly Dictionary<string, DateTimeOffset> _keepUp = [];   // store -> until when its windows stay up (a message came while it was in front)
 
     /// <summary>While the PC is putting a game on by itself (and for a while after it started a store to do it), store
     /// windows that pop up are hidden so they can't cover his screen. See <see cref="StrayWindows"/>.</summary>
     private void TidyStoreWindows()
     {
         if (App.DemoScene is not null || _state is null) return;
-        var signIn = _state.SignInNeeded ?? [];
+        foreach (var k in _keepUp.Where(kv => DateTimeOffset.Now > kv.Value).Select(kv => kv.Key).ToList()) _keepUp.Remove(k);
+        var signIn = (_state.SignInNeeded ?? []).Concat(_keepUp.Keys).Distinct().ToList();
         var busy = (_state.Installing?.Count ?? 0) > 0 || DateTimeOffset.Now < _tidyUntil;
         var hisOwn = DateTimeOffset.Now - Launcher.KidOpenedStoreAt < TimeSpan.FromMinutes(3);
         try
@@ -101,7 +103,21 @@ public partial class MainWindow : Window
         {
             MessageText.Text = LockMessage.Text = $"{msg.From}: {msg.Text}";
             MessageBanner.Visibility = LockMessage.Visibility = Visibility.Visible;
-            if (_shownMessage != msg.Id) { _shownMessage = msg.Id; BringToFront(); }   // bring the shell to the front once per message
+            if (_shownMessage != msg.Id)
+            {
+                _shownMessage = msg.Id;
+                // Once per message. A parent's message usually brings the home screen to the front so it is seen. But
+                // with Steam, Battle.net or Epic in front, someone is likely typing a sign-in there (the message may be
+                // the very code it asks for): covering the store hides it with no taskbar to get it back. Then the
+                // message floats in a card over the store instead, and that store's windows are kept up.
+                if (App.DemoScene is null && SafeInFront() is { } store)
+                {
+                    _keepUp[store] = DateTimeOffset.Now.AddMinutes(15);
+                    var id = msg.Id;
+                    ChatToast.Show(this, $"Message from {msg.From}", msg.Text, () => ForgetMessage(id), stay: true);
+                }
+                else BringToFront();
+            }
         }
         else
         {
@@ -384,10 +400,18 @@ public partial class MainWindow : Window
         Topmost = wasTop;
     }
 
-    private void DismissMessage(object s, RoutedEventArgs e)
+    private void DismissMessage(object s, RoutedEventArgs e) => ForgetMessage(_shownMessage);
+
+    private void ForgetMessage(int id)
     {
-        if (_shownMessage >= 0) _dismissed.Add(_shownMessage);
-        MessageBanner.Visibility = LockMessage.Visibility = Visibility.Collapsed;
+        if (id >= 0) _dismissed.Add(id);
+        if (id == _shownMessage) MessageBanner.Visibility = LockMessage.Visibility = Visibility.Collapsed;
+    }
+
+    private static string? SafeInFront()
+    {
+        try { return StrayWindows.InFront(); }
+        catch { return null; }
     }
 
     private void ShowHome(object s, RoutedEventArgs e) { HomeTiles.Visibility = Visibility.Visible; CataloguePanel.Visibility = Visibility.Collapsed; NavHome.Tag = "on"; NavMore.Tag = null; ShowFamilyPanel(); }
