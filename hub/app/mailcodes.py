@@ -334,29 +334,34 @@ def store(db: DB, cfg: dict, messages: list[dict]) -> int:
 
 
 async def check(db: DB, force: bool = False) -> dict:
-    """Look for new mail now (or skip if someone looked in the last few seconds). Never raises: the error
-    is saved for the dashboard to show."""
+    """Look for new mail now (or skip if someone looked in the last few seconds): the linked mailbox over IMAP,
+    then each kid's own Gmail signed in with Google (gmailapi.py). Never raises: errors are saved for the
+    dashboard to show."""
+    from . import gmailapi
     cfg = load(db)
-    if not linked(cfg) or not cfg["kids"]:
-        return cfg
     if not force and time.time() - cfg.get("checked_at", 0) < FRESH_SECONDS:
         return cfg
     async with _lock:
         cfg = load(db)
         if not force and time.time() - cfg.get("checked_at", 0) < FRESH_SECONDS:
             return cfg
+        if linked(cfg) and cfg["kids"]:
+            try:
+                msgs, top, validity = await asyncio.to_thread(fetch_new, cfg)
+                store(db, cfg, msgs)
+                cfg = load(db)        # a parent may have changed something meanwhile
+                cfg.update(last_uid=top, uidvalidity=validity, error="")
+            except MailError as e:
+                cfg = load(db)
+                cfg["error"] = str(e)
+            except Exception as e:  # noqa: BLE001  (a mail server can answer anything; keep the hub up)
+                log.warning("mail check failed: %r", e)
+                cfg = load(db)
+                cfg["error"] = f"Couldn't read the mailbox: {e}"
         try:
-            msgs, top, validity = await asyncio.to_thread(fetch_new, cfg)
-            store(db, cfg, msgs)
-            cfg = load(db)        # a parent may have changed something meanwhile
-            cfg.update(last_uid=top, uidvalidity=validity, error="")
-        except MailError as e:
-            cfg = load(db)
-            cfg["error"] = str(e)
-        except Exception as e:  # noqa: BLE001  (a mail server can answer anything; keep the hub up)
-            log.warning("mail check failed: %r", e)
-            cfg = load(db)
-            cfg["error"] = f"Couldn't read the mailbox: {e}"
+            await gmailapi.check(db)
+        except Exception as e:  # noqa: BLE001
+            log.warning("gmail check failed: %r", e)
         cfg["checked_at"] = time.time()
         save(db, cfg)
         return cfg

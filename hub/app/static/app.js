@@ -1040,38 +1040,80 @@ setInterval(() => { if (!$("#app").hidden && !$('[data-panel="home"]').hidden) l
 const mailState = { kid: "" };
 async function loadMail() {
   const d = await api(`/api/parent/mail${mailState.kid ? `?kid_id=${encodeURIComponent(mailState.kid)}` : ""}`);
-  const box = $("#mailBox");
-  if (!d.linked) {
-    box.innerHTML = `<div class="card"><h2>Sign-in codes from email</h2>
-      <p class="muted">Steam, Battle.net and Epic email a code when the kids sign in on a new PC. Link the mailbox those emails go to and the codes show up on Home the moment they arrive, so nobody has to hunt for them.</p>
-      <p class="muted">It can be your own mailbox: the hub only reads emails sent to each kid's address (like you+adam@gmail.com), never the rest. It opens the mailbox read-only and keeps what it finds on this hub.</p>
-      <form id="mailLink"><label>Email address <input name="user" type="email" autocomplete="username" required value="${esc(d.user)}" placeholder="you@gmail.com"></label>
-        <label>App password <input name="password" type="password" autocomplete="off" required placeholder="16 letters"></label>
-        <p class="hint">Gmail: make one at myaccount.google.com/apppasswords (it needs 2-Step Verification on). iCloud and Yahoo have app passwords too. Outlook and Hotmail don't work.</p>
-        <details><summary class="muted">Other mail server</summary><label>IMAP server <input name="host" placeholder="worked out from the address" value=""></label></details>
-        <button class="wide">Link mailbox</button></form></div>`;
-    $("#mailLink").onsubmit = async (e) => {
-      e.preventDefault(); const f = new FormData(e.target), b = e.target.querySelector("button.wide");
-      b.disabled = true; b.textContent = "Checking with the mail server…";
-      try { await api("/api/parent/mail/link", { method: "POST", body: { user: f.get("user"), password: f.get("password"), host: f.get("host") || "" } }); loadMail(); }
-      catch (err) { b.disabled = false; b.textContent = "Link mailbox"; oops(err); }
-    };
-    return;
-  }
-  const row = (m) => `<li><button class="mailrow" data-openmail="${m.id}"><span class="split"><b>${esc(m.service)}${mailState.kid ? "" : ` · ${esc(kidName(m.kid_id))}`}</b><span class="muted">${esc(Date.now() - new Date(m.at) < 864e5 ? minsAgo(m.at) : ago(m.at))}</span></span>
-      <span class="split"><span class="muted subj">${esc(m.subject)}</span>${m.code ? `<span class="codechip">${esc(m.code)}</span>` : ""}</span></button></li>`;
-  box.innerHTML = `<div class="card mail"><h2 class="split">Sign-in codes from email <button class="ghost small" data-mailunlink="1">Unlink</button></h2>
-    <p class="muted">Reading ${esc(d.user)}, only emails to the addresses below. New codes show on Home for 15 minutes.</p>
-    ${d.error ? `<div class="alert"><span>${esc(d.error)}</span></div>` : ""}
-    <ul class="list">${d.kids.map((k) => `<li class="split"><span><b>${esc(k.name)}</b> <span class="muted">${k.addresses.length ? esc(k.addresses.join(", ")) : "no address yet"}</span></span>
-      <button class="ghost small" data-mailaddr="${esc(k.id)}">${k.addresses.length ? "Change" : "Add"}</button></li>`).join("")}</ul>
-    <h2 class="sub split">Their account emails <select id="mailKid" aria-label="Whose emails"><option value="">Everyone</option>${state.kids.map((k) => `<option value="${esc(k.id)}" ${k.id === mailState.kid ? "selected" : ""}>${esc(k.name)}</option>`).join("")}</select></h2>
-    <ul class="list mails">${d.messages.map(row).join("") || `<li class="muted">Nothing yet. Emails from the last two days to these addresses show here.</li>`}</ul></div>`;
-  $("#mailKid").onchange = (e) => { mailState.kid = e.target.value; loadMail().catch(oops); };
+  const box = $("#mailBox"), g = d.gmail;
+  const anyGmail = Object.keys(g.kids).length > 0;
+  // 1. Each kid's own Gmail, signed in with Google (supervised kid accounts can't use app passwords).
+  const gmailPart = !g.client
+    ? `<h2 class="sub">Each kid's own Gmail</h2>
+      <p class="muted">A kid's Gmail under Family Link can't give out an app password, so the hub signs in to it with Google instead, read-only. That needs a free Google Cloud "client" of your own (one time, about 5 minutes; the steps are in the hub's docs, EMAIL-CODES.md).</p>
+      <form id="gmailClient"><label>Google client <textarea name="text" rows="3" required placeholder="Paste the downloaded client_secret….json, or the Client ID and Client secret"></textarea></label>
+        <button class="wide">Save client</button></form>`
+    : `<h2 class="sub">Each kid's own Gmail</h2>
+      <ul class="list">${d.kids.map((k) => { const x = g.kids[k.id];
+        return `<li><div class="split"><span><b>${esc(k.name)}</b> <span class="muted">${x ? esc(x.email || "connected") : "not connected"}</span></span>
+          ${x ? `<button class="ghost small" data-gmailoff="${esc(k.id)}">Disconnect</button>` : `<button class="small" data-gmailon="${esc(k.id)}">Connect</button>`}</div>
+          ${x && x.error ? `<div class="alert"><span>${esc(x.error)}</span>${x ? `<button class="small" data-gmailon="${esc(k.id)}">Connect again</button>` : ""}</div>` : ""}</li>`; }).join("")}</ul>`;
+  // 2. Or a mailbox the accounts send to (a parent's Gmail with plus addresses), over IMAP with an app password.
+  const imapForm = `<form id="mailLink"><label>Email address <input name="user" type="email" autocomplete="username" required value="${esc(d.user)}" placeholder="you@gmail.com"></label>
+      <label>App password <input name="password" type="password" autocomplete="off" required placeholder="16 letters"></label>
+      <p class="hint">Gmail: make one at myaccount.google.com/apppasswords (it needs 2-Step Verification on). iCloud and Yahoo have app passwords too. Outlook and Hotmail don't work.</p>
+      <details><summary class="muted">Other mail server</summary><label>IMAP server <input name="host" placeholder="worked out from the address" value=""></label></details>
+      <button class="wide">Link mailbox</button></form>`;
+  const imapPart = d.linked
+    ? `<h2 class="sub split">Parent mailbox <button class="ghost small" data-mailunlink="1">Unlink</button></h2>
+      <p class="muted">Reading ${esc(d.user)}, only emails to the addresses below.</p>
+      ${d.error ? `<div class="alert"><span>${esc(d.error)}</span></div>` : ""}
+      <ul class="list">${d.kids.map((k) => `<li class="split"><span><b>${esc(k.name)}</b> <span class="muted">${k.addresses.length ? esc(k.addresses.join(", ")) : "no address yet"}</span></span>
+        <button class="ghost small" data-mailaddr="${esc(k.id)}">${k.addresses.length ? "Change" : "Add"}</button></li>`).join("")}</ul>`
+    : `<details class="imap"><summary><b>Or a parent mailbox</b> <span class="muted">for accounts that email you+adam@gmail.com and the like</span></summary>
+      <p class="muted">The hub only reads emails sent to each kid's address there, never the rest, and opens the mailbox read-only.</p>${imapForm}</details>`;
+  const row = (m) => `<li><button class="mailrow" data-openmail="${m.id}"><span><b>${esc(m.service)}${mailState.kid ? "" : ` · ${esc(kidName(m.kid_id))}`}</b><span class="muted">${esc(Date.now() - new Date(m.at) < 864e5 ? minsAgo(m.at) : ago(m.at))}</span></span>
+      <span><span class="muted subj">${esc(m.subject)}</span>${m.code ? `<span class="codechip">${esc(m.code)}</span>` : ""}</span></button></li>`;
+  const listPart = d.linked || anyGmail || d.messages.length
+    ? `<h2 class="sub split">Their account emails <select id="mailKid" aria-label="Whose emails"><option value="">Everyone</option>${state.kids.map((k) => `<option value="${esc(k.id)}" ${k.id === mailState.kid ? "selected" : ""}>${esc(k.name)}</option>`).join("")}</select></h2>
+      <ul class="list mails">${d.messages.map(row).join("") || `<li class="muted">Nothing yet. Emails from the last two days show here.</li>`}</ul>` : "";
+  box.innerHTML = `<div class="card mail"><h2>Sign-in codes from email</h2>
+    <p class="muted">Steam, Battle.net and Epic email a code when the kids sign in on a new PC. The hub reads those emails and puts the code on Home the moment it arrives, for you only. Everything it reads stays on this hub.</p>
+    ${gmailPart}${imapPart}${listPart}</div>`;
+
+  const gc = $("#gmailClient");
+  if (gc) gc.onsubmit = async (e) => {
+    e.preventDefault();
+    try { await api("/api/parent/gmail/client", { method: "PUT", body: { text: new FormData(e.target).get("text") } }); loadMail().catch(oops); } catch (err) { oops(err); }
+  };
+  box.querySelectorAll("[data-gmailon]").forEach((b) => (b.onclick = async () => {
+    const kid = b.dataset.gmailon, name = kidName(kid);
+    const tab = window.open("", "_blank");            // opened now, while the tap still counts, so phones don't block it
+    let url;
+    try { url = (await api(`/api/parent/gmail/${kid}/start`, { method: "POST" })).url; } catch (err) { if (tab) tab.close(); return oops(err); }
+    if (tab) tab.location = url; else location.assign(url);
+    const back = await sheet({ title: `Connect ${name}'s Gmail`,
+      text: `In the Google tab: sign in as ${name}, choose Continue past "Google hasn't verified this app", tick "Read your email" and press Continue.\n\nThe tab then shows a page that can't load (its address starts with http://localhost). That's expected: copy that whole address and paste it here.`,
+      input: { placeholder: "http://localhost/?state=…&code=…" }, ok: "Connect" });
+    if (!back) return;
+    try { const r = await api("/api/parent/gmail/finish", { method: "POST", body: { url: back } }); if (tab) tab.close();
+      sheet({ title: `${name}'s Gmail is connected`, text: `Reading ${r.email}. New codes show on Home within a few seconds.`, cancel: "" }); }
+    catch (err) { oops(err); }
+    loadMail().catch(oops);
+  }));
+  box.querySelectorAll("[data-gmailoff]").forEach((b) => (b.onclick = async () => {
+    const name = kidName(b.dataset.gmailoff);
+    if (!await sheet({ title: `Disconnect ${name}'s Gmail?`, text: "The hub forgets its Google sign-in and asks Google to cancel it. Emails it already has stay until History clears them.", ok: "Disconnect", kind: "bad" })) return;
+    try { await api(`/api/parent/gmail/${b.dataset.gmailoff}`, { method: "DELETE" }); } catch (err) { oops(err); }
+    loadMail().catch(oops);
+  }));
+  const ml = $("#mailLink");
+  if (ml) ml.onsubmit = async (e) => {
+    e.preventDefault(); const f = new FormData(e.target), b = e.target.querySelector("button.wide");
+    b.disabled = true; b.textContent = "Checking with the mail server…";
+    try { await api("/api/parent/mail/link", { method: "POST", body: { user: f.get("user"), password: f.get("password"), host: f.get("host") || "" } }); loadMail(); }
+    catch (err) { b.disabled = false; b.textContent = "Link mailbox"; oops(err); }
+  };
+  if ($("#mailKid")) $("#mailKid").onchange = (e) => { mailState.kid = e.target.value; loadMail().catch(oops); };
   box.querySelectorAll("[data-mailaddr]").forEach((b) => (b.onclick = async () => {
     const k = d.kids.find((x) => x.id === b.dataset.mailaddr);
     const v = await sheet({ title: `${k.name}'s email address`, input: { value: (k.addresses.length ? k.addresses : d.suggested[k.id] || []).join(", ") },
-      text: "The address his game accounts use. Several? Separate them with commas. Leave it empty to stop reading his emails.", ok: "Save" });
+      text: "The address his game accounts use in this mailbox. Several? Separate them with commas. Leave it empty to stop reading his emails here.", ok: "Save" });
     if (v === null) return;
     try { await api("/api/parent/mail", { method: "PUT", body: { kids: { ...Object.fromEntries(d.kids.map((x) => [x.id, x.addresses])), [k.id]: v.split(/[,\s]+/).filter(Boolean) } } }); } catch (err) { oops(err); }
     loadMail().catch(oops);
@@ -1081,8 +1123,9 @@ async function loadMail() {
     sheet({ title: m.subject || "(no subject)", text: `From ${m.sender}\n${new Date(m.at).toLocaleString()}${m.code ? `\nCode: ${m.code}` : ""}\n\n${m.body}`, ok: m.code ? "Copy code" : "Close", cancel: m.code ? "Close" : "" })
       .then((ok) => { if (ok && m.code) copyText(m.code); });
   }));
-  box.querySelector("[data-mailunlink]").onclick = async () => {
-    if (!await sheet({ title: "Unlink the mailbox?", text: "The hub forgets the app password and stops reading. Emails it already has stay until History clears them.", ok: "Unlink", kind: "bad" })) return;
+  const un = box.querySelector("[data-mailunlink]");
+  if (un) un.onclick = async () => {
+    if (!await sheet({ title: "Unlink the mailbox?", text: "The hub forgets the app password and stops reading it. Emails it already has stay until History clears them.", ok: "Unlink", kind: "bad" })) return;
     await api("/api/parent/mail", { method: "DELETE" }); loadMail().catch(oops);
   };
 }
