@@ -1,6 +1,36 @@
 {
  "curated": [
   {
+   "key": "minecraft:java",
+   "title": "Minecraft: Java Edition",
+   "where": "idea shelf: Build and create",
+   "launcher": "minecraft",
+   "ref": "java",
+   "steam": null,
+   "url": "https://store-images.s-microsoft.com/image/apps.12171.14492077886571533.da32bb0b-aeec-4028-a235-8a96c1292b6b.7c93ce73-8b7b-47f0-bfda-c7616b9f204f?w=460",
+   "problem": "",
+   "steam_name": "",
+   "size": [
+    460,
+    259
+   ]
+  },
+  {
+   "key": "minecraft:bedrock",
+   "title": "Minecraft for Windows",
+   "where": "idea shelf: Build and create",
+   "launcher": "minecraft",
+   "ref": "bedrock",
+   "steam": null,
+   "url": "https://store-images.s-microsoft.com/image/apps.415.13510798885735219.53a3b855-fde7-4304-925c-9db1cd1c34a8.b07e27c9-cdb1-4433-982b-7df0888f871c?w=460",
+   "problem": "",
+   "steam_name": "",
+   "size": [
+    460,
+    259
+   ]
+  },
+  {
    "key": "steam:413150",
    "title": "Stardew Valley",
    "where": "idea shelf: Build and create",

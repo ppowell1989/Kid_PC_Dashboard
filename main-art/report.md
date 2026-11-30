@@ -4,6 +4,8 @@
 
 | Game | Where | Art | Steam says |
 |---|---|---|---|
+| Minecraft: Java Edition | idea shelf: Build and create | ok |  |
+| Minecraft for Windows | idea shelf: Build and create | ok |  |
 | Stardew Valley | idea shelf: Build and create | ok | Stardew Valley |
 | Kerbal Space Program | idea shelf: Build and create | ok | Kerbal Space Program |
 | Planet Coaster | idea shelf: Build and create | ok | Planet Coaster |
