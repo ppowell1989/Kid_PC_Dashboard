@@ -170,7 +170,22 @@ public sealed partial class GameLibrary(DeviceConfig cfg, ILogger<GameLibrary> l
     /// <summary>The games on the Epic account signed in on this PC, from the launcher's library cache (catcache.bin:
     /// base64 of a JSON list of catalogue items). Add-ons are left out. GUESS at the format, as Playnite reads it.
     /// Empty when the launcher hasn't been signed in or the file can't be read.</summary>
+    private (DateTime Stamp, List<EpicOwned> List) _epicLib = (DateTime.MinValue, []);
+
     public List<EpicOwned> EpicLibrary()
+    {
+        // Read again only when the launcher has rewritten its cache: this is asked every few seconds.
+        DateTime stamp;
+        try { stamp = File.Exists(Epic.CatalogCache) ? File.GetLastWriteTimeUtc(Epic.CatalogCache) : DateTime.MinValue; }
+        catch { stamp = DateTime.MinValue; }
+        if (stamp == DateTime.MinValue) return [];
+        if (stamp == _epicLib.Stamp) return _epicLib.List;
+        var list = ReadEpicLibrary();
+        _epicLib = (stamp, list);
+        return list;
+    }
+
+    private List<EpicOwned> ReadEpicLibrary()
     {
         var list = new List<EpicOwned>();
         try

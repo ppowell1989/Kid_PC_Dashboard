@@ -114,8 +114,44 @@ public sealed partial class GameDeployer(DeviceConfig cfg, GameLibrary library, 
     {
         lock (_gate)
             return _status.Where(kv => (kv.Value.State == "needs_signin" || kv.Value.Stage == EpicPress) && _launcherOf.ContainsKey(kv.Key))
-                .Select(kv => _launcherOf[kv.Key]).Distinct().ToList();
+                .Select(kv => _launcherOf[kv.Key])
+                .Concat(_signInAsked.Where(kv => DateTimeOffset.Now < kv.Value).Select(kv => kv.Key))
+                .Distinct().ToList();
     }
+
+    private readonly Dictionary<string, DateTimeOffset> _signInAsked = [];   // store -> until when a parent's "Sign in" keeps it on screen
+
+    /// <summary>A parent pressed Sign in for a store on the PCs page: open that store on the kid's screen (in his session,
+    /// where it runs as him) and keep its windows up for 15 minutes so its sign-in can be done. Returns what to tell the
+    /// parent.</summary>
+    public (bool Ok, string Result) OpenSignIn(string store, bool kidHere)
+    {
+        var name = store switch { "steam" => "Steam", "battlenet" => "Battle.net", "epic" => "Epic Games", _ => "" };
+        if (name == "") return (false, "unknown store");
+        var installed = store switch
+        {
+            "steam" => File.Exists(Path.Combine(cfg.SteamPath, "steam.exe")),
+            "battlenet" => File.Exists(cfg.BattleNetPath),
+            _ => Epic.LauncherInstalled,
+        };
+        if (!installed) return (false, $"{name} isn't on this PC yet");
+        if (!kidHere) return (false, $"{_kidName} isn't signed in on the PC, so there's no screen to open {name} on");
+        lock (_gate)
+        {
+            _signInAsked[store] = DateTimeOffset.Now.AddMinutes(15);
+            _nudges.Add((new Nudge($"signin-{store}-{DateTimeOffset.Now.ToUnixTimeSeconds()}", store == "epic" ? "epic_start" : $"{store}_signin"), DateTimeOffset.Now));
+        }
+        log.LogInformation("opening {Store} on the kid's screen for a sign-in", name);
+        return (true, $"{name} is opening on the screen");
+    }
+
+    /// <summary>Whether each store app on the PC is signed in, for the PCs page (null = can't tell or not on the PC).</summary>
+    public Dictionary<string, bool?> SignedIn() => new()
+    {
+        ["steam"] = File.Exists(Path.Combine(cfg.SteamPath, "steam.exe")) ? SteamSignedInNow() ?? (SteamEverSignedIn() ? null : false) : null,
+        ["battlenet"] = File.Exists(cfg.BattleNetPath) ? BattleNetSignedIn() : null,
+        ["epic"] = Epic.LauncherInstalled ? EpicSignedIn() : null,
+    };
 
     /// <summary>Free space on the drive games go to, in GB, for the parents' PC page.</summary>
     public double? FreeGb()

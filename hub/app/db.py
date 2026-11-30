@@ -85,7 +85,7 @@ CREATE TABLE IF NOT EXISTS device_apps (    -- what the helper reports about man
 CREATE TABLE IF NOT EXISTS commands (       -- one-off actions a parent sends to a PC
     id         INTEGER PRIMARY KEY,
     kid_id     TEXT NOT NULL,
-    kind       TEXT NOT NULL CHECK (kind IN ('message','restart','shutdown','install_app')),
+    kind       TEXT NOT NULL CHECK (kind IN ('message','restart','shutdown','install_app','open_signin')),
     arg        TEXT DEFAULT '',
     state      TEXT NOT NULL DEFAULT 'pending' CHECK (state IN ('pending','done','failed')),
     result     TEXT DEFAULT '',
@@ -314,25 +314,30 @@ class DB:
         self._widen_launchers()
         self._lock = threading.Lock()
 
+    # (table, end of its old CHECK list, the same with the new values). SQLite can't ALTER a CHECK, but widening one may
+    # be done by editing the stored table definition, since every existing row already passes the wider check
+    # (sqlite.org/lang_altertable.html, "other kinds of changes"). Hubs made before Epic and before the PCs page's
+    # Sign in button have the narrower lists.
+    WIDEN = [
+        ("games", "'gamepass','direct')", "'gamepass','direct','epic')"),
+        ("commands", "'shutdown','install_app')", "'shutdown','install_app','open_signin')"),
+    ]
+
     def _widen_launchers(self) -> None:
-        """Hubs made before Epic Games was a launcher have a games table whose CHECK only allows the first four.
-        SQLite can't ALTER a CHECK, but widening one may be done by editing the stored table definition: every
-        existing row already passes the wider check (sqlite.org/lang_altertable.html, "other kinds of changes")."""
-        row = self._conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='games'").fetchone()
-        old = "'gamepass','direct')"
-        if not row or "'epic'" in row["sql"] or old not in row["sql"]:
-            return
-        version = self._conn.execute("PRAGMA schema_version").fetchone()[0]
-        self._conn.execute("PRAGMA writable_schema = ON")
-        try:
-            self._conn.execute("UPDATE sqlite_master SET sql = replace(sql, ?, ?) WHERE type='table' AND name='games'",
-                               (old, "'gamepass','direct','epic')"))
-            self._conn.execute(f"PRAGMA schema_version = {int(version) + 1}")
-        finally:
-            self._conn.execute("PRAGMA writable_schema = OFF")
-        ok = self._conn.execute("PRAGMA integrity_check").fetchone()[0]
-        if ok != "ok":
-            raise RuntimeError(f"games table check widening failed: {ok}")
+        for table, old, new in self.WIDEN:
+            row = self._conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone()
+            if not row or new in row["sql"] or old not in row["sql"]:
+                continue
+            version = self._conn.execute("PRAGMA schema_version").fetchone()[0]
+            self._conn.execute("PRAGMA writable_schema = ON")
+            try:
+                self._conn.execute("UPDATE sqlite_master SET sql = replace(sql, ?, ?) WHERE type='table' AND name=?", (old, new, table))
+                self._conn.execute(f"PRAGMA schema_version = {int(version) + 1}")
+            finally:
+                self._conn.execute("PRAGMA writable_schema = OFF")
+            ok = self._conn.execute("PRAGMA integrity_check").fetchone()[0]
+            if ok != "ok":
+                raise RuntimeError(f"{table} check widening failed: {ok}")
 
     @contextmanager
     def tx(self):

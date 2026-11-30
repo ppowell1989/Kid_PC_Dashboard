@@ -473,6 +473,8 @@ $("#gameMax").onchange = () => { renderGameHits(); gameNote(); };
 
 // PCs: like an IT office's view of its computers, in plain words. Every approved game on every PC, how far
 // along it is, and the one thing to do when it's stuck. The hub writes the words (installs.py).
+// Store apps a parent can open the sign-in of from the PCs page, and which account to use there.
+const SIGNIN_STORES = { steam: "his Steam account (a Steam Family child account is best)", battlenet: "a Blizzard account", epic: "his own Epic account" };
 const APP_NAME = { steam: "Steam", battlenet: "Battle.net", epic: "Epic Games", chrome: "Chrome" };
 let pcTimer = 0;
 // The hub itself: which version it runs and whether it keeps itself up to date (deploy/hub-autoupdate.sh).
@@ -562,8 +564,14 @@ async function loadPcs() {
       const sys = { kidspc: "Kids PC", webfilter: "Web filter" }[a.app];
       const retry = !sys && a.state === "failed" ? `<button class="ghost small" data-installapp="${esc(a.app)}" data-kid="${p.id}">Retry</button>` : "";
       const install = a.app === "kidspc" && k.online && / ready/.test(a.detail) ? `<button class="ghost small" data-update="${p.id}">Install now</button>` : "";
-      const cls = a.state === "failed" ? "failed" : a.state === "installed" ? "" : "pending";
-      return `<span class="chip ${cls}" title="${esc(a.detail)}"><b>${esc(sys || APP_NAME[a.app] || a.app)}</b>&nbsp;${esc(sys ? a.detail : a.state === "installed" ? "ready" : a.state)}${retry}${install}</span>`;
+      // Store apps: signed in or not, and a button that opens the store's sign-in on his screen.
+      const si = (k.signins || {})[a.app];
+      const signin = !sys && a.state === "installed" && a.app in SIGNIN_STORES
+        ? (si === true ? `<span class="muted">&nbsp;· signed in</span>` : "")
+          + (k.online ? `<button class="ghost small" data-opensignin="${esc(a.app)}" data-kid="${p.id}">${si === false ? "Sign in" : "Open sign-in"}</button>` : "")
+        : "";
+      const cls = a.state === "failed" ? "failed" : a.state === "installed" ? (si === false ? "pending" : "") : "pending";
+      return `<span class="chip ${cls}" title="${esc(a.detail)}"><b>${esc(sys || APP_NAME[a.app] || a.app)}</b>&nbsp;${esc(sys ? a.detail : a.state === "installed" ? "ready" : a.state)}${si === false && a.state === "installed" ? "&nbsp;· not signed in" : ""}${retry}${install}${signin}</span>`;
     }).join("");
     const hasPc = (k.apps || []).some((a) => a.app === "kidspc");
     const how = hasPc ? `<span class="chip">Updates go in ${k.auto_update ? "right away" : "at the next restart"}<button class="ghost small" data-autoupdate="${p.id}" data-on="${k.auto_update ? 1 : 0}">Change</button></span>` : "";
@@ -611,6 +619,16 @@ async function loadPcs() {
       : "A new build waits for the next restart or sign-in, so it never interrupts.";
     if (!await sheet({ title: on ? `Install updates on ${name}'s PC right away?` : `Wait for a restart on ${name}'s PC?`, text, ok: on ? "Right away" : "At the next restart" })) return;
     await api(`/api/parent/kids/${b.dataset.autoupdate}/auto-update`, { method: "PUT", body: { on } }); loadPcs();
+  }));
+  root.querySelectorAll("[data-opensignin]").forEach((b) => (b.onclick = async () => {
+    const name = kidName(b.dataset.kid), store = APP_NAME[b.dataset.opensignin];
+    b.disabled = true;
+    try {
+      await api(`/api/parent/kids/${b.dataset.kid}/commands`, { method: "POST", body: { kind: "open_signin", arg: b.dataset.opensignin } });
+      b.textContent = "Opening…";
+      sheet({ title: `${store} sign-in on ${name}'s PC`, cancel: "",
+        text: `${store} opens on ${name}'s screen within a few seconds and stays there for 15 minutes. Sign in with ${SIGNIN_STORES[b.dataset.opensignin]} and tick "Remember me" (or "Keep me logged in"). If it asks for a code, it's in that account's email. This page says "signed in" once it's done.` });
+    } catch (err) { oops(err); b.disabled = false; }
   }));
   root.querySelectorAll("[data-installapp]").forEach((b) => (b.onclick = async () => {
     await api(`/api/parent/kids/${b.dataset.kid}/commands`, { method: "POST", body: { kind: "install_app", arg: b.dataset.installapp } }); b.textContent = "Retrying…";

@@ -112,6 +112,13 @@ public static class Launcher
                     // A free game that isn't on his Steam account yet: Steam's own Install box, which adds it in one press.
                     OpenUri($"steam://install/{n.Arg}", "Steam");
                     break;
+                case "steam_signin" when File.Exists(Steam):
+                    // A parent's Sign in button: Steam in the foreground, which shows its sign-in when signed out.
+                    Process.Start(new ProcessStartInfo(Steam) { UseShellExecute = false })?.Dispose();
+                    break;
+                case "battlenet_signin" when File.Exists(BattleNet):
+                    Process.Start(new ProcessStartInfo(BattleNet) { UseShellExecute = false })?.Dispose();
+                    break;
                 case "epic_start" when Epic.LauncherInstalled:
                     // The Epic app on his screen, so a grown-up can sign in to it (its windows stay up while it needs that).
                     Process.Start(new ProcessStartInfo(Epic.LauncherExe) { UseShellExecute = false })?.Dispose();
