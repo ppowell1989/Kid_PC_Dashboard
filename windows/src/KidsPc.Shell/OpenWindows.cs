@@ -162,6 +162,12 @@ internal static class OpenWindows
             }
             catch { /* fall through to the file's icon */ }
         }
+        return FileIcon(path);
+    }
+
+    /// <summary>The icon inside a program file, loaded once. Null when there is none or the file is missing.</summary>
+    public static ImageSource? FileIcon(string? path)
+    {
         if (path is null || !File.Exists(path)) return null;
         if (FileIcons.TryGetValue(path, out var cached)) return cached;
         ImageSource? fromFile = null;

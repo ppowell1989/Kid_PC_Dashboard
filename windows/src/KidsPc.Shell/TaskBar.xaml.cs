@@ -72,6 +72,64 @@ public partial class TaskBar : Window
         TimeDot.SetResourceReference(Border.BackgroundProperty, fuelKey);
     }
 
+    private string _storesSig = "";
+    private List<string> _stores = [];
+    private DateTime _storesClosedAt = DateTime.MinValue;
+
+    /// <summary>The stores a parent turned on for this PC (the hub's managed_apps). Only those that are on the PC are
+    /// offered; with none, the Stores button isn't there.</summary>
+    public void SetStores(IEnumerable<string>? enabled)
+    {
+        var on = new HashSet<string>(enabled ?? [], StringComparer.OrdinalIgnoreCase);
+        _stores = Launcher.Stores.Where(st => on.Contains(st.Id) && (App.DemoScene is not null || Launcher.StoreExe(st.Id) is not null))
+            .Select(st => st.Id).ToList();
+        var sig = string.Join(",", _stores);
+        if (sig == _storesSig) return;
+        _storesSig = sig;
+        StoresSlot.Visibility = _stores.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (_stores.Count == 0) StoresPopup.IsOpen = false;
+        StoresList.Children.Clear();
+        foreach (var id in _stores)
+        {
+            var name = Launcher.Stores.First(st => st.Id == id).Name;
+            var exe = App.DemoScene is null ? Launcher.StoreExe(id) : null;
+            var b = Item(name, OpenWindows.FileIcon(exe), StoreGlyph(id), false, () =>
+            {
+                StoresPopup.IsOpen = false;
+                Launcher.OpenStore(id, name);
+            });
+            b.Margin = new Thickness(0, 0, 0, 6);
+            b.HorizontalAlignment = HorizontalAlignment.Stretch;
+            b.ToolTip = $"Open {name}";
+            StoresList.Children.Add(b);
+        }
+    }
+
+    private static string StoreGlyph(string id) => id switch
+    {
+        "minecraft" => "\uE80F",   // a house: build
+        _ => "\uE7BF",             // shopping bag
+    };
+
+    /// <summary>Opens the list for screenshots (demo scene "stores").</summary>
+    public void ShowStores() { if (_stores.Count > 0) { StoresPopup.IsOpen = true; StoresButton.Tag = "on"; StoresArrow.Text = "\uE70D"; } }
+
+    private void ToggleStores(object s, RoutedEventArgs e)
+    {
+        // A click on the button while the list is open first closes it (it closes on any click outside itself):
+        // don't open it straight back up.
+        if (DateTime.Now - _storesClosedAt < TimeSpan.FromMilliseconds(300)) return;
+        if (StoresPopup.IsOpen) { StoresPopup.IsOpen = false; return; }
+        ShowStores();
+    }
+
+    private void StoresClosed(object? s, EventArgs e)
+    {
+        _storesClosedAt = DateTime.Now;
+        StoresButton.Tag = null;
+        StoresArrow.Text = "\uE70E";
+    }
+
     private void Place()
     {
         Left = 0;
@@ -91,7 +149,7 @@ public partial class TaskBar : Window
     private void Refresh()
     {
         ClockText.Text = DateTime.Now.ToString("h:mm tt");
-        if (_locked) { if (IsVisible) Hide(); return; }
+        if (_locked) { StoresPopup.IsOpen = false; if (IsVisible) Hide(); return; }
         if (!IsVisible) Show();
         if (App.DemoScene is null)
         {

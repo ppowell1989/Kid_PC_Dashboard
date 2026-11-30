@@ -17,6 +17,29 @@
       <Border DockPanel.Dock="Left" Width="2" Height="30" Background="{DynamicResource Line}" Margin="6,0,12,0" VerticalAlignment="Center"/>
 
       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+        <!-- Stores: opens a list of the game stores a parent turned on, to open one (TaskBar.xaml.cs) -->
+        <Grid x:Name="StoresSlot" VerticalAlignment="Center" Margin="0,0,16,0" Visibility="Collapsed">
+          <Button x:Name="StoresButton" Style="{DynamicResource Nav}" Height="46" Padding="14,0" FontSize="15" Margin="0"
+                  ToolTip="Open a game store" Click="ToggleStores">
+            <StackPanel Orientation="Horizontal">
+              <TextBlock Text="&#xE7BF;" FontFamily="{DynamicResource Icons}" FontSize="18" VerticalAlignment="Center" Margin="0,1,9,0"/>
+              <TextBlock Text="Stores" VerticalAlignment="Center"/>
+              <TextBlock x:Name="StoresArrow" Text="&#xE70E;" FontFamily="{DynamicResource Icons}" FontSize="11" VerticalAlignment="Center" Margin="9,2,0,0"/>
+            </StackPanel>
+          </Button>
+          <Popup x:Name="StoresPopup" PlacementTarget="{Binding ElementName=StoresButton}" Placement="Top" VerticalOffset="-10"
+                 StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade" Closed="StoresClosed">
+            <Grid Margin="16,16,16,4">
+              <Border Style="{DynamicResource Shadow}"/>
+              <Border Style="{DynamicResource CardBox}" Padding="10" MinWidth="250">
+                <StackPanel>
+                  <TextBlock Text="Open a store" FontSize="15" Foreground="{DynamicResource Muted}" Margin="10,2,0,8"/>
+                  <StackPanel x:Name="StoresList"/>
+                </StackPanel>
+              </Border>
+            </Grid>
+          </Popup>
+        </Grid>
         <Border x:Name="TimeDot" Width="10" Height="10" CornerRadius="5" Background="{DynamicResource FuelOk}" VerticalAlignment="Center" Margin="0,1,8,0"/>
         <TextBlock x:Name="TimeText" FontSize="17" FontFamily="{DynamicResource Display}" VerticalAlignment="Center" Text=""/>
         <Border Width="2" Height="26" Background="{DynamicResource Line}" Margin="16,0" VerticalAlignment="Center"/>

@@ -135,6 +135,40 @@ public static class Launcher
         catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"nudge {n.Kind} failed: {ex.Message}"); }
     }
 
+    // GUESS: where the Minecraft Launcher's installer puts it (PR 47 adds the full Minecraft support).
+    private static readonly string[] MinecraftLaunchers =
+    [
+        @"C:\Program Files (x86)\Minecraft Launcher\MinecraftLauncher.exe",
+        @"C:\Program Files\Minecraft Launcher\MinecraftLauncher.exe",
+    ];
+
+    /// <summary>The stores he can open from the bar, in the order they are listed, with their names.</summary>
+    public static readonly (string Id, string Name)[] Stores =
+        [("steam", "Steam"), ("battlenet", "Battle.net"), ("epic", "Epic Games"), ("minecraft", "Minecraft Launcher")];
+
+    /// <summary>The store's program on this PC, or null when it isn't installed.</summary>
+    public static string? StoreExe(string store) => store switch
+    {
+        "steam" => File.Exists(Steam) ? Steam : null,
+        "battlenet" => File.Exists(BattleNet) ? BattleNet : null,
+        "epic" => Epic.LauncherInstalled ? Epic.LauncherExe : null,
+        "minecraft" => MinecraftLaunchers.FirstOrDefault(File.Exists),
+        _ => null,
+    };
+
+    /// <summary>A store's own app, in front, because he picked it on the bar. Counts as his own opening, so its
+    /// windows are not tidied away (see <see cref="StrayWindows"/>).</summary>
+    public static bool OpenStore(string store, string name)
+    {
+        KidOpenedStoreAt = DateTimeOffset.Now;
+        return Try(name, () =>
+        {
+            if (App.DemoScene is not null) return;
+            var exe = StoreExe(store) ?? throw new FileNotFoundException($"{name} is not installed");
+            Process.Start(new ProcessStartInfo(exe) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe) })?.Dispose();
+        });
+    }
+
     /// <summary>Opens a protocol URI. steam:// goes straight to steam.exe, because the protocol is often
     /// registered only for the account that installed Steam (the parent), not for the kid.</summary>
     public static bool OpenUri(string uri, string what)

@@ -96,6 +96,7 @@ internal sealed class DemoHelper(string scene) : IHelper
             scene == "lock" ? new List<PendingRequest> { new(1, "time", "15", "pending", DateTime.UtcNow.ToString("u")) }
                 : new List<PendingRequest> { new(2, "game", "Minecraft", "pending", DateTime.UtcNow.ToString("u")), new(3, "game", "Golf With Your Friends", "pending", DateTime.UtcNow.ToString("u")) },
             [new Friend("demo", "Max")],
+            ManagedApps: ["steam", "chrome", "battlenet", "epic", "minecraft"],   // the bar's Stores list
             Family: [new FamilyMember("barrett", "Barrett", true, "Brawlhalla", false, InFamilyVoice: scene == "family",
                 GameTitle: "Brawlhalla", JoinGame: games[0], AskRef: "")],
             Points: new PointsOffer(42, 10, 15, true, "", 30));   // Skylight chore points he can spend on time

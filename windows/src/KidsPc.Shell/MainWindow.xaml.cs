@@ -152,6 +152,7 @@ public partial class MainWindow : Window
             _bar?.SetLocked(false);
         }
 
+        _bar?.SetStores(rules.ManagedApps);
         ShowPoints(rules);
         BuildHomeTiles(rules);
         BuildFamily(rules);
