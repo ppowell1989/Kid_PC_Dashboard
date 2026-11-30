@@ -221,10 +221,17 @@ async function loadRequests() {
            <optgroup label="Already in the catalogue">${games.map((g) => `<option value="${g.id}">${esc(g.title)}</option>`).join("")}</optgroup>
            <optgroup label="Searching Steam…" data-steamfor="${r.id}"></optgroup></select>
          <img class="art" data-artfor="${r.id}" hidden alt=""><div class="muted" data-infofor="${r.id}"></div>` : "";
+    // He offered Skylight chore points for this game: Buy takes them, Approve or Decline leaves them with him.
+    const pts = r.kind === "game" && r.points;
+    const paid = pts ? `<div class="pointsoffer"><b>Paying with ${r.points} Skylight points</b>${r.price ? ` <span class="muted">for ${esc(r.price)}</span>` : ""}
+      <div class="muted">Buy takes the points; they go back if you cancel the purchase. Approve without buying, or Decline, leaves him his points.</div></div>` : "";
+    const actions = pts
+      ? `<button class="hot" data-buyreq="${r.id}" data-kid="${esc(r.kid_id)}">Buy with his ${r.points} points</button><button class="good" data-decide="${r.id}" data-ok="1">Approve, no points</button>`
+      : `<button class="good" data-decide="${r.id}" data-ok="1">Approve</button>${r.kind === "game" ? `<button class="hot" data-buyreq="${r.id}" data-kid="${esc(r.kid_id)}">Approve &amp; buy</button>` : ""}`;
     return `<div class="card req"><div class="who">${esc(kidName(r.kid_id))} asks for</div><div class="what">${what}</div>
-      ${r.note ? `<div class="note">"${esc(r.note)}"</div>` : ""}
+      ${paid}${r.note ? `<div class="note">"${esc(r.note)}"</div>` : ""}
       <div class="muted">${esc(localTime(r.created_at))}</div>${gamePick}
-      <div class="actions even"><button class="good" data-decide="${r.id}" data-ok="1">Approve</button>${r.kind === "game" ? `<button class="hot" data-buyreq="${r.id}" data-kid="${esc(r.kid_id)}">Approve &amp; buy</button>` : ""}<button class="bad" data-decide="${r.id}" data-ok="0">Decline</button></div></div>`;
+      <div class="actions even">${actions}<button class="bad" data-decide="${r.id}" data-ok="0">Decline</button></div></div>`;
   }).join("") : `<p class="muted">No requests waiting. When a kid asks for more time, a game or a site, it shows here.</p>`;
   // Fill each game request with matches from every store and preselect the best one.
   reqs.filter((r) => r.kind === "game").forEach(async (r) => {
@@ -281,18 +288,29 @@ async function loadRequests() {
     if (!pick || !pick.value) return sheet({ title: "Choose the game first", cancel: "" });
     const body = { kid_id: b.dataset.kid, request_id: +b.dataset.buyreq };
     if (pick.value.includes(":")) body.ref = pick.value; else body.game_id = +pick.value;
-    await buy(body, b);
+    await buy(body, b, async (err) => {
+      // His points ran short since he asked (spent in Skylight): offer to buy it anyway, without his points.
+      if (!/points now/.test(err.message)) return false;
+      if (!await sheet({ title: "Not enough points now", text: `${err.message}`, ok: "Buy without points" })) return true;
+      await buy({ ...body, use_points: false }, b);
+      return true;
+    });
     loadRequests(); refresh();
   }));
 }
 
 // Buying a game. No store lets the hub pay, so Buy approves the game, opens the store's own page with the steps to get
 // it onto the right kid's account, and the hub watches for it to arrive (purchases.py). No payment details pass through here.
-async function buy(body, btn) {
+async function buy(body, btn, onError = null) {
+  const label = btn ? btn.textContent : "";
   if (btn) { btn.disabled = true; btn.textContent = "Opening…"; }
   let d;
   try { d = await api("/api/parent/purchases", { method: "POST", body }); }
-  catch (err) { if (btn) { btn.disabled = false; btn.textContent = "Buy"; } return oops(err); }
+  catch (err) {
+    if (btn) { btn.disabled = false; btn.textContent = label; }
+    if (onError && await onError(err)) return;
+    return oops(err);
+  }
   await buySheet(d.guide, d.purchase);
 }
 async function buyGuide(kid, gid) {
@@ -987,11 +1005,20 @@ async function loadSkylight(pending = null) {
       <label><input id="skyPts" type="number" min="1" value="${d.price_points}"> points buy</label>
       <label><input id="skyMin" type="number" min="5" max="120" step="5" value="${d.price_minutes}"> minutes</label>
       <label>Up to <input id="skyCap" type="number" min="0" max="240" step="5" value="${d.daily_cap}"> min a day</label>
-    </div></div>`;
+    </div>
+    <h3>Games</h3>
+    <label class="check"><input id="skyGames" type="checkbox" ${d.games_on ? "checked" : ""}> Kids can pay for games with points</label>
+    <div class="row prices" ${d.games_on ? "" : "hidden"}>
+      <label><input id="skyGamePts" type="number" min="1" value="${d.game_points}"> points</label>
+      <label>= $<input id="skyGameUsd" type="number" min="1" max="1000" value="${d.game_dollars}"> of a game</label>
+    </div>
+    <p class="muted">${d.games_on ? `A $29.99 game costs ${Math.ceil(2999 * d.game_points / (d.game_dollars * 100) - 1e-9)} points. He asks with his points, they're held until you press Buy on his request, and they go back if you decline or cancel. Works for Steam games and Minecraft (the hub knows their prices).` : "Turned off: kids only ask for games."}${
+      Object.entries(d.held || {}).filter(([, v]) => v).map(([k, v]) => ` ${esc(kidName(k))} has ${v} points held for a game.`).join("")}</p></div>`;
   const save = async (body) => { try { await api("/api/parent/skylight", { method: "PUT", body }); } catch (err) { oops(err); } loadSkylight(); };
   box.querySelectorAll("[data-skykid]").forEach((s) => (s.onchange = () => save({ members: Object.fromEntries([...box.querySelectorAll("[data-skykid]")].map((x) => [x.dataset.skykid, x.value])) })));
   if ($("#skyFrame")) $("#skyFrame").onchange = (e) => save({ frame_id: e.target.value, members: {} });
   ["#skyPts", "#skyMin", "#skyCap"].forEach((id) => ($(id).onchange = () => save({ price_points: +$("#skyPts").value, price_minutes: +$("#skyMin").value, daily_cap: +$("#skyCap").value })));
+  ["#skyGames", "#skyGamePts", "#skyGameUsd"].forEach((id) => ($(id).onchange = () => save({ games_on: $("#skyGames").checked, game_points: +$("#skyGamePts").value, game_dollars: +$("#skyGameUsd").value })));
   box.querySelectorAll("[data-skyback]").forEach((b) => (b.onclick = async () => {
     const { skyback: kid, grant, pts, min, name } = b.dataset;
     if (!await sheet({ title: `Give ${name} his ${pts} points back?`, text: `The points go back in Skylight and the ${fmtMin(+min)} he bought come off today's time. If he's already used them, his PC may lock.`, ok: "Give back" })) return;

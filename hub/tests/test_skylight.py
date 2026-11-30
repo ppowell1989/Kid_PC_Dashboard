@@ -55,7 +55,7 @@ def test_link_matches_kids_and_buys_time(parent, sky):
     assert [p["name"] for p in d["people"]] == ["Adam ", "Barrett"] and d["balances"]["11"] == 25
 
     pts = parent.get("/api/device/rules", headers=ADAM).json()["points"]
-    assert pts == {"balance": 25, "price_points": 10, "price_minutes": 15, "can_buy": True, "why": "", "left_today": 30}
+    assert pts == {"balance": 25, "price_points": 10, "price_minutes": 15, "can_buy": True, "why": "", "left_today": 30, "held": 0}
     before = parent.get("/api/device/rules", headers=ADAM).json()["time"]["minutes_left"]
 
     r = parent.post("/api/device/points/buy", headers=ADAM)

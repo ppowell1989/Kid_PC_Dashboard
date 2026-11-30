@@ -13,6 +13,11 @@ in memory for 10 minutes.
 Stored in kv "skylight" (JSON): access/refresh token, expiry, frame (household) id, which Skylight
 family member each kid is (members: {kid_id: category_id}), the price (points for minutes), the daily
 cap in minutes, and mode ("instant", or "approve" = a parent says yes first).
+
+Games with points: games_on, and the rate game_points per game_dollars (100 points = $35 by default, Patrick's rate).
+A game costs ceil(store price / rate). He offers the points with his request; they are held (shown as spoken for, not
+taken) until a parent presses Buy, which takes them in Skylight. Declined: nothing was taken. Purchase cancelled: they
+go back. Only games with a price the hub knows can be paid for with points (Steam's price, Minecraft's list price).
 """
 from __future__ import annotations
 
@@ -20,6 +25,7 @@ import asyncio
 import base64
 import hashlib
 import json
+import math
 import re
 import secrets
 import time
@@ -40,7 +46,8 @@ DEVICE = {"skylight_api_client_device_platform": "web", "skylight_api_client_dev
           "skylight_api_client_device_os_version": "1", "skylight_api_client_device_app_version": "1",
           "skylight_api_client_device_hardware": "server", "source": "js-mobile"}
 KEY = "skylight"
-DEFAULTS = {"price_points": 10, "price_minutes": 15, "daily_cap": 30, "mode": "instant", "members": {}}
+DEFAULTS = {"price_points": 10, "price_minutes": 15, "daily_cap": 30, "mode": "instant", "members": {},
+            "games_on": True, "game_points": 100, "game_dollars": 35}
 BY = "Skylight points"              # grants.by for minutes bought with points (counts toward the daily cap)
 BALANCE_SECONDS = 60
 
@@ -299,9 +306,53 @@ def purchases(db: DB, kid_id: str, day: str) -> list[dict]:
     return db.q("SELECT id, minutes, points, at FROM grants WHERE kid_id=? AND day=? AND by=? ORDER BY id DESC", (kid_id, day, BY))
 
 
+# ---------------------------------------------------------------- games bought with points
+
+def price_cents(price: str) -> int | None:
+    """"$29.99" -> 2999. None when there is no price to read."""
+    m = re.search(r"(\d[\d,]*)(?:[.](\d{1,2}))?", price or "")
+    if not m:
+        return None
+    return int(m.group(1).replace(",", "")) * 100 + int((m.group(2) or "0").ljust(2, "0"))
+
+
+def points_for(cfg: dict, cents: int) -> int:
+    """Points for a price at the parent's rate, rounded up: $29.99 at 100 points per $35 is 86 points."""
+    return max(1, math.ceil(cents * cfg["game_points"] / (cfg["game_dollars"] * 100) - 1e-9))
+
+
+def held(db: DB, kid_id: str, but: int | None = None) -> int:
+    """Points he has offered for games a parent hasn't answered yet (spoken for, not taken)."""
+    return (db.one("SELECT COALESCE(SUM(points),0) AS p FROM requests WHERE kid_id=? AND kind='game' AND state='pending' AND id!=?",
+                   (kid_id, but or -1)) or {"p": 0})["p"]
+
+
+def member_balance(db: DB, kid_id: str) -> tuple[dict, str | None, int | None]:
+    """(config, his Skylight member id, his cached balance). Member None when Skylight isn't set up for him."""
+    cfg = load(db)
+    member = cfg["members"].get(kid_id)
+    if not linked(cfg) or not member or not cfg.get("frame_id"):
+        return cfg, None, None
+    return cfg, member, _balances["by_member"].get(member)
+
+
+def game_offer(db: DB, kid_id: str, price: str, free: bool = False) -> dict | None:
+    """What paying for a game with points looks like for him: {points, price, can_pay, why}. None when he can't pay for
+    games with points at all (Skylight not set up, the parent turned it off, the game is free or has no known price)."""
+    cfg, member, bal = member_balance(db, kid_id)
+    cents = price_cents(price)
+    if not member or not cfg.get("games_on") or free or not cents:
+        return None
+    pts = points_for(cfg, cents)
+    have = None if bal is None else bal - held(db, kid_id)
+    why = "" if have is not None and have >= pts else (f"You need {pts} points. You have {max(have, 0)}." if have is not None else "")
+    return {"points": pts, "price": price, "can_pay": have is not None and have >= pts, "why": why}
+
+
 def offer(db: DB, kid_id: str, day: str, lock_reason: str, minutes_to_stop: int) -> dict | None:
     """What the kid's screen shows: his points, the price, and whether he can buy now (and if not, why, in his words).
-    None when Skylight isn't set up for him. Uses the cached balance; never waits on Skylight."""
+    None when Skylight isn't set up for him. Uses the cached balance; never waits on Skylight.
+    balance is what he can spend: points he offered for a game that's waiting on a parent are held (held)."""
     cfg = load(db)
     member = cfg["members"].get(kid_id)
     if not linked(cfg) or not member or not cfg.get("frame_id"):
@@ -309,6 +360,8 @@ def offer(db: DB, kid_id: str, day: str, lock_reason: str, minutes_to_stop: int)
     bal = _balances["by_member"].get(member)
     if bal is None:
         return None
+    hold = held(db, kid_id)
+    bal -= hold
     left = max(0, cfg["daily_cap"] - bought_today(db, kid_id, day))
     why = ("You've bought all the extra time you can today." if left < cfg["price_minutes"]
            else "Not while Mom or Dad paused the PC." if lock_reason == "paused"
@@ -316,7 +369,7 @@ def offer(db: DB, kid_id: str, day: str, lock_reason: str, minutes_to_stop: int)
            else "Bedtime is too close." if minutes_to_stop < cfg["price_minutes"]
            else f"You need {cfg['price_points']} points." if bal < cfg["price_points"] else "")
     return {"balance": bal, "price_points": cfg["price_points"], "price_minutes": cfg["price_minutes"],
-            "can_buy": not why, "why": why, "left_today": left}
+            "can_buy": not why, "why": why, "left_today": left, "held": hold}
 
 
 async def refresh_forever(db: DB) -> None:

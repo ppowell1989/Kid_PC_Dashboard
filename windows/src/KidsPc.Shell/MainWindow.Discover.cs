@@ -55,9 +55,10 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>"Steam · Rated E10+": where it would come from and its rating, for a tile's caption.</summary>
+    /// <summary>"Steam · Rated E10+ · 86 points": where it would come from, its rating and its price in chore points.</summary>
     private static string HitFacts(GameHit g) =>
-        string.Join(" · ", new[] { g.Store, string.IsNullOrEmpty(g.Esrb) ? null : $"Rated {g.Esrb}" }.Where(x => !string.IsNullOrEmpty(x)));
+        string.Join(" · ", new[] { g.Store, string.IsNullOrEmpty(g.Esrb) ? null : $"Rated {g.Esrb}",
+                                   g.Points is { } p ? $"{p.Points} points" : null }.Where(x => !string.IsNullOrEmpty(x)));
 
     /// <summary>The games he asked for that a parent hasn't answered yet, as small labels.</summary>
     private void BuildAsked(Rules rules)

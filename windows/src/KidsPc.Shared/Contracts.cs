@@ -79,7 +79,8 @@ public sealed record PointsOffer(int Balance,
     [property: JsonPropertyName("price_minutes")] int PriceMinutes,
     [property: JsonPropertyName("can_buy")] bool CanBuy,
     string Why = "",
-    [property: JsonPropertyName("left_today")] int LeftToday = 0);
+    [property: JsonPropertyName("left_today")] int LeftToday = 0,
+    int Held = 0);   // points he offered for games a parent hasn't answered yet (already taken off Balance)
 
 public sealed record BoughtTime(int Minutes, int Points, int Balance);
 
@@ -148,7 +149,12 @@ public sealed record ChatPicture(string Data);
 /// the store it would come from, "steam:620" or "battlenet:WoWC", and goes with his request to Mom or Dad.</summary>
 public sealed record GameHit(string Ref, string Name,
     [property: JsonPropertyName("image_url")] string ImageUrl, string? Esrb = null, string? Description = null, string? Store = null,
-    bool Asked = false);   // he already asked for it and a parent hasn't answered yet
+    bool Asked = false,   // he already asked for it and a parent hasn't answered yet
+    GamePoints? Points = null);   // what it costs in Skylight points; null when it can't be paid for with points
+
+/// <summary>A game's price in Skylight chore points (100 points = $35 by default). CanPay is false when he doesn't have
+/// enough, counting points already held for other games; Why says so in his words.</summary>
+public sealed record GamePoints(int Points, string Price, [property: JsonPropertyName("can_pay")] bool CanPay, string Why = "");
 
 /// <summary>"Get more games" shelves: games his brother has, then hand-picked ideas up to the rating a parent set.</summary>
 public sealed record GameShelf(string Title, List<GameHit> Games);

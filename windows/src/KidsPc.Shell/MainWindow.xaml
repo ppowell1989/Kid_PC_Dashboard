@@ -204,9 +204,17 @@
             <TextBlock x:Name="AskBlurb" FontSize="16" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" Margin="0,12,0,0" MaxHeight="88"/>
             <TextBlock FontSize="17" FontFamily="{DynamicResource Display}" Margin="0,18,0,8" Text="Why do you want it? (optional)"/>
             <TextBox x:Name="AskNote" FontSize="18" Height="50" Padding="12,0" MaxLength="200"/>
+            <!-- Paying with Skylight chore points: shown when the hub knows the game's price -->
+            <Border x:Name="AskPointsBox" Margin="0,16,0,0" Padding="14,10,14,11" CornerRadius="{DynamicResource RButton}" Background="{DynamicResource Well}" Visibility="Collapsed">
+              <StackPanel Orientation="Horizontal">
+                <TextBlock Text="&#xE735;" FontFamily="{DynamicResource Icons}" FontSize="20" Foreground="#F5B400" VerticalAlignment="Center" Margin="0,1,10,0"/>
+                <TextBlock x:Name="AskPointsText" FontSize="16" TextWrapping="Wrap" MaxWidth="500" VerticalAlignment="Center"/>
+              </StackPanel>
+            </Border>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,22,0,0">
               <Button Style="{DynamicResource Pill}" Background="{DynamicResource Well}" Foreground="{DynamicResource Text}" Content="Never mind" Click="CancelAsk"/>
               <Button x:Name="AskSend" Style="{DynamicResource Pill}" Margin="0" Content="Ask Mom or Dad" Click="ConfirmAsk"/>
+              <Button x:Name="AskPay" Style="{DynamicResource Pill}" Margin="12,0,0,0" Visibility="Collapsed" Click="ConfirmAskWithPoints"/>
             </StackPanel>
             <TextBlock x:Name="AskStatus" FontSize="15" Foreground="{DynamicResource Muted}" Margin="0,10,0,0" HorizontalAlignment="Right"/>
           </StackPanel>

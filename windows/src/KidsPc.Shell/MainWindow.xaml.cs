@@ -539,21 +539,37 @@ public partial class MainWindow : Window
         AskBlurb.Text = System.Net.WebUtility.HtmlDecode(g.Description ?? "");
         AskArt.ImageSource = LoadArt(g.ImageUrl);
         AskNote.Text = AskStatus.Text = "";
-        AskSend.IsEnabled = true;
+        AskSend.IsEnabled = AskPay.IsEnabled = true;
+        // Chore points: the price, and a second button when he has enough (held points for other games don't count).
+        var p = g.Points;
+        AskPointsBox.Visibility = p is null ? Visibility.Collapsed : Visibility.Visible;
+        AskPay.Visibility = p is { CanPay: true } ? Visibility.Visible : Visibility.Collapsed;
+        if (p is not null)
+        {
+            AskPay.Content = $"Use my {p.Points} points";
+            AskPointsText.Text = p.CanPay
+                ? $"Costs {p.Points} points ({p.Price}). Use your points and Mom or Dad buy it for you. Your points only come off when they do."
+                : $"Costs {p.Points} points ({p.Price}). {(string.IsNullOrEmpty(p.Why) ? "Your points aren't showing right now." : p.Why)} You can still ask for it.";
+        }
         AskOverlay.Visibility = Visibility.Visible;
         AskNote.Focus();
     }
 
     private void CancelAsk(object s, RoutedEventArgs e) { AskOverlay.Visibility = Visibility.Collapsed; _asking = null; }
 
-    private async void ConfirmAsk(object s, RoutedEventArgs e)
+    private void ConfirmAsk(object s, RoutedEventArgs e) => _ = SendAskAsync(withPoints: false);
+
+    private void ConfirmAskWithPoints(object s, RoutedEventArgs e) => _ = SendAskAsync(withPoints: true);
+
+    private async Task SendAskAsync(bool withPoints)
     {
         if (_asking is not { } g) return;
-        AskSend.IsEnabled = false;
+        AskSend.IsEnabled = AskPay.IsEnabled = false;
         AskStatus.Text = "Sending…";
         try
         {
-            await _helper.GetAsync<object>(new PipeRequest("request", Kind: "game", Detail: g.Name, Note: AskNote.Text.Trim(), Ref: g.Ref));
+            var pts = withPoints ? g.Points?.Points : null;
+            await _helper.GetAsync<object>(new PipeRequest("request", Kind: "game", Detail: g.Name, Note: AskNote.Text.Trim(), Ref: g.Ref, Points: pts));
             _askedThisSession.Add(g.Name);
             _justAsked[g.Name] = DateTimeOffset.Now;
             AskOverlay.Visibility = Visibility.Collapsed;
@@ -561,13 +577,16 @@ public partial class MainWindow : Window
             if (_state?.Rules is { } rules) BuildAsked(rules);
             if (AskGameBox.Text.Trim().Length >= 2) await SearchGamesAsync();
             SearchHead.Visibility = Visibility.Visible;
-            SearchStatus.Text = $"Sent! Mom or Dad will look at \"{g.Name}\". If they say yes, it shows up under Ready for you.";
+            SearchStatus.Text = pts is { } used
+                ? $"Sent! You offered {used} points for \"{g.Name}\". They come off when Mom or Dad buy it, and stay yours if they don't."
+                : $"Sent! Mom or Dad will look at \"{g.Name}\". If they say yes, it shows up under Ready for you.";
             _ = LoadDiscoverAsync(force: true);
+            if (pts is not null) await RefreshAsync();   // the points card shows what he has left to spend
         }
         catch (Exception ex)
         {
             AskStatus.Text = $"Couldn't send. {Plain(ex)}";
-            AskSend.IsEnabled = true;
+            AskSend.IsEnabled = AskPay.IsEnabled = true;
         }
     }
 

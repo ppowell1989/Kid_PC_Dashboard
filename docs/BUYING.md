@@ -29,6 +29,27 @@ It never sees card details, store passwords or receipts.
 5. **Bought for the kids** (Games page) lists what was bought, for whom, the price, who pressed Buy and how it arrived.
    Activity shows "Bought for Adam: Moving Out ($19.99)" under Parents.
 
+## Paying with Skylight chore points
+
+When Skylight is linked (Connections), a kid can pay for a game with his chore points. The rate is a parent setting on
+the Skylight card, **100 points = $35** by default, rounded up: a $29.99 game is 86 points.
+
+1. On "Get more games", a game whose price the hub knows shows its points price on the tile. That is a Steam game
+   (Steam's price, sales included) or Minecraft ($29.99). Battle.net and Epic games have no price the hub can read, so
+   they can only be asked for.
+2. The Ask card has a second button, **Use my 86 points**, when he has enough. Points he already offered for another
+   game that's waiting don't count.
+3. The points are **held, not taken**: his home screen shows what's left to spend and "86 more saved for a game you
+   asked for". Skylight still shows the full balance.
+4. On Requests the card says "Paying with 86 Skylight points". **Buy with his 86 points** takes them in Skylight first
+   (if Skylight doesn't answer, nothing changes), then opens the purchase as above. **Approve, no points** and
+   **Decline** leave him his points, and his screen says so.
+5. If his balance dropped below the price meanwhile, Buy says so and offers **Buy without points**.
+6. Cancelling the purchase ("Didn't buy it") gives the points back in Skylight and tells him.
+
+Activity shows "Paid 86 Skylight points for Moving Out ($29.99)". Endpoints: `points` on `POST /api/device/requests`,
+`use_points` on `POST /api/parent/purchases`, `games_on` / `game_points` / `game_dollars` on `PUT /api/parent/skylight`.
+
 ## Code
 
 `hub/app/purchases.py` (store pages, steps, purchase rows, the sweep), table `purchases` in `db.py`, endpoints in

@@ -16,10 +16,11 @@ public partial class MainWindow
                 break;
             case "search":
             case "ask":
+            case "ask-short":
                 ShowCatalogue(this, new RoutedEventArgs());
                 AskGameBox.Text = "space";
                 await SearchGamesAsync();
-                if (scene == "ask")
+                if (scene is "ask" or "ask-short")
                 {
                     var hits = await _helper.GetAsync<List<KidsPc.Shared.GameHit>>(new KidsPc.Shared.PipeRequest("game_search", Detail: "space"));
                     ShowAsk(hits![2]);

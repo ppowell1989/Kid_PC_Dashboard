@@ -44,6 +44,8 @@ BATTLENET_PAGES = {
     "w3": "family/warcraft-iii-reforged", "s1": "family/starcraft-remastered", "wlby": "family/crash-bandicoot-4",
     "rtro": "family/blizzard-arcade-collection",
 }
+# Minecraft: Java & Bedrock Edition for PC, US list price on minecraft.net (checked 2026-11; a sale isn't seen).
+MINECRAFT_PRICE = "$29.99"
 # Epic's own games in the hub's list are free to play.
 EPIC_FREE = {"fortnite", "sugar", "0a2d9f6403244d12969e11da6713137b"}
 
