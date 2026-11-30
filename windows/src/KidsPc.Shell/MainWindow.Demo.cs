@@ -40,6 +40,9 @@ public partial class MainWindow
             case "stuck":    // Ctrl+Shift+Esc with a frozen game
                 ShowStuck((IntPtr)102);
                 break;
+            case "sound":    // the bar's Sound list
+                _bar?.ShowSound();
+                break;
             case "stores":   // the bar's list of game stores, open
                 _bar?.ShowStores();
                 break;

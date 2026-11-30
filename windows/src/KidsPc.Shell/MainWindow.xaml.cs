@@ -98,6 +98,7 @@ public partial class MainWindow : Window
             if (!_warnedToday) { _warnedToday = true; BringToFront(); }   // pull the shell in front of the game once so the warning is seen
         }
         if (!t.Warn) { WarningBanner.Visibility = Visibility.Collapsed; if (t.MinutesLeft > rules.WarningMinutes) _warnedToday = false; }
+        ShowGrace();
 
         var msg = _state.Messages?.LastOrDefault(m => !_dismissed.Contains(m.Id));
         if (msg is not null)
@@ -153,10 +154,28 @@ public partial class MainWindow : Window
         }
 
         _bar?.SetStores(rules.ManagedApps);
+        _bar?.SetNetwork(_state.HubReachable);
         ShowPoints(rules);
         BuildHomeTiles(rules);
         BuildFamily(rules);
         BuildCatalogue(rules);
+    }
+
+    private DateTimeOffset? _graceTold;
+
+    /// <summary>Time ran out mid-game and the game has a few minutes to finish: say so on the banner, on the bar,
+    /// and once in a corner card over the game (which doesn't take the keyboard from it).</summary>
+    private void ShowGrace()
+    {
+        if (_state?.GraceUntil is not { } until || _state.Locked) return;
+        var words = $"Time's up! Finish your match or save. The game closes at {until.LocalDateTime:h:mm tt}.";
+        WarningText.Text = words;
+        WarningBanner.Visibility = Visibility.Visible;
+        var left = Math.Max(0, (int)Math.Ceiling((until - DateTimeOffset.Now).TotalMinutes));
+        _bar?.SetTime($"Finish up: {left}m", "FuelEmpty", raw: true);
+        if (_graceTold == until) return;
+        _graceTold = until;
+        ChatToast.Show(this, "Time's up", words, () => { }, stay: false);
     }
 
     /// <summary>"at 3:30 PM", "tomorrow at 3:30 PM" or "on Saturday at 9:00 AM", from the hub's next_play.</summary>

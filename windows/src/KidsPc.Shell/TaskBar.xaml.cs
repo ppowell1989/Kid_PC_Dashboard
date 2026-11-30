@@ -88,9 +88,9 @@ public partial class TaskBar : Window
     }
 
     /// <summary>His time left, as the home screen shows it, with the same green / amber / red.</summary>
-    public void SetTime(string text, string fuelKey)
+    public void SetTime(string text, string fuelKey, bool raw = false)
     {
-        TimeText.Text = text.Length == 0 || text == "--" ? "" : $"{text} left";
+        TimeText.Text = raw ? text : text.Length == 0 || text == "--" ? "" : $"{text} left";
         TimeDot.SetResourceReference(Border.BackgroundProperty, fuelKey);
     }
 
@@ -152,6 +152,115 @@ public partial class TaskBar : Window
         StoresArrow.Text = "\uE70E";
     }
 
+    // ------------------------------------------------------------------ sound and devices
+
+    private DateTime _soundClosedAt = DateTime.MinValue;
+    private bool _settingVolume;
+
+    private void ToggleSound(object s, RoutedEventArgs e)
+    {
+        if (DateTime.Now - _soundClosedAt < TimeSpan.FromMilliseconds(300)) return;
+        if (SoundPopup.IsOpen) { SoundPopup.IsOpen = false; return; }
+        ShowSound();
+    }
+
+    /// <summary>Opens the Sound list (also the demo scene "sound").</summary>
+    public void ShowSound()
+    {
+        SoundNote.Text = "Turn the controller or headset on and hold its pairing button first.";
+        FillSound();
+        SoundPopup.IsOpen = true;
+        SoundButton.Tag = "on";
+    }
+
+    private void SoundClosed(object? s, EventArgs e) { _soundClosedAt = DateTime.Now; SoundButton.Tag = null; }
+
+    private void FillSound()
+    {
+        var demo = App.DemoScene is not null;
+        var vol = demo ? 0.6f : Sound.Volume;
+        var muted = !demo && Sound.Muted;
+        _settingVolume = true;
+        VolumeSlider.IsEnabled = vol is not null;
+        VolumeSlider.Value = Math.Round((vol ?? 0) * 100);
+        _settingVolume = false;
+        ShowVolume(muted);
+        Devices(OutputList, demo ? [new("a", "Headset (USB)", true), new("b", "Speakers (Realtek Audio)", false)] : Sound.Devices(output: true),
+            "No speakers or headset found. Check the plug.");
+        Devices(MicList, demo ? [new("c", "Headset microphone (USB)", true)] : Sound.Devices(output: false),
+            "No microphone found.");
+    }
+
+    private void Devices(Panel list, List<SoundDevice> devices, string none)
+    {
+        list.Children.Clear();
+        if (devices.Count == 0)
+        {
+            var t = new TextBlock { Text = none, FontSize = 14, Margin = new Thickness(4, 0, 0, 4), TextWrapping = TextWrapping.Wrap };
+            t.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+            list.Children.Add(t);
+            return;
+        }
+        foreach (var d in devices)
+        {
+            var b = Item(d.Name, null, d.IsDefault ? "\uE73E" : "\uE7F5", d.IsDefault, () =>
+            {
+                if (App.DemoScene is null && !Sound.MakeDefault(d.Id)) SoundNote.Text = "That didn't switch. Try again, or ask Mom or Dad.";
+                FillSound();
+            });
+            b.Margin = new Thickness(0, 0, 0, 6);
+            b.HorizontalAlignment = HorizontalAlignment.Stretch;
+            b.Height = 42;
+            list.Children.Add(b);
+        }
+    }
+
+    private void VolumeMoved(object s, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_settingVolume) return;
+        if (App.DemoScene is null) { Sound.SetVolume((float)(VolumeSlider.Value / 100)); if (Sound.Muted && VolumeSlider.Value > 0) Sound.SetMuted(false); }
+        ShowVolume(App.DemoScene is null && Sound.Muted);
+    }
+
+    private void ToggleMute(object s, RoutedEventArgs e)
+    {
+        if (App.DemoScene is null) Sound.SetMuted(!Sound.Muted);
+        ShowVolume(App.DemoScene is null && Sound.Muted);
+    }
+
+    private void ShowVolume(bool muted)
+    {
+        VolumeText.Text = muted ? "Off" : $"{VolumeSlider.Value:0}";
+        var glyph = muted || VolumeSlider.Value == 0 ? "\uE74F" : VolumeSlider.Value < 34 ? "\uE993" : VolumeSlider.Value < 67 ? "\uE994" : "\uE995";
+        MuteGlyph.Text = SoundGlyph.Text = glyph;
+        MuteButton.Tag = muted ? "on" : null;
+    }
+
+    /// <summary>Windows' own "Add a device" box (Bluetooth only), which works without Settings.</summary>
+    private void PairDevice(object s, RoutedEventArgs e)
+    {
+        SoundPopup.IsOpen = false;
+        if (App.DemoScene is not null) return;
+        var wizard = System.IO.Path.Combine(Environment.SystemDirectory, "DevicePairingWizard.exe");
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(wizard) { UseShellExecute = false })?.Dispose(); }
+        catch { HelpRequested?.Invoke(IntPtr.Zero); }   // not on this PC: at least he can ask for help
+    }
+
+    // ------------------------------------------------------------------ network
+
+    /// <summary>Shows a red "No internet" or "Home server not answering" when that's why things aren't working.</summary>
+    public void SetNetwork(bool hubReachable)
+    {
+        bool online;
+        try { online = App.DemoScene is not null || System.Net.NetworkInformation.NetworkInterface.GetIsNetworkAvailable(); } catch { online = true; }
+        var text = !online ? "No internet" : !hubReachable ? "Home server not answering" : "";
+        NetText.Text = text;
+        NetTrouble.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        NetTrouble.ToolTip = !online
+            ? "This PC isn't connected. Check the network cable or Wi-Fi, or ask Mom or Dad."
+            : "Your games still work and your time keeps counting down. Mom and Dad can't see requests until it's back.";
+    }
+
     private void Place()
     {
         Left = 0;
@@ -171,7 +280,7 @@ public partial class TaskBar : Window
     private void Refresh()
     {
         ClockText.Text = DateTime.Now.ToString("h:mm tt");
-        if (_locked) { StoresPopup.IsOpen = false; if (IsVisible) Hide(); return; }
+        if (_locked) { StoresPopup.IsOpen = false; SoundPopup.IsOpen = false; if (IsVisible) Hide(); return; }
         if (!IsVisible) Show();
         if (App.DemoScene is null)
         {

@@ -13,6 +13,10 @@ public sealed class StateCache
     private bool _locked = true;
     private readonly List<ParentMessage> _messages = [];
     private string _voice = "";
+    private DateTimeOffset? _graceUntil;
+
+    /// <summary>Set while a game is in its last minutes after time ran out (null otherwise). The shell shows it.</summary>
+    public DateTimeOffset? GraceUntil { get { lock (_gate) return _graceUntil; } set { lock (_gate) _graceUntil = value; } }
 
     /// <summary>Which voice room the shell has open ("", "family" or "friends"), reported to the hub for the Family row.</summary>
     public string Voice { get { lock (_gate) return _voice; } set { lock (_gate) _voice = value; } }
@@ -21,7 +25,46 @@ public sealed class StateCache
 
     // The lock comes with the rules. Setting it later left a gap after every start-up and sign-in in which the
     // shell had today's rules but still the "locked" this cache starts with, and showed "time's up" with time left.
-    public void Set(Rules rules) { lock (_gate) { _rules = rules; _fetchedAt = DateTimeOffset.Now; _reachable = true; _locked = rules.Time.Locked; } }
+    public void Set(Rules rules)
+    {
+        lock (_gate) { _rules = rules; _fetchedAt = DateTimeOffset.Now; _reachable = true; _locked = rules.Time.Locked; }
+        Save(rules);
+    }
+
+    // The last rules, on disk, so a PC restarted while the home server is down still knows today's time left instead of
+    // staying locked until the server is back. Only used on the day they were fetched; the offline countdown below
+    // keeps running from when they were fetched, so a restart never gives time back.
+    private static readonly string SavedFile = Path.Combine(DeviceConfig.Dir, "last-rules.json");
+    private DateTimeOffset _savedAt;
+
+    private void Save(Rules rules)
+    {
+        if (DateTimeOffset.Now - _savedAt < TimeSpan.FromMinutes(1)) return;   // not every poll
+        _savedAt = DateTimeOffset.Now;
+        try
+        {
+            var tmp = SavedFile + ".tmp";
+            File.WriteAllText(tmp, System.Text.Json.JsonSerializer.Serialize(rules, Json.Options));
+            File.Move(tmp, SavedFile, overwrite: true);
+        }
+        catch { /* only a fallback */ }
+    }
+
+    /// <summary>At helper start: today's saved rules, if any, until the hub answers. Not reachable, not unlocked:
+    /// the usual offline rules (count down from when they were fetched) decide.</summary>
+    public void LoadSaved()
+    {
+        try
+        {
+            if (!File.Exists(SavedFile)) return;
+            var at = new DateTimeOffset(File.GetLastWriteTime(SavedFile));
+            if (at.Date != DateTimeOffset.Now.Date) return;     // yesterday's time doesn't carry over
+            var rules = System.Text.Json.JsonSerializer.Deserialize<Rules>(File.ReadAllText(SavedFile), Json.Options);
+            if (rules is null) return;
+            lock (_gate) { if (_rules is null) { _rules = rules; _fetchedAt = at; _reachable = false; } }
+        }
+        catch { /* start the old way: locked until the hub answers */ }
+    }
     public void MarkUnreachable() { lock (_gate) _reachable = false; }
     public void SetLocked(bool locked) { lock (_gate) _locked = locked; }
 
@@ -33,7 +76,7 @@ public sealed class StateCache
         lock (_gate)
         {
             _messages.RemoveAll(m => DateTimeOffset.Now - m.At > TimeSpan.FromMinutes(30));
-            return new ShellState(_rules, installed.ToList(), _locked, _reachable, _fetchedAt, [.. _messages], nudges, installing, percent, signIn);
+            return new ShellState(_rules, installed.ToList(), _locked, _reachable, _fetchedAt, [.. _messages], nudges, installing, percent, signIn, _graceUntil);
         }
     }
 
@@ -63,6 +106,8 @@ public sealed class HubSync(HttpClient http, DeviceConfig cfg, StateCache cache,
     // minutes it knew about ran out, but the hub had counted none of them and unlocked it again.
     private static readonly string OfflineFile = Path.Combine(DeviceConfig.Dir, "offline-seconds.txt");
     private double _offlineSeconds = ReadOffline();
+    private bool _wasLocked = true;
+    private DateTimeOffset? _graceEnds;
 
     private static double ReadOffline()
     {
@@ -92,6 +137,7 @@ public sealed class HubSync(HttpClient http, DeviceConfig cfg, StateCache cache,
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
         var lastLoop = DateTimeOffset.UtcNow;
+        cache.LoadSaved();   // today's time left survives a restart while the home server is down
         while (!ct.IsCancellationRequested)
         {
             // Time since the last look, capped so a PC that slept doesn't count the nap as play.
@@ -149,9 +195,21 @@ public sealed class HubSync(HttpClient http, DeviceConfig cfg, StateCache cache,
                 ? true
                 : minutesStale > 15 ? cache.OfflineLocked(minutesStale) : rulesNow.Time.Locked;
 
+            // Time ran out in the middle of a game: let it run a few more minutes so he can finish the match or save.
+            // Only for running out of time (never bedtime, outside play hours or a parent's pause), once per lock.
+            if (!locked) _graceEnds = null;
+            else if (!_wasLocked && _graceEnds is null && rulesNow is { GraceMinutes: > 0 } gr && gr.Time.LockReason == "time"
+                     && activity.Processes.Any(p => p.Approved is not null))
+                _graceEnds = DateTimeOffset.Now.AddMinutes(gr.GraceMinutes);
+            _wasLocked = locked;
+            var inGrace = locked && _graceEnds is { } ends && DateTimeOffset.Now < ends;
+            cache.GraceUntil = inGrace ? _graceEnds : null;
+            locked = locked && !inGrace;
+
             cache.SetLocked(locked);
             if (kidHere) enforcer.Enforce(locked, activity);
             lockdown.Tick(kidHere, Sessions.ConsoleSessionId, updater.Status.State == "installing");
+            WindowsUpdateGuard.Tick(events, log);
             await Task.Delay(TimeSpan.FromSeconds(cfg.PollSeconds), ct);
         }
     }

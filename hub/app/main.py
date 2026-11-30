@@ -427,6 +427,7 @@ def device_rules(kid: Kid = Depends(current_device), db: DB = Depends(get_db), s
         "family": family_for(db, settings, kid),
         "family_voice": family_settings(db)["voice"],
         "timezone": settings.timezone,   # the PC's clock follows the hub, which decides "today" and bedtime
+        "grace_minutes": settings.grace_minutes,   # a few minutes to finish the match when time runs out mid-game
         # Skylight chore points he can spend on extra time (None when Skylight isn't linked for him)
         "points": skylight.offer(db, kid.id, rules.day_key(rules.local_now(settings.timezone)), st.lock_reason, st.minutes_to_stop),
     }

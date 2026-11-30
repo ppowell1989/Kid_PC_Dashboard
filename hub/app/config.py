@@ -89,6 +89,9 @@ class Consoles(BaseModel):
 
 class Settings(BaseModel):
     timezone: str = "America/New_York"
+    # When his time runs out in the middle of a game, the game keeps going this many more minutes so he can finish
+    # the match or save. 0 turns it off. Bedtime and a parent's pause never wait.
+    grace_minutes: int = Field(default=3, ge=0, le=10)
     parents: list[Parent] = Field(default_factory=list)
     kids: list[Kid] = Field(default_factory=list)
     decisions: Decisions = Decisions()

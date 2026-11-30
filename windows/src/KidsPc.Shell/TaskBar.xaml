@@ -17,6 +17,47 @@
       <Border DockPanel.Dock="Left" Width="2" Height="30" Background="{DynamicResource Line}" Margin="6,0,12,0" VerticalAlignment="Center"/>
 
       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+        <!-- Network trouble: only shows when the internet or the home server can't be reached -->
+        <StackPanel x:Name="NetTrouble" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,16,0" Visibility="Collapsed">
+          <TextBlock Text="&#xEB55;" FontFamily="{DynamicResource Icons}" FontSize="18" Foreground="{DynamicResource Bad}" VerticalAlignment="Center" Margin="0,1,8,0"/>
+          <TextBlock x:Name="NetText" FontSize="15" Foreground="{DynamicResource Bad}" VerticalAlignment="Center"/>
+        </StackPanel>
+        <!-- Sound and devices: volume, headset or speakers, microphone, pair a controller -->
+        <Grid VerticalAlignment="Center" Margin="0,0,8,0">
+          <Button x:Name="SoundButton" Style="{DynamicResource Nav}" Height="46" Padding="14,0" FontSize="15" Margin="0" ToolTip="Sound and controllers" Click="ToggleSound">
+            <TextBlock x:Name="SoundGlyph" Text="&#xE767;" FontFamily="{DynamicResource Icons}" FontSize="19" VerticalAlignment="Center" Margin="0,1,0,0"/>
+          </Button>
+          <Popup x:Name="SoundPopup" PlacementTarget="{Binding ElementName=SoundButton}" Placement="Top" VerticalOffset="-10"
+                 StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade" Closed="SoundClosed">
+            <Grid Margin="16,16,16,4">
+              <Border Style="{DynamicResource Shadow}"/>
+              <Border Style="{DynamicResource CardBox}" Padding="18,14,18,16" Width="380">
+                <StackPanel>
+                  <DockPanel Margin="0,0,0,6">
+                    <Button x:Name="MuteButton" DockPanel.Dock="Left" Style="{DynamicResource Nav}" Height="42" Padding="10,0" Margin="0,0,10,0" ToolTip="Mute" Click="ToggleMute">
+                      <TextBlock x:Name="MuteGlyph" Text="&#xE767;" FontFamily="{DynamicResource Icons}" FontSize="18"/>
+                    </Button>
+                    <TextBlock x:Name="VolumeText" DockPanel.Dock="Right" FontSize="16" VerticalAlignment="Center" Margin="10,0,0,0" MinWidth="40" TextAlignment="Right"/>
+                    <Slider x:Name="VolumeSlider" Minimum="0" Maximum="100" VerticalAlignment="Center" IsMoveToPointEnabled="True" ValueChanged="VolumeMoved"/>
+                  </DockPanel>
+                  <TextBlock Text="Sound comes out of" FontSize="14" Foreground="{DynamicResource Muted}" Margin="4,10,0,6"/>
+                  <StackPanel x:Name="OutputList"/>
+                  <TextBlock Text="Microphone" FontSize="14" Foreground="{DynamicResource Muted}" Margin="4,10,0,6"/>
+                  <StackPanel x:Name="MicList"/>
+                  <Button Style="{DynamicResource Nav}" Height="44" Padding="12,0" FontSize="15" Margin="0,12,0,0" HorizontalContentAlignment="Left" Click="PairDevice"
+                          ToolTip="Opens Windows' Add a device box, just for Bluetooth">
+                    <StackPanel Orientation="Horizontal">
+                      <TextBlock Text="&#xE7FC;" FontFamily="{DynamicResource Icons}" FontSize="18" VerticalAlignment="Center" Margin="0,1,10,0"/>
+                      <TextBlock Text="Pair a controller or headset" VerticalAlignment="Center"/>
+                    </StackPanel>
+                  </Button>
+                  <TextBlock x:Name="SoundNote" FontSize="13" Foreground="{DynamicResource Muted}" Margin="4,8,0,0" TextWrapping="Wrap"
+                             Text="Turn the controller or headset on and hold its pairing button first."/>
+                </StackPanel>
+              </Border>
+            </Grid>
+          </Popup>
+        </Grid>
         <!-- Help: "Something stuck?" on the home screen (same as Ctrl+Shift+Esc) -->
         <Button x:Name="HelpButton" Style="{DynamicResource Nav}" Height="46" Padding="14,0" FontSize="15" Margin="0,0,8,0" VerticalAlignment="Center"
                 ToolTip="Something stuck? (Ctrl+Shift+Esc)" Click="AskHelp">
