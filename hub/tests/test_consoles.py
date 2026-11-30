@@ -233,3 +233,19 @@ def test_wrong_text_and_old_links_get_plain_answers(fake_auth):
         run(consoles.nintendo_finish_login(nlink("not-a-state-we-made")))
     with pytest.raises(consoles.LoginRefused, match="expired or was already used"):
         run(consoles.nintendo_finish_login(nlink(FakeAuth.made[0].state, code="bad")))
+
+
+def test_update_required_gets_a_plain_answer():
+    e = RuntimeError('HTTP 400:  (update_required)')
+    assert "newer version" in consoles.plain_error(e)
+
+
+def test_app_version_override(monkeypatch):
+    from pynintendoparental import api, const
+    for m in (api, const):
+        for k in ("MOBILE_APP_VERSION", "MOBILE_APP_BUILD", "USER_AGENT"):
+            monkeypatch.setattr(m, k, getattr(m, k))
+    consoles.use_app_version("")                       # nothing set: library default stays
+    assert api.MOBILE_APP_VERSION == const.MOBILE_APP_VERSION
+    consoles.use_app_version("9.9.9", "999")
+    assert api.MOBILE_APP_VERSION == "9.9.9" and "moon_ANDROID/9.9.9" in api.USER_AGENT and "build:999" in api.USER_AGENT

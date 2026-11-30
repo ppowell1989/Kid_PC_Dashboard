@@ -136,6 +136,17 @@ async def nintendo_finish_login(pasted: str) -> tuple[str, str]:
     return auth.session_token, label
 
 
+def use_app_version(version: str = "", build: str = "") -> None:
+    """Pretend to be this version of Nintendo's parent app (config override for "update_required")."""
+    if not version:
+        return
+    from pynintendoparental import api, const
+    build = build or api.MOBILE_APP_BUILD
+    agent = f"moon_ANDROID/{version} ({const.MOBILE_APP_PKG}; build:{build}; {const.OS_STR})"
+    for m in (api, const):
+        m.MOBILE_APP_VERSION, m.MOBILE_APP_BUILD, m.USER_AGENT = version, build, agent
+
+
 async def _nintendo(token: str, tz: str):
     from pynintendoparental import Authenticator, NintendoParental
     c = _client.get(NINTENDO)
@@ -238,6 +249,7 @@ async def sync_once(db: DB, settings, today_state) -> dict:
     link = db.one("SELECT * FROM console_links WHERE provider=?", (NINTENDO,))
     if not link:
         return {"linked": False}
+    use_app_version(settings.consoles.nintendo_app_version, settings.consoles.nintendo_app_build)
     now = rules.local_now(settings.timezone)
     day = rules.day_key(now)
     result = {"linked": True, "writes": []}
@@ -269,6 +281,9 @@ async def sync_once(db: DB, settings, today_state) -> dict:
 
 def plain_error(e: Exception) -> str:
     text = str(e) or type(e).__name__
+    if "update_required" in text:
+        return ("Nintendo wants a newer version of its parent app than the hub pretends to be. "
+                "The hub needs an update (or set consoles.nintendo_app_version in config.yaml).")
     if "InvalidSessionToken" in type(e).__name__ or "401" in text or "invalid_grant" in text:
         return "Nintendo signed the hub out. Connect the account again."
     if "NoDevices" in type(e).__name__:
