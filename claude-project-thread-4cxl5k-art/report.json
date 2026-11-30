@@ -1,6 +1,36 @@
 {
  "curated": [
   {
+   "key": "minecraft:java",
+   "title": "Minecraft: Java Edition",
+   "where": "idea shelf: Build and create",
+   "launcher": "minecraft",
+   "ref": "java",
+   "steam": null,
+   "url": "https://store-images.s-microsoft.com/image/apps.12171.14492077886571533.da32bb0b-aeec-4028-a235-8a96c1292b6b.7c93ce73-8b7b-47f0-bfda-c7616b9f204f?w=460",
+   "problem": "",
+   "steam_name": "",
+   "size": [
+    460,
+    259
+   ]
+  },
+  {
+   "key": "minecraft:bedrock",
+   "title": "Minecraft for Windows",
+   "where": "idea shelf: Build and create",
+   "launcher": "minecraft",
+   "ref": "bedrock",
+   "steam": null,
+   "url": "https://store-images.s-microsoft.com/image/apps.415.13510798885735219.53a3b855-fde7-4304-925c-9db1cd1c34a8.b07e27c9-cdb1-4433-982b-7df0888f871c?w=460",
+   "problem": "",
+   "steam_name": "",
+   "size": [
+    460,
+    259
+   ]
+  },
+  {
    "key": "steam:413150",
    "title": "Stardew Valley",
    "where": "idea shelf: Build and create",
@@ -660,28 +690,6 @@
     460,
     215
    ]
-  },
-  {
-   "key": "minecraft:java",
-   "title": "Minecraft: Java Edition",
-   "where": "Minecraft list",
-   "launcher": "minecraft",
-   "ref": "java",
-   "url": "",
-   "problem": "no art",
-   "steam_name": "",
-   "size": null
-  },
-  {
-   "key": "minecraft:bedrock",
-   "title": "Minecraft for Windows",
-   "where": "Minecraft list",
-   "launcher": "minecraft",
-   "ref": "bedrock",
-   "url": "",
-   "problem": "no art",
-   "steam_name": "",
-   "size": null
   }
  ],
  "gamepass": {
@@ -697,76 +705,6 @@
    "size": [
     960,
     540
-   ]
-  },
-  {
-   "key": "minecraft:java",
-   "title": "Minecraft: Java Edition",
-   "url": "https://www.minecraft.net/content/dam/minecraftnet/games/minecraft/key-art/Hero-Image_Vanilla_Standard_1200x675.jpg",
-   "problem": "",
-   "size": [
-    1200,
-    675
-   ]
-  },
-  {
-   "key": "minecraft:java",
-   "title": "Minecraft: Java Edition",
-   "url": "https://www.minecraft.net/content/dam/minecraftnet/franchise/logos/minecraft-creeper-face.jpg",
-   "problem": "",
-   "size": [
-    1080,
-    1080
-   ]
-  },
-  {
-   "key": "minecraft:java",
-   "title": "Minecraft: Java Edition",
-   "url": "https://store-images.s-microsoft.com/image/apps.12171.14492077886571533.da32bb0b-aeec-4028-a235-8a96c1292b6b.7c93ce73-8b7b-47f0-bfda-c7616b9f204f?w=460",
-   "problem": "",
-   "size": [
-    460,
-    259
-   ]
-  },
-  {
-   "key": "minecraft:java",
-   "title": "Minecraft: Java Edition",
-   "url": "https://store-images.s-microsoft.com/image/apps.42664.14216416494490173.9772fa78-5a01-45ce-9b9e-6ec61a10f4e2.95fccfe4-c6b0-4bcb-8499-2a0b63cbfaee?w=460",
-   "problem": "",
-   "size": [
-    460,
-    460
-   ]
-  },
-  {
-   "key": "minecraft:bedrock",
-   "title": "Minecraft for Windows",
-   "url": "https://www.minecraft.net/content/dam/minecraftnet/games/minecraft/key-art/Hero-Image_Vanilla_Standard_1200x675.jpg",
-   "problem": "",
-   "size": [
-    1200,
-    675
-   ]
-  },
-  {
-   "key": "minecraft:bedrock",
-   "title": "Minecraft for Windows",
-   "url": "https://www.minecraft.net/content/dam/minecraftnet/franchise/logos/minecraft-creeper-face.jpg",
-   "problem": "",
-   "size": [
-    1080,
-    1080
-   ]
-  },
-  {
-   "key": "minecraft:bedrock",
-   "title": "Minecraft for Windows",
-   "url": "https://store-images.s-microsoft.com/image/apps.415.13510798885735219.53a3b855-fde7-4304-925c-9db1cd1c34a8.b07e27c9-cdb1-4433-982b-7df0888f871c?w=460",
-   "problem": "",
-   "size": [
-    460,
-    259
    ]
   }
  ]

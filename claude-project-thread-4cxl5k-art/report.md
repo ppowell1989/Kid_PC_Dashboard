@@ -4,6 +4,8 @@
 
 | Game | Where | Art | Steam says |
 |---|---|---|---|
+| Minecraft: Java Edition | idea shelf: Build and create | ok |  |
+| Minecraft for Windows | idea shelf: Build and create | ok |  |
 | Stardew Valley | idea shelf: Build and create | ok | Stardew Valley |
 | Kerbal Space Program | idea shelf: Build and create | ok | Kerbal Space Program |
 | Planet Coaster | idea shelf: Build and create | ok | Planet Coaster |
@@ -50,8 +52,6 @@
 | Diablo IV | Battle.net list | ok | Diablo® IV |
 | Diablo Immortal | Battle.net list | ok |  |
 | Crash Bandicoot 4: It's About Time | Battle.net list | ok | Crash Bandicoot™ 4: It’s About Time |
-| Minecraft: Java Edition | Minecraft list | no art |  |
-| Minecraft for Windows | Minecraft list | no art |  |
 
 ## PC Game Pass
 
@@ -61,10 +61,3 @@
 ## Candidates
 
 - battlenet:RTRO #0: https://blz-contentstack-images.akamaized.net/v3/assets/bltf408a0557f4e4998/bltc2737ca8175c8330/620d7693f2a06e30446fa9c7/BCO_PR_Shop_Assets_prod-thumb_TS01.jpg  (960, 540)
-- minecraft:java #1: https://www.minecraft.net/content/dam/minecraftnet/games/minecraft/key-art/Hero-Image_Vanilla_Standard_1200x675.jpg  (1200, 675)
-- minecraft:java #2: https://www.minecraft.net/content/dam/minecraftnet/franchise/logos/minecraft-creeper-face.jpg  (1080, 1080)
-- minecraft:java #3: https://store-images.s-microsoft.com/image/apps.12171.14492077886571533.da32bb0b-aeec-4028-a235-8a96c1292b6b.7c93ce73-8b7b-47f0-bfda-c7616b9f204f?w=460  (460, 259)
-- minecraft:java #4: https://store-images.s-microsoft.com/image/apps.42664.14216416494490173.9772fa78-5a01-45ce-9b9e-6ec61a10f4e2.95fccfe4-c6b0-4bcb-8499-2a0b63cbfaee?w=460  (460, 460)
-- minecraft:bedrock #5: https://www.minecraft.net/content/dam/minecraftnet/games/minecraft/key-art/Hero-Image_Vanilla_Standard_1200x675.jpg  (1200, 675)
-- minecraft:bedrock #6: https://www.minecraft.net/content/dam/minecraftnet/franchise/logos/minecraft-creeper-face.jpg  (1080, 1080)
-- minecraft:bedrock #7: https://store-images.s-microsoft.com/image/apps.415.13510798885735219.53a3b855-fde7-4304-925c-9db1cd1c34a8.b07e27c9-cdb1-4433-982b-7df0888f871c?w=460  (460, 259)
