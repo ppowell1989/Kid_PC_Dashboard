@@ -509,7 +509,18 @@ public sealed partial class GameDeployer(DeviceConfig cfg, GameLibrary library, 
         if (LauncherNotReady("epic", "The Epic Games app") is { } wait) return wait;
         if (!kidHere) return new("waiting", $"Starts when {_kidName} is signed in on the PC.", Stage: "Waiting for the PC");
         if (!EpicSignedIn())
-            return new("needs_signin", $"The Epic Games app has to be signed in on {_kidName}'s PC once, with {_kidName}'s Epic account. Tick Remember me. After that, games install from here.", Stage: "Needs Epic sign-in");
+        {
+            // Open the Epic app on his screen so its sign-in is there for a grown-up: nothing else would start it (Steam
+            // is started in the background for its games; Epic was not, so there was no sign-in to find). Once, then
+            // again every 15 minutes while it is still signed out, never over a game. Its windows aren't hidden meanwhile.
+            if (!gameRunning && (at.PromptedAt is null || DateTimeOffset.Now - at.PromptedAt > TimeSpan.FromMinutes(15)) && !EpicRunning())
+            {
+                at.PromptedAt = DateTimeOffset.Now;
+                _nudges.Add((new Nudge($"epic_start-{g.Id}-{DateTimeOffset.Now.ToUnixTimeSeconds()}", "epic_start"), DateTimeOffset.Now));
+                log.LogInformation("opened the Epic Games app on the kid's screen to be signed in");
+            }
+            return new("needs_signin", $"The Epic Games app is open on {_kidName}'s screen, waiting for a sign-in. Sign in once with {_kidName}'s Epic account and tick Remember me. After that, games install from here.", Stage: "Needs Epic sign-in");
+        }
         if (at.KickedAt is null)      // once per attempt; "Try again" on the dashboard starts a new attempt
         {
             if (gameRunning) return new("waiting", $"Starts after {_kidName} closes his game, so it doesn't interrupt him.", Stage: "After his game");
@@ -528,8 +539,19 @@ public sealed partial class GameDeployer(DeviceConfig cfg, GameLibrary library, 
     /// <summary>The Epic launcher remembers a signed-in account ("Remember me") in the kid's GameUserSettings.ini,
     /// section [RememberMe], Enable=True with a non-empty Data line. GUESS at the file and keys. Can't tell = signed in,
     /// so a parent isn't sent to the PC for nothing.</summary>
+    private static bool EpicRunning()
+    {
+        var session = Sessions.ConsoleSessionId;
+        var procs = Process.GetProcessesByName("EpicGamesLauncher");
+        try { return procs.Any(p => { try { return (uint)p.SessionId == session; } catch { return false; } }); }
+        finally { foreach (var p in procs) p.Dispose(); }
+    }
+
     private bool EpicSignedIn()
     {
+        // The account's library is cached only after someone signed in, so a library means signed in (whatever the
+        // ini file says).
+        if (library.EpicLibrary().Count > 0) return true;
         try
         {
             var saved = Path.Combine(KidProfile(), "AppData", "Local", "EpicGamesLauncher", "Saved", "Config");

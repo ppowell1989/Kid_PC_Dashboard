@@ -112,6 +112,10 @@ public static class Launcher
                     // A free game that isn't on his Steam account yet: Steam's own Install box, which adds it in one press.
                     OpenUri($"steam://install/{n.Arg}", "Steam");
                     break;
+                case "epic_start" when Epic.LauncherInstalled:
+                    // The Epic app on his screen, so a grown-up can sign in to it (its windows stay up while it needs that).
+                    Process.Start(new ProcessStartInfo(Epic.LauncherExe) { UseShellExecute = false })?.Dispose();
+                    break;
                 case "epic_install" when Epic.LauncherInstalled && !string.IsNullOrWhiteSpace(n.Arg) && Epic.IsAppName(n.Arg):
                     // The Epic launcher's own Install box for a game a parent approved. Someone at the PC presses Install once.
                     StartEpic(Epic.InstallUri(n.Arg));
