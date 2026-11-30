@@ -9,8 +9,8 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS games (
     id          INTEGER PRIMARY KEY,
     title       TEXT NOT NULL,
-    launcher    TEXT NOT NULL CHECK (launcher IN ('steam','battlenet','gamepass','direct','epic')),
-    launch_ref  TEXT NOT NULL,          -- steam appid, battle.net product code, gamepass AUMID, exe path, or Epic app name
+    launcher    TEXT NOT NULL CHECK (launcher IN ('steam','battlenet','gamepass','direct','epic','minecraft')),
+    launch_ref  TEXT NOT NULL,          -- steam appid, battle.net product code, gamepass AUMID, exe path, Epic app name, or Minecraft edition
     rating      TEXT DEFAULT '',        -- ESRB, informational
     image_url   TEXT DEFAULT ''
 );
@@ -330,10 +330,11 @@ class DB:
 
     # (table, end of its old CHECK list, the same with the new values). SQLite can't ALTER a CHECK, but widening one may
     # be done by editing the stored table definition, since every existing row already passes the wider check
-    # (sqlite.org/lang_altertable.html, "other kinds of changes"). Hubs made before Epic and before the PCs page's
+    # (sqlite.org/lang_altertable.html, "other kinds of changes"). Hubs made before Epic (then Minecraft) and before the PCs page's
     # Sign in button have the narrower lists.
     WIDEN = [
         ("games", "'gamepass','direct')", "'gamepass','direct','epic')"),
+        ("games", "'gamepass','direct','epic')", "'gamepass','direct','epic','minecraft')"),
         ("commands", "'shutdown','install_app')", "'shutdown','install_app','open_signin')"),
     ]
 

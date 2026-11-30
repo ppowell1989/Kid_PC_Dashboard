@@ -28,7 +28,7 @@ from .db import DB
 
 STATES = ("started", "bought", "cancelled")
 
-STORE_NAME = {"steam": "Steam", "battlenet": "Battle.net", "epic": "Epic Games", "gamepass": "PC Game Pass"}
+STORE_NAME = {"steam": "Steam", "battlenet": "Battle.net", "epic": "Epic Games", "minecraft": "Minecraft", "gamepass": "PC Game Pass"}
 
 # Battle.net games that cost nothing to play, so there's nothing to buy.
 BATTLENET_FREE = {"pro", "wtcg", "hero", "s2", "anbs"}
@@ -61,6 +61,8 @@ def store_url(launcher: str, ref: str, title: str) -> str:
         return f"{BATTLENET_SHOP}/{page}" if page else BATTLENET_SHOP
     if launcher == "epic":
         return f"https://store.epicgames.com/en-US/browse?q={quote_plus(title)}&sortBy=relevancy&sortDir=DESC"
+    if launcher == "minecraft":
+        return "https://www.minecraft.net/en-us/store/minecraft-java-bedrock-edition-pc"
     if launcher == "gamepass":
         return f"https://www.xbox.com/en-US/games/store/x/{ref}"
     return ""
@@ -130,6 +132,18 @@ def guide(game: dict, kid_name: str, *, owned: bool | None = None, free: bool = 
                         f"Choose Buy as a gift and pick {kid_name}'s Epic account. He has to be on your Epic friends list.",
                         f"If {kid_name} is under 13, his Epic account only takes games from other publishers after you've given "
                         "consent in Epic's parental controls (epicgames.com, Account, Parental Controls)."]
+        return out
+
+    if launcher == "minecraft":
+        out["detects"] = (f"The hub can't look at {kid_name}'s Microsoft account, so press \"I bought it\" when you're done. "
+                          "The PC then opens the Minecraft Launcher for him to press Play or Install once.")
+        out["steps"] = [f"One purchase, Minecraft: Java & Bedrock Edition for PC, has both editions. It goes on the Microsoft account "
+                        f"{kid_name} signs in to the Minecraft Launcher with.",
+                        f"Buy it at minecraft.net (below) signed in as {kid_name}, or as yourself and choose to gift it, or with "
+                        "Microsoft Family's Ask to buy (he asks, you approve from your phone).",
+                        "PC Game Pass includes it too, if that account has PC Game Pass.",
+                        f"{kid_name} is under 13, so playing online with others (servers, Realms, friends' worlds) is allowed or blocked in "
+                        "the Xbox Family Settings app or at family.microsoft.com."]
         return out
 
     # Game Pass: a subscription, not a purchase.

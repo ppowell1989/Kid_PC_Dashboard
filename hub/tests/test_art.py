@@ -9,6 +9,8 @@ def test_every_curated_game_has_art_except_the_arcade_collection():
         assert url.startswith("https://") or b["code"] == "RTRO", b["title"]
     for e in gamesearch.EPIC:
         assert gamesearch.art_for("epic", e["app"]).startswith("https://"), e["title"]
+    for m in gamesearch.MINECRAFT:
+        assert gamesearch.art_for("minecraft", m["edition"]).startswith("https://"), m["title"]
     for i in discover.all_ideas():
         assert gamesearch.art_for(i["launcher"], i["launch_ref"]) or i["launch_ref"] == "RTRO", i["title"]
 

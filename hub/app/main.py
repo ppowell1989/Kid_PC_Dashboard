@@ -344,7 +344,7 @@ class Heartbeat(BaseModel):
     active: bool = False         # true when a game or Chrome is in use (counts against time)
     apps: dict[str, AppState] = Field(default_factory=dict)   # managed apps on this PC
     # Whether each store app on the PC is signed in (true/false; null = can't tell), so the PCs page can offer Sign in.
-    signins: dict[Literal["steam", "battlenet", "epic"], bool | None] | None = None
+    signins: dict[Literal["steam", "battlenet", "epic", "minecraft"], bool | None] | None = None
     game_id: int | None = None   # catalogue id of the game in that title, when it is one
     voice: Literal["", "family", "friends"] = ""   # voice room the shell has open
     # Minutes played while the PC couldn't reach the hub (cable out, Wi-Fi off, hub down). The helper keeps
@@ -363,7 +363,7 @@ class KidRequest(BaseModel):
     kind: Literal["game", "time", "site"]
     detail: str = Field(min_length=1, max_length=200)
     note: str = Field(default="", max_length=500)
-    ref: str = Field(default="", pattern=r"^((steam|battlenet|gamepass|epic):[A-Za-z0-9_-]{1,64})?$")   # the exact game (and store) the kid picked from search
+    ref: str = Field(default="", pattern=r"^((steam|battlenet|gamepass|epic|minecraft):[A-Za-z0-9_-]{1,64})?$")   # the exact game (and store) the kid picked from search
 
 
 class Visit(BaseModel):
@@ -384,7 +384,7 @@ def device_rules(kid: Kid = Depends(current_device), db: DB = Depends(get_db), s
     # A game is no use without the program it installs through, so approving a Battle.net (or Epic) game is
     # enough to get that launcher put on the PC. Nobody has to remember to list it in managed_apps.
     managed = list(settings.managed_apps)
-    for launcher in ("steam", "battlenet", "epic"):
+    for launcher in ("steam", "battlenet", "epic", "minecraft"):
         if launcher not in managed and any(g["launcher"] == launcher for g in games):
             managed.append(launcher)
     # The PC's install list: approved games the hub puts there by itself, and the "Try again" round of each.
@@ -566,7 +566,7 @@ async def device_game_search(q: str, kid: Kid = Depends(current_device), db: DB 
     steam, xbox_cat = await asyncio.gather(steam_search(q, db, kid_safe=True),
                                            gamesearch.gamepass_catalogue(db) if gp else asyncio.sleep(0, None))
     rows = gamesearch.merge(q, steam, gamesearch.battlenet_search(q), gamesearch.xbox_search(q, xbox_cat or []), gp, {},
-                            gamesearch.epic_search(q, epic_library(db, [kid.id])))
+                            gamesearch.epic_search(q, epic_library(db, [kid.id])), gamesearch.minecraft_search(q))
     out = []
     for r in rows:
         if r["default"] is None or r["adult"]:
@@ -736,7 +736,7 @@ def family_for(db: DB, settings: Settings, kid: Kid) -> list[dict]:
         p["join_game"] = mine.get(p["game_id"]) if fam["join"] and p["game_id"] and not p["locked"] else None
         # Not approved for him: the shell can turn the Join into a request to Mom or Dad.
         p["ask_ref"] = (f"{game['launcher']}:{game['launch_ref']}" if game and not p["join_game"]
-                        and game["launcher"] in ("steam", "battlenet", "gamepass", "epic") else "")
+                        and game["launcher"] in ("steam", "battlenet", "gamepass", "epic", "minecraft") else "")
         del p["game_id"]
         out.append(p)
     return out
@@ -902,7 +902,7 @@ class Decision(BaseModel):
     minutes: int | None = Field(default=None, ge=1, le=240)     # for time requests, override the requested minutes
     game_id: int | None = None     # for game requests, the catalogue game to approve
     steam_appid: str | None = None  # ...or a Steam app to add to the catalogue and approve in one step
-    ref: str = Field(default="", pattern=r"^((steam|battlenet|gamepass|epic):[A-Za-z0-9_-]{1,64})?$")  # ...or any search result
+    ref: str = Field(default="", pattern=r"^((steam|battlenet|gamepass|epic|minecraft):[A-Za-z0-9_-]{1,64})?$")  # ...or any search result
     reason: str = Field(default="", max_length=200)   # shown to the kid, e.g. why it's a no
 
 
@@ -1221,7 +1221,7 @@ def parent_resume(kid_id: str, parent: str = Depends(current_parent), db: DB = D
 
 
 class CommandIn(BaseModel):
-    kind: Literal["message", "restart", "shutdown", "install_app", "open_signin"]   # open_signin: arg = steam/battlenet/epic
+    kind: Literal["message", "restart", "shutdown", "install_app", "open_signin"]   # open_signin: arg = steam/battlenet/epic/minecraft
     arg: str = Field(default="", max_length=300)
 
 
@@ -1231,9 +1231,9 @@ def parent_command(kid_id: str, c: CommandIn, parent: str = Depends(current_pare
     if c.kind == "message" and not c.arg.strip():
         raise HTTPException(422, "message is empty")
     # "kidspc" is the kid shell and helper themselves: put the waiting build in now.
-    if c.kind == "install_app" and c.arg not in ("steam", "chrome", "battlenet", "epic", "kidspc"):
+    if c.kind == "install_app" and c.arg not in ("steam", "chrome", "battlenet", "epic", "minecraft", "kidspc"):
         raise HTTPException(422, "unknown app")
-    if c.kind == "open_signin" and c.arg not in ("steam", "battlenet", "epic"):
+    if c.kind == "open_signin" and c.arg not in ("steam", "battlenet", "epic", "minecraft"):
         raise HTTPException(422, "unknown store")
     cid = db.x("INSERT INTO commands(kid_id,kind,arg,created_by) VALUES(?,?,?,?)", (kid.id, c.kind, c.arg.strip(), parent))
     return {"id": cid}
@@ -1306,7 +1306,7 @@ def installs_for(db: DB, settings: Settings, kid: Kid, now: datetime) -> dict:
     return {"id": kid.id, "name": kid.name, "online": on, "seen_at": s["seen_at"] if s else None,
             "disk_free_gb": float(free) if free else None,
             "launchers": [{"app": k, "state": v["state"], "detail": v["detail"]} for k, v in sorted(launchers.items())
-                          if k in ("steam", "battlenet", "epic", "chrome")],
+                          if k in ("steam", "battlenet", "epic", "minecraft", "chrome")],
             "steam": installs.steam_line(acct, steamlink.owned_info(db, kid.id), steamlink.has_key(db), kid.name),
             "games": games}
 
@@ -1439,7 +1439,7 @@ def parent_retry_install(kid_id: str, gid: int, parent: str = Depends(current_pa
 
 class Game(BaseModel):
     title: str = Field("", max_length=120)  # blank for a Steam game: looked up from the store
-    launcher: Literal["steam", "battlenet", "gamepass", "direct", "epic"]
+    launcher: Literal["steam", "battlenet", "gamepass", "direct", "epic", "minecraft"]
     launch_ref: str = Field(min_length=1, max_length=300)
     rating: str = ""
     image_url: str = ""
@@ -1517,7 +1517,7 @@ async def ideas_with_details(db: DB) -> list[dict]:
     return [i for i in ideas if not i["adult"]]
 
 
-STORE_LABEL = {"steam": "Steam", "battlenet": "Battle.net", "epic": "Epic Games", "gamepass": "PC Game Pass"}
+STORE_LABEL = {"steam": "Steam", "battlenet": "Battle.net", "epic": "Epic Games", "minecraft": "Minecraft Launcher", "gamepass": "PC Game Pass"}
 
 
 @app.get("/api/device/games/discover")
@@ -1611,6 +1611,11 @@ async def add_game(db: DB, g: Game) -> int:
         known = gamesearch.EPIC_BY_APP.get(g.launch_ref.lower())
         if known:   # a known game: canonical case, title and rating
             g.launch_ref, g.title, g.rating = known["app"], g.title.strip() or known["title"], g.rating or known["esrb"]
+    if g.launcher == "minecraft":
+        known = gamesearch.MINECRAFT_BY_EDITION.get(g.launch_ref.lower())
+        if not known:
+            raise HTTPException(400, "Minecraft games are \"java\" (Minecraft: Java Edition) or \"bedrock\" (Minecraft for Windows)")
+        g.launch_ref, g.title, g.rating = known["edition"], g.title.strip() or known["title"], g.rating or known["esrb"]
     existing = db.one("SELECT id FROM games WHERE launcher=? AND launch_ref=?", (g.launcher, g.launch_ref))
     if existing:
         return existing["id"]
@@ -1626,8 +1631,12 @@ async def add_game(db: DB, g: Game) -> int:
 
 
 async def add_game_from_ref(db: DB, settings: Settings, ref: str) -> int:
-    """Add a game picked from search, by "steam:620", "battlenet:WoW", "epic:Fortnite" or "gamepass:9NBLGGH4R315"."""
+    """Add a game picked from search, by "steam:620", "battlenet:WoW", "epic:Fortnite", "minecraft:java" or "gamepass:9NBLGGH4R315"."""
     launcher, _, code = ref.partition(":")
+    if launcher == "minecraft":
+        if code.lower() not in gamesearch.MINECRAFT_BY_EDITION:
+            raise HTTPException(400, "That isn't a Minecraft edition the hub knows")
+        return await add_game(db, Game(launcher="minecraft", launch_ref=code))
     if launcher == "steam":
         return await add_game(db, Game(launcher="steam", launch_ref=code))
     if launcher == "battlenet":
@@ -1660,12 +1669,13 @@ async def parent_game_search(q: str, parent: str = Depends(current_parent), db: 
     in_cat = {(g["launcher"], g["launch_ref"]): g["id"] for g in db.q("SELECT id, launcher, launch_ref FROM games")}
     results = gamesearch.merge(q, steam, gamesearch.battlenet_search(q), gamesearch.xbox_search(q, xbox_cat or []),
                                settings.decisions.game_pass_enabled, in_cat,
-                               gamesearch.epic_search(q, epic_library(db, [k.id for k in settings.kids])))
+                               gamesearch.epic_search(q, epic_library(db, [k.id for k in settings.kids])),
+                               gamesearch.minecraft_search(q))
     return {"results": results, "xbox": "ok" if xbox_cat is not None else "unavailable"}
 
 
 class FromSearch(BaseModel):
-    ref: str = Field(pattern=r"^(steam|battlenet|gamepass|epic):[A-Za-z0-9_-]{1,64}$")   # a platform's launcher:launch_ref
+    ref: str = Field(pattern=r"^(steam|battlenet|gamepass|epic|minecraft):[A-Za-z0-9_-]{1,64}$")   # a platform's launcher:launch_ref
     approved_for: list[str] = Field(default_factory=list)
 
 
@@ -1802,7 +1812,7 @@ async def parent_buy_guide(kid_id: str, gid: int, parent: str = Depends(current_
 class BuyIn(BaseModel):
     kid_id: str
     game_id: int | None = None
-    ref: str = Field(default="", pattern=r"^((steam|battlenet|gamepass|epic):[A-Za-z0-9_-]{1,64})?$")   # a search result instead
+    ref: str = Field(default="", pattern=r"^((steam|battlenet|gamepass|epic|minecraft):[A-Za-z0-9_-]{1,64})?$")   # a search result instead
     request_id: int | None = None   # the kid's game request this answers: it is approved too
 
 

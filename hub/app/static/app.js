@@ -419,6 +419,7 @@ function gameFacts(h, p) {
     ? (d.free ? "Free on Steam" : `${esc(d.price || "Paid")} · Approve &amp; buy takes you to Steam's checkout (<a href="https://store.steampowered.com/app/${esc(p.launch_ref)}" target="_blank" rel="noopener">store page</a>)`)
     : p.platform === "battlenet" ? "Through Battle.net: he signs in to Blizzard's app on his PC, and the game downloads there"
     : p.platform === "epic" ? `Through the Epic Games app on his PC${p.note ? ` (${esc(p.note.toLowerCase())})` : ""}. Free Epic games still need adding to his Epic account, and an under-13 Epic account needs your OK in Epic's parental controls first`
+    : p.platform === "minecraft" ? "Through the Minecraft Launcher on his PC, signed in with his Microsoft account. One purchase (Minecraft: Java &amp; Bedrock Edition for PC) has both editions, and PC Game Pass includes it too"
     : "Included with PC Game Pass, through the Xbox app";
   return [h.esrb ? `<b>Rated ${esc(h.esrb)}</b>${d.esrb_descriptors ? `: ${esc(d.esrb_descriptors)}` : ""}` : "No ESRB rating listed",
     h.adult ? `<span class="tagline bad">Adult content</span>` : "", d.content_notes ? esc(d.content_notes) : "", esc(d.description || ""),
@@ -476,8 +477,8 @@ $("#gameMax").onchange = () => { renderGameHits(); gameNote(); };
 // PCs: like an IT office's view of its computers, in plain words. Every approved game on every PC, how far
 // along it is, and the one thing to do when it's stuck. The hub writes the words (installs.py).
 // Store apps a parent can open the sign-in of from the PCs page, and which account to use there.
-const SIGNIN_STORES = { steam: "his Steam account (a Steam Family child account is best)", battlenet: "a Blizzard account", epic: "his own Epic account" };
-const APP_NAME = { steam: "Steam", battlenet: "Battle.net", epic: "Epic Games", chrome: "Chrome" };
+const SIGNIN_STORES = { steam: "his Steam account (a Steam Family child account is best)", battlenet: "a Blizzard account", epic: "his own Epic account", minecraft: "his Microsoft account (the one that has Minecraft)" };
+const APP_NAME = { steam: "Steam", battlenet: "Battle.net", epic: "Epic Games", minecraft: "Minecraft Launcher", chrome: "Chrome" };
 let pcTimer = 0;
 // The hub itself: which version it runs and whether it keeps itself up to date (deploy/hub-autoupdate.sh).
 function hubCard(h) {
@@ -541,6 +542,8 @@ function wireInstalls(root, reload) {
     const store = APP_NAME[b.dataset.pchow] || "the store", name = kidName(b.dataset.kid);
     const text = b.dataset.pchow === "epic"
       ? `This is the one step that needs someone at ${name}'s PC, once. On ${name}'s screen, the Epic Games app asks for a sign-in: use ${name}'s own Epic account and tick "Remember me". Then press Try again here. Each new Epic game then opens Epic's Install box on his screen, and pressing Install there once starts it. Because he's under 13, set up Epic's parental controls first (epicgames.com, Account, Parental Controls): give consent, set a PIN, cap the store at his rating, and require the PIN for purchases.`
+      : b.dataset.pchow === "minecraft"
+      ? `This is the one step that needs someone at ${name}'s PC, once. On ${name}'s screen, the Minecraft Launcher asks for a sign-in: use ${name}'s own Microsoft account, the one Minecraft was bought on (a sign-in code may come to his email, and shows on Home here). Then press Try again here. The PC then opens the launcher for each Minecraft edition you approve: pressing Play (Java) or Install (Bedrock) there once downloads it. Because he's under 13, online play is set in the Xbox Family Settings app.`
       : b.dataset.pchow === "battlenet"
       ? `This is the one step that needs someone at ${name}'s PC, once. Sign in to the parent account on the PC, open Battle.net, sign in with a Blizzard account and tick "Keep me logged in". Then come back here and press Try again. Every game after that installs by itself.`
       : `This is the one step that needs someone at ${name}'s PC, once. On ${name}'s screen, Steam asks for a sign-in: use ${name}'s Steam account (a Steam Family child account is best) and tick "Remember me". Then press Try again here. Every game after that installs by itself.`;
@@ -670,7 +673,7 @@ $("#kidForm").onsubmit = async (e) => {
     setupDevice(k.id).catch(oops);
 };
 
-const STORE = { steam: "Steam", battlenet: "Battle.net", epic: "Epic Games", gamepass: "PC Game Pass", direct: "Installed by hand" };
+const STORE = { steam: "Steam", battlenet: "Battle.net", epic: "Epic Games", minecraft: "Minecraft", gamepass: "PC Game Pass", direct: "Installed by hand" };
 // Where an approved game stands on one kid's PC, in a few words (the PCs tab has the detail and the fix).
 const INSTALL_WORDS = { installed: "On his PC", queued: "Installing soon", downloading: "Installing", installing: "Installing",
   needs_signin: "Needs a sign-in", not_owned: "Not bought yet", no_space: "PC is full", failed: "Didn't install", removing: "Being removed" };
