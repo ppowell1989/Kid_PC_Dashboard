@@ -54,10 +54,14 @@ public static class Launcher
                 // only for the account that installed it. silent=true keeps the launcher in the background.
                 StartEpic(Epic.LaunchUri(g.LaunchRef));
                 break;
+            case "minecraft" when g.LaunchRef.Equals("bedrock", StringComparison.OrdinalIgnoreCase):
+                // Bedrock starts straight from its own link, never through the Minecraft Launcher on the PC (Mojang's older
+                // one, which shows "Incompatible with launcher" for it). Not there: the Store page to install it instead.
+                if (HasHandler("minecraft")) Process.Start(new ProcessStartInfo(Minecraft.BedrockUri) { UseShellExecute = true })?.Dispose();
+                else Open(Minecraft.BedrockStoreUri);
+                break;
             case "minecraft":
-                // Bedrock starts straight from its own link once it is installed. Java has no way in from outside the
-                // launcher: it opens on his screen and he presses Play (it remembers the edition he played last).
-                if (g.LaunchRef.Equals("bedrock", StringComparison.OrdinalIgnoreCase) && TryOpen(Minecraft.BedrockUri)) break;
+                // Java has no way in from outside the launcher: it opens on his screen and he presses Play.
                 Process.Start(new ProcessStartInfo(Minecraft.LauncherExe) { UseShellExecute = false })?.Dispose();
                 break;
             case "gamepass":
@@ -133,6 +137,10 @@ public static class Launcher
                     // The Epic launcher's own Install box for a game a parent approved. Someone at the PC presses Install once.
                     StartEpic(Epic.InstallUri(n.Arg));
                     break;
+                case "minecraft_bedrock_store":
+                    // Minecraft for Windows' own page in the Microsoft Store: one press of Install puts it on.
+                    OpenUri(Minecraft.BedrockStoreUri, "the Microsoft Store");
+                    break;
                 case "minecraft_start" when Minecraft.LauncherInstalled:
                     // The Minecraft Launcher on his screen: for a sign-in, or to press Play/Install once so it downloads the game.
                     Process.Start(new ProcessStartInfo(Minecraft.LauncherExe) { UseShellExecute = false })?.Dispose();
@@ -187,11 +195,16 @@ public static class Launcher
         Process.Start(psi)?.Dispose();
     }
 
-    /// <summary>Opens a link with whatever app Windows has for it; false when nothing is registered for it.</summary>
-    private static bool TryOpen(string uri)
+    [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)]
+    private static extern int AssocQueryString(int flags, int str, string assoc, string? extra, System.Text.StringBuilder? output, ref uint length);
+
+    /// <summary>Whether an app on this account handles links like "minecraft:". Opening one with no app behind it shows
+    /// Windows' "You'll need a new app" box, which is never for his screen.</summary>
+    private static bool HasHandler(string protocol)
     {
-        try { Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true })?.Dispose(); return true; }
-        catch (System.ComponentModel.Win32Exception) { return false; }
+        const int IsProtocol = 0x1000, FriendlyAppName = 4;
+        uint n = 0;
+        return AssocQueryString(IsProtocol, FriendlyAppName, protocol, null, null, ref n) is 0 or 1 && n > 0;
     }
 
     private static void Open(string uri)

@@ -99,3 +99,19 @@ def test_an_older_hub_database_learns_minecraft():
         with pytest.raises(sqlite3.IntegrityError):
             db.x("INSERT INTO games(title,launcher,launch_ref) VALUES('x','origin','y')")
         DB(path)
+
+
+def test_bedrock_comes_from_the_microsoft_store_not_the_old_launcher(parent):
+    gid = parent.post("/api/parent/games/from-search", json={"ref": "minecraft:bedrock", "approved_for": ["adam"]}).json()["id"]
+    managed = parent.get("/api/device/rules", headers=ADAM).json()["managed_apps"]
+    assert "gamingservices" in managed and "minecraft" not in managed   # Mojang's MSI launcher can't start Bedrock
+    assert parent.post("/api/parent/kids/adam/commands", json={"kind": "install_app", "arg": "gamingservices"}).status_code == 201
+    # The PC is putting Gaming Services on first: the PCs page says so, by its own name.
+    parent.post("/api/device/heartbeat", headers=ADAM, json={"apps": {"gamingservices": {"state": "installing", "detail": ""}}})
+    pc = next(k for k in parent.get("/api/parent/installs").json()["pcs"] if k["id"] == "adam")
+    row = next(g for g in pc["games"] if g["game_id"] == gid)
+    assert row["plain"]["label"] == "Setting up Xbox Gaming Services", row["plain"]
+    assert [a["app"] for a in pc["launchers"]] == ["gamingservices"]
+    # Java too: then the launcher comes as well.
+    parent.post("/api/parent/games/from-search", json={"ref": "minecraft:java", "approved_for": ["adam"]})
+    assert {"gamingservices", "minecraft"} <= set(parent.get("/api/device/rules", headers=ADAM).json()["managed_apps"])

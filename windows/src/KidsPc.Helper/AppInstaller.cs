@@ -62,6 +62,16 @@ public sealed class AppInstaller(DeviceConfig cfg, EventQueue events, ILogger<Ap
             "MinecraftInstaller.msi",
             f => new ProcessStartInfo("msiexec.exe", $"/i \"{f}\" /qn /norestart /L*v \"{Path.Combine(Path.GetDirectoryName(f)!, "minecraft-msi.log")}\""),
             ByHand: "The Minecraft Launcher would not install by itself. Sign in to an admin account on this PC and install it from minecraft.net/download."),
+        // Xbox Gaming Services, for Minecraft for Windows (Bedrock). Only the Store has it, so it comes through winget's
+        // Store source (nothing to download here first); winget installs it for the whole PC when run as SYSTEM.
+        ["gamingservices"] = new("gamingservices",
+            () => Minecraft.GamingServicesExe() is { Length: > 0 } exe ? exe : Path.Combine(Pf, "WindowsApps", "GamingServices-not-installed"),
+            () => "",
+            "",
+            _ => Minecraft.WingetExe() is { Length: > 0 } winget
+                ? new ProcessStartInfo(winget, $"install --id {Minecraft.GamingServicesStoreId} --source msstore --accept-package-agreements --accept-source-agreements --silent --disable-interactivity")
+                : throw new InvalidOperationException("Windows' App Installer (winget) isn't on this PC, so Xbox Gaming Services can't be put on by itself. Install \"Gaming Services\" from the Microsoft Store with an admin account."),
+            ByHand: "Xbox Gaming Services (which Minecraft for Windows needs) would not install by itself. Sign in to an admin account on this PC and install \"Gaming Services\" from the Microsoft Store."),
     };
 
     private bool _epicFolderReady;
@@ -188,9 +198,12 @@ public sealed class AppInstaller(DeviceConfig cfg, EventQueue events, ILogger<Ap
         try
         {
             log.LogInformation("installing {App}", def.Name);
-            await using (var src = await _download.GetStreamAsync(def.DownloadUrl()))
-            await using (var dst = File.Create(file))
+            if (def.DownloadUrl() is { Length: > 0 } url)   // an app from the Store (through winget) has nothing to download first
+            {
+                await using var src = await _download.GetStreamAsync(url);
+                await using var dst = File.Create(file);
                 await src.CopyToAsync(dst);
+            }
 
             var psi = def.Installer(file);
             psi.UseShellExecute = false;

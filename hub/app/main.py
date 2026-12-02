@@ -386,9 +386,14 @@ def device_rules(kid: Kid = Depends(current_device), db: DB = Depends(get_db), s
     # A game is no use without the program it installs through, so approving a Battle.net (or Epic) game is
     # enough to get that launcher put on the PC. Nobody has to remember to list it in managed_apps.
     managed = list(settings.managed_apps)
-    for launcher in ("steam", "battlenet", "epic", "minecraft"):
+    for launcher in ("steam", "battlenet", "epic"):
         if launcher not in managed and any(g["launcher"] == launcher for g in games):
             managed.append(launcher)
+    # Minecraft: Java comes through the Minecraft Launcher. Bedrock comes from the Microsoft Store instead (the launcher
+    # the PC can install is Mojang's older one, which can't start today's Bedrock), and needs Xbox Gaming Services first.
+    for edition, app_name in (("java", "minecraft"), ("bedrock", "gamingservices")):
+        if app_name not in managed and any(g["launcher"] == "minecraft" and g["launch_ref"] == edition for g in games):
+            managed.append(app_name)
     # The PC's install list: approved games the hub puts there by itself, and the "Try again" round of each.
     ids = {g["id"] for g in games}
     # For Steam games, whether his Steam account owns it (None: can't tell) and whether it's free: a free game that
@@ -1318,7 +1323,7 @@ def parent_command(kid_id: str, c: CommandIn, parent: str = Depends(current_pare
     if c.kind == "message" and not c.arg.strip():
         raise HTTPException(422, "message is empty")
     # "kidspc" is the kid shell and helper themselves: put the waiting build in now.
-    if c.kind == "install_app" and c.arg not in ("steam", "chrome", "battlenet", "epic", "minecraft", "kidspc"):
+    if c.kind == "install_app" and c.arg not in ("steam", "chrome", "battlenet", "epic", "minecraft", "gamingservices", "kidspc"):
         raise HTTPException(422, "unknown app")
     if c.kind == "open_signin" and c.arg not in ("steam", "battlenet", "epic", "minecraft"):
         raise HTTPException(422, "unknown store")
@@ -1401,14 +1406,14 @@ def installs_for(db: DB, settings: Settings, kid: Kid, now: datetime) -> dict:
             r["free"] = bool(steam_app_cached(db, r["launch_ref"]).get("free"))
             r["steam_name"] = (acct or {}).get("name") or (acct or {}).get("login") or ""
         r["state"] = r["state"] or ("queued" if r["install"] else "not_installed")
-        r["plain"] = installs.plain(r, kid.name, on, launchers.get(r["launcher"]))
+        r["plain"] = installs.plain(r, kid.name, on, launchers.get(installs.app_of(r)))
         r["plain"]["since"] = installs.since(r, now)
         games.append(r)
     free = (db.one("SELECT value FROM kv WHERE key=?", (f"disk_free_gb:{kid.id}",)) or {}).get("value")
     return {"id": kid.id, "name": kid.name, "online": on, "seen_at": s["seen_at"] if s else None,
             "disk_free_gb": float(free) if free else None,
             "launchers": [{"app": k, "state": v["state"], "detail": v["detail"]} for k, v in sorted(launchers.items())
-                          if k in ("steam", "battlenet", "epic", "minecraft", "chrome")],
+                          if k in ("steam", "battlenet", "epic", "minecraft", "gamingservices", "chrome")],
             "steam": installs.steam_line(acct, steamlink.owned_info(db, kid.id), steamlink.has_key(db), kid.name),
             "games": games}
 
@@ -1525,15 +1530,16 @@ def parent_unlink_steam(parent: str = Depends(current_parent), db: DB = Depends(
 def parent_retry_install(kid_id: str, gid: int, parent: str = Depends(current_parent), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
     """Try again: the PC starts this game's install over (restarting the store app if it has to), and its launcher too if that failed."""
     kid = kid_or_404(settings, kid_id)
-    g = db.one("SELECT g.launcher FROM approvals a JOIN games g ON g.id=a.game_id WHERE a.kid_id=? AND a.game_id=?", (kid.id, gid))
+    g = db.one("SELECT g.launcher, g.launch_ref FROM approvals a JOIN games g ON g.id=a.game_id WHERE a.kid_id=? AND a.game_id=?", (kid.id, gid))
     if not g:
         raise HTTPException(404, "that game isn't approved for him")
     approve(db, kid.id, gid)
     db.x("UPDATE game_installs SET retry=retry+1, state='queued', detail='', done_bytes=0, total_bytes=0 WHERE kid_id=? AND game_id=? AND state!='installed'",
          (kid.id, gid))
-    launcher = db.one("SELECT state FROM device_apps WHERE kid_id=? AND app=?", (kid.id, g["launcher"]))
+    app_name = installs.app_of(g)
+    launcher = db.one("SELECT state FROM device_apps WHERE kid_id=? AND app=?", (kid.id, app_name))
     if launcher and launcher["state"] == "failed":
-        db.x("INSERT INTO commands(kid_id,kind,arg,created_by) VALUES(?,?,?,?)", (kid.id, "install_app", g["launcher"], parent))
+        db.x("INSERT INTO commands(kid_id,kind,arg,created_by) VALUES(?,?,?,?)", (kid.id, "install_app", app_name, parent))
     return installs_for(db, settings, kid, rules.local_now(settings.timezone))
 
 

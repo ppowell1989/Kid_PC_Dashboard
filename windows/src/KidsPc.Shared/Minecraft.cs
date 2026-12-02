@@ -47,8 +47,50 @@ public static class Minecraft
     /// The Microsoft Store copy of the launcher keeps its own file beside it. GUESS at the keys.</summary>
     public static readonly string[] AccountFiles = ["launcher_accounts.json", "launcher_accounts_microsoft_store.json"];
 
-    /// <summary>Starts Minecraft for Windows (Bedrock) directly, once it is installed.</summary>
+    /// <summary>Starts Minecraft for Windows (Bedrock) directly, once it is installed. Bedrock never goes through the
+    /// launcher above: Mojang's Windows installer package is the old launcher, which can't start today's Bedrock
+    /// ("Incompatible with launcher"; seen on Adam's PC 2026-12-02 with launcher 3.45).</summary>
     public const string BedrockUri = "minecraft:";
+
+    /// <summary>Minecraft for Windows (Bedrock) in the Microsoft Store (package Microsoft.MinecraftUWP_8wekyb3d8bbwe, an
+    /// Xbox games package). Its Install button puts it on for the Microsoft account that owns it, without an admin.</summary>
+    public const string BedrockStoreId = "9NBLGGH2JHXJ";
+    public const string BedrockStoreUri = "ms-windows-store://pdp/?ProductId=" + BedrockStoreId;
+
+    /// <summary>Xbox Gaming Services: what installs and runs Xbox games packages (Bedrock, the new launcher). Installing
+    /// it needs an admin, so the helper puts it on first, from the Store through winget (seen working on CI 2026-12-02).</summary>
+    public const string GamingServicesStoreId = "9MWPM2CQNLHN";
+
+    private static string WindowsApps => Path.Combine(Pf, "WindowsApps");
+
+    /// <summary>GamingServices.exe of the newest Gaming Services package on the PC, or "" (run as SYSTEM: the kid's
+    /// account can't list WindowsApps).</summary>
+    public static string GamingServicesExe()
+    {
+        try
+        {
+            return Directory.EnumerateDirectories(WindowsApps, "Microsoft.GamingServices_*_8wekyb3d8bbwe")
+                .Select(d => Path.Combine(d, "GamingServices.exe")).Where(File.Exists).OrderByDescending(f => f, StringComparer.OrdinalIgnoreCase).FirstOrDefault() ?? "";
+        }
+        catch { return ""; }
+    }
+
+    /// <summary>winget.exe from App Installer, for SYSTEM (which has no winget on its path). Newest version for this PC's
+    /// processor first, or "" when App Installer isn't there.</summary>
+    public static string WingetExe()
+    {
+        try
+        {
+            var arch = System.Runtime.InteropServices.RuntimeInformation.OSArchitecture == System.Runtime.InteropServices.Architecture.Arm64 ? "arm64" : "x64";
+            return Directory.EnumerateDirectories(WindowsApps, "Microsoft.DesktopAppInstaller_*_8wekyb3d8bbwe")
+                .Select(d => (Dir: d, Exe: Path.Combine(d, "winget.exe")))
+                .Where(x => File.Exists(x.Exe))
+                .OrderByDescending(x => x.Dir.Contains($"_{arch}__", StringComparison.OrdinalIgnoreCase))
+                .ThenByDescending(x => Version.TryParse(Path.GetFileName(x.Dir).Split('_')[1], out var v) ? v : new Version())
+                .Select(x => x.Exe).FirstOrDefault() ?? "";
+        }
+        catch { return ""; }
+    }
 
     /// <summary>Minecraft for Windows (Bedrock) moved from a Store package (Microsoft.MinecraftUWP in WindowsApps) to an
     /// Xbox games folder install in 2025. GUESS at the folder: C:\XboxGames\Minecraft for Windows.</summary>

@@ -293,7 +293,7 @@ public sealed partial class GameLibrary(DeviceConfig cfg, ILogger<GameLibrary> l
             "steam" => steamIds.Contains(g.LaunchRef),
             "epic" => epicDone.Contains(g.LaunchRef),
             "battlenet" => BattleNetFolders.TryGetValue(g.LaunchRef, out var f) && Directory.Exists(Path.Combine(cfg.BattleNetGamesRoot, f)),
-            "minecraft" => Minecraft.LauncherInstalled && MinecraftInstalled(g.LaunchRef),
+            "minecraft" => (Minecraft.LauncherInstalled || g.LaunchRef.Equals("bedrock", StringComparison.OrdinalIgnoreCase)) && MinecraftInstalled(g.LaunchRef),
             "direct" => File.Exists(g.LaunchRef),
             "gamepass" => true,   // TODO: query installed packages (PackageManager.FindPackagesForUser) for the kid's SID
             _ => false,

@@ -1,26 +1,39 @@
 # Minecraft on the kids' PCs
 
-Minecraft is the fifth store, after Steam, Battle.net, Epic Games and PC Game Pass. It comes through Mojang's own
-**Minecraft Launcher**. The hub knows its two editions:
+Minecraft is the fifth store, after Steam, Battle.net, Epic Games and PC Game Pass. The hub knows its two editions:
 
-- `minecraft:java`: Minecraft: Java Edition
-- `minecraft:bedrock`: Minecraft for Windows (Bedrock)
+- `minecraft:java`: Minecraft: Java Edition, through Mojang's **Minecraft Launcher**
+- `minecraft:bedrock`: Minecraft for Windows (Bedrock), straight from the **Microsoft Store**
+
+Bedrock never goes through the launcher. The launcher the PC can install by itself (`MinecraftInstaller.msi`) is Mojang's
+older one, and for today's Bedrock its Bedrock tab says "Minecraft for Windows cannot be launched with this version of
+the Launcher" and "Incompatible with launcher" (seen on Adam's PC, 2026-12-02, launcher 3.45). The new launcher is an
+Xbox games package that only the Store or an installer with a tick box and an Install button can put on, so it isn't
+used at all.
 
 Both editions come with one purchase on a Microsoft account, "Minecraft: Java & Bedrock Edition for PC". PC Game Pass
 includes it too.
 
 ## What the PC does by itself
 
-- **Installs the Minecraft Launcher** the first time a kid has an approved edition. Mojang's Windows installer package
+- **Installs the Minecraft Launcher** the first time a kid has Java Edition approved. Mojang's Windows installer package
   (`MinecraftInstaller.msi`) runs silently as SYSTEM. The kid's account then gets write rights in the launcher's own
   folder, because the launcher updates itself while running as him.
-- **Opens the launcher on his screen** when an approved edition isn't on the PC yet. The launcher has no way to be
+- **Installs Xbox Gaming Services** the first time a kid has Bedrock approved. It comes from the Store through
+  winget (`winget install --id 9MWPM2CQNLHN --source msstore`), run as SYSTEM, silently.
+- **Opens Minecraft for Windows' Microsoft Store page on his screen** (`ms-windows-store://pdp/?ProductId=9NBLGGH2JHXJ`)
+  when Bedrock isn't on the PC yet. Pressing Install there once, with the Store signed in to his Microsoft account (the
+  one that has Minecraft), puts it on. The tile and the PCs page say "Press Install in the Microsoft Store". After 30
+  minutes without it, the PCs page says so and Try again opens the page again.
+- **Opens the launcher on his screen** when Java Edition isn't on the PC yet. The launcher has no way to be
   told "install this" from outside. On first use someone signs in with the kid's Microsoft account. After that,
-  pressing **Play** (Java) or **Install** (Bedrock) there once downloads the game, and the kid's tile says which one to press.
+  pressing **Play** there once downloads Java Edition.
   The PCs page shows "Needs Minecraft sign-in" until the sign-in is done.
 - **Sign in button** on the PCs page. It opens the launcher on the kid's screen for 15 minutes. The launcher shows
   "signed in" once its account list (`%APPDATA%\.minecraft\launcher_accounts*.json`) has an account in it.
-- **Launches** Bedrock straight from its `minecraft:` link. Java opens the launcher, and he presses Play.
+- **Launches** Bedrock straight from its `minecraft:` link, and only once Windows has an app for that link. Before
+  then, the tile opens the Store page instead, so he never sees Windows' "You'll need a new app" box. Java opens the
+  launcher, and he presses Play.
 - **Closes an edition that isn't approved.** Java is recognised by the launcher's own Java runtime (`javaw.exe`).
   Bedrock is recognised as `Minecraft.Windows.exe`.
 - **Never removes Minecraft by itself.** His worlds are saved next to the game files.
@@ -36,6 +49,15 @@ includes it too.
 
 The helper downloaded `launcher.mojang.com/download/MinecraftInstaller.msi` (Minecraft Launcher 2.0.0.0) and installed it
 silently as SYSTEM in about 10 seconds, to `C:\Program Files (x86)\Minecraft Launcher\MinecraftLauncher.exe`.
+
+## Found on CI (2026-12-02)
+
+- `https://aka.ms/minecraftClientGameCoreWindows` serves `MinecraftInstaller.exe` (the new launcher's installer,
+  Microsoft-signed). It ignores `/quiet` and waits for someone to tick the licence box and press INSTALL, so it can't
+  be run by itself.
+- The new launcher (9PGW18NPBZV5) and Minecraft for Windows (9NBLGGH2JHXJ) are Xbox games packages (MSIXVC), which
+  winget's Store source doesn't offer. Gaming Services (9MWPM2CQNLHN) is an ordinary Store package, and winget
+  installs it silently.
 
 ## Guesses to check on a real PC
 
