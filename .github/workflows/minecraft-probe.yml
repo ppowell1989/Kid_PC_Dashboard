@@ -1,0 +1,58 @@
+name: minecraft-probe
+# Temporary: learn how the new Minecraft Launcher installs. Removed before the PR merges.
+on:
+  push:
+    branches: [claude/project-thread-4cxl5k]
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Probe
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Continue"
+          [Environment]::OSVersion | Out-String | Write-Host
+          (Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion" | Select-Object ProductName, DisplayVersion, CurrentBuild, EditionID) | Out-String | Write-Host
+          $d = "$env:RUNNER_TEMP\mc"; New-Item -ItemType Directory -Force $d | Out-Null
+          foreach ($u in "https://aka.ms/minecraftClientGameCoreWindows", "https://aka.ms/minecraftClientWindows") {
+            Write-Host "== $u"
+            curl.exe -sSIL $u 2>&1 | Select-String -Pattern "^(HTTP|location|content-length|content-type|content-disposition)" | ForEach-Object { Write-Host "   $_" }
+          }
+          curl.exe -sSL -o "$d\new.exe" "https://aka.ms/minecraftClientGameCoreWindows"
+          $f = Get-Item "$d\new.exe"; Write-Host "size $($f.Length)"
+          $f.VersionInfo | Format-List | Out-String | Write-Host
+          (Get-AuthenticodeSignature $f.FullName).SignerCertificate.Subject | Write-Host
+          $bytes = [IO.File]::ReadAllBytes($f.FullName); Write-Host ("magic " + [BitConverter]::ToString($bytes[0..3]))
+          7z l $f.FullName 2>&1 | Select-Object -First 60 | ForEach-Object { Write-Host "7z $_" }
+          # Strings that hint at switches or package names
+          $text = [Text.Encoding]::Unicode.GetString($bytes) + [Text.Encoding]::ASCII.GetString($bytes)
+          [regex]::Matches($text, '(?i)(--?[a-z][a-z-]{2,30}|/(quiet|silent|passive|norestart)\b|[A-Za-z0-9.]+_8wekyb3d8bbwe|9[A-Z0-9]{11}|XboxGames[^\x00"]{0,60}|GamingServices[^\x00"]{0,40})') |
+            ForEach-Object { $_.Value } | Sort-Object -Unique | Select-Object -First 200 | ForEach-Object { Write-Host "str $_" }
+          Write-Host "== winget"
+          Get-Command winget -ErrorAction SilentlyContinue | Out-String | Write-Host
+          winget --version
+          winget show --id 9PGW18NPBZV5 --source msstore --accept-source-agreements 2>&1 | Select-Object -First 40 | ForEach-Object { Write-Host "wg $_" }
+          winget show --id 9NBLGGH2JHXJ --source msstore --accept-source-agreements 2>&1 | Select-Object -First 30 | ForEach-Object { Write-Host "wg $_" }
+          winget show --id 9MWPM2CQNLHN --source msstore --accept-source-agreements 2>&1 | Select-Object -First 30 | ForEach-Object { Write-Host "wg $_" }
+          Write-Host "== displaycatalog"
+          $j = Invoke-RestMethod "https://displaycatalog.mp.microsoft.com/v7.0/products?bigIds=9PGW18NPBZV5,9NBLGGH2JHXJ,9MWPM2CQNLHN&market=US&languages=en-us"
+          foreach ($p in $j.Products) {
+            Write-Host "$($p.ProductId) $($p.LocalizedProperties[0].ProductTitle)"
+            foreach ($s in $p.DisplaySkuAvailabilities) { foreach ($pk in $s.Sku.Properties.Packages) { Write-Host "   pkg $($pk.PackageFamilyName) $($pk.PackageFormat) $($pk.PlatformDependencies.PlatformName -join ',') fulfill=$($pk.FulfillmentData.WuCategoryId)" } }
+            foreach ($a in $p.Properties.Packages) { Write-Host "   $a" }
+          }
+          Write-Host "== try the installer quietly"
+          foreach ($args in @("/?", "--help")) {
+            $p = Start-Process $f.FullName -ArgumentList $args -PassThru
+            if (-not $p.WaitForExit(20000)) { Write-Host "  $args still running after 20s"; Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } else { Write-Host "  $args exit $($p.ExitCode)" }
+          }
+          $p = Start-Process $f.FullName -ArgumentList "/quiet" -PassThru
+          if (-not $p.WaitForExit(240000)) { Write-Host "  /quiet still running after 4 min" } else { Write-Host "  /quiet exit $($p.ExitCode)" }
+          Get-Process | Where-Object { $_.ProcessName -match "Minecraft|Gaming|Xbox|Installer" } | ForEach-Object { Write-Host "  proc $($_.ProcessName) $($_.Path)" }
+          Get-AppxPackage -AllUsers | Where-Object { $_.Name -match "Minecraft|4297127D64EC6|Gaming|Xbox" } | ForEach-Object { Write-Host "  appx $($_.PackageFullName) $($_.InstallLocation)" }
+          Get-ChildItem C:\XboxGames -Recurse -Depth 2 -ErrorAction SilentlyContinue | Select-Object -First 30 | ForEach-Object { Write-Host "  xg $($_.FullName)" }
+          Get-ChildItem "$env:LOCALAPPDATA\Temp", "$env:TEMP" -Filter *inecraft* -Recurse -Depth 2 -ErrorAction SilentlyContinue | Select-Object -First 20 | ForEach-Object { Write-Host "  tmp $($_.FullName)" }
+          Write-Host "== winget install of the Store launcher"
+          winget install --id 9PGW18NPBZV5 --source msstore --accept-package-agreements --accept-source-agreements --silent 2>&1 | Select-Object -Last 25 | ForEach-Object { Write-Host "wgi $_" }
+          Get-AppxPackage -AllUsers | Where-Object { $_.Name -match "4297127D64EC6|Minecraft" } | ForEach-Object { Write-Host "  appx $($_.PackageFullName) $($_.InstallLocation)" ; Get-AppxPackageManifest $_ | ForEach-Object { $_.Package.Applications.Application | ForEach-Object { Write-Host "    app Id=$($_.Id) exe=$($_.Executable)" } } }
