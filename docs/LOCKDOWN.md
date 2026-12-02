@@ -26,7 +26,10 @@ update that brings them).
 
 Every refusal and every close is reported: Activity shows "Adam tried to open *X*, which isn't an installed
 program", with the full path and an **Allow this program** button. Allowed programs are listed on Family &
-Devices with Remove. Turning the allow-list off takes the rules off the PC within a minute.
+Devices with Remove. A change (on, off, or a newly allowed program) reaches the PC within a minute, but
+Windows keeps the rules it already read in each running program, so it is fully in force after the PC's next
+restart or sign-in (the dashboard's Restart button does it). CI saw exactly this: switched off, a program
+started from the same running service was still refused until that service was restarted.
 
 Chrome downloads are already blocked by policy (`DownloadRestrictions = 3`), so the usual way a program gets
 onto the PC is closed too.

@@ -165,6 +165,9 @@ for ($i = 0; $i -lt 18; $i++) { if (-not (Test-Path $safer) -and -not ((Get-Cont
 Check "allow-list off from the dashboard takes the rules off" (-not (Test-Path $safer))
 Check "Steam store opened from the dashboard" (-not ((Get-Content $hostsFile -Raw) -match "steampowered"))
 if ($ok -eq "exit 0") {
+  # Windows keeps the rules it read in each running program until that program ends; programs started as him by
+  # the runner come from the Secondary Logon service, so start a fresh one (on a PC: his next sign-in).
+  Restart-Service seclogon -Force -ErrorAction SilentlyContinue
   $r = RunAsKid $stray
   Check "with the allow-list off, the same program starts" ($r -eq "exit 0") $r
 }

@@ -411,7 +411,7 @@ async function loadFeed() {
 async function allowProgram(kid, path) {
   const name = path.split("\\").pop().replace(/\.(exe|com|bat|cmd|msi|scr)$/i, "");
   if (!await sheet({ title: `Let ${name} run on ${kidName(kid)}'s PC?`, ok: "Allow it",
-    text: `Only allow programs you know. It sits in ${path.slice(0, path.length - path.split("\\").pop().length) || path}, which isn't a folder programs get installed to, so anyone could have put it there. It can start the next time it's opened (within a minute). You can take it back on Family & Devices.` })) return false;
+    text: `Only allow programs you know. It sits in ${path.slice(0, path.length - path.split("\\").pop().length) || path}, which isn't a folder programs get installed to, so anyone could have put it there. It can start after the PC's next restart or sign-in (Windows reads its rules then). You can take it back on Family & Devices.` })) return false;
   await api(`/api/parent/kids/${kid}/allowed-apps`, { method: "POST", body: { path } });
   return true;
 }
@@ -664,8 +664,8 @@ async function loadPcs() {
   }));
   root.querySelectorAll("[data-lockapps]").forEach((b) => (b.onclick = async () => {
     const on = b.dataset.on !== "1", name = kidName(b.dataset.lockapps);
-    const text = on ? `Only programs installed by an administrator (Program Files, Windows, the game stores' folders) can start on ${name}'s account. Anything else is stopped and shows in Activity with an Allow button.`
-      : `Any program ${name} gets onto the PC could run, including ones that get round the other controls. Only for trying something out.`;
+    const text = on ? `Only programs installed by an administrator (Program Files, Windows, the game stores' folders) can start on ${name}'s account. Anything else is stopped and shows in Activity with an Allow button. Fully in force after the PC's next restart.`
+      : `Any program ${name} gets onto the PC could run, including ones that get round the other controls. Only for trying something out. Fully off after the PC's next restart.`;
     if (!await sheet({ title: on ? `Only installed programs on ${name}'s PC?` : `Let any program run on ${name}'s PC?`, text, ok: on ? "Turn on" : "Let anything run", kind: on ? "" : "bad" })) return;
     await api(`/api/parent/kids/${b.dataset.lockapps}/lockdown`, { method: "PUT", body: { app_control: on } }); loadPcs();
   }));
