@@ -1000,6 +1000,12 @@ public sealed partial class GameDeployer(DeviceConfig cfg, GameLibrary library, 
             ["content_log"] = Tail(SteamLog, 150),
             ["bootstrap_log"] = Tail(Path.Combine(cfg.SteamPath, "logs", "bootstrap_log.txt"), 30),
             ["connection_log"] = Tail(Path.Combine(cfg.SteamPath, "logs", "connection_log.txt"), 30),
+            // Whether Steam ever actually got signed in to Valve's servers: loginusers.vdf only says an account was
+            // remembered. "[Logged On" / "[U:1:0]" (account 0 = nobody) and the logon replies tell the real story.
+            ["logon_lines"] = Tail(Path.Combine(cfg.SteamPath, "logs", "connection_log.txt"), 4000)
+                .Where(l => l.Contains("LogOnResponse", StringComparison.OrdinalIgnoreCase) || l.Contains("[Logged On", StringComparison.OrdinalIgnoreCase)
+                            || l.Contains("Logging on", StringComparison.OrdinalIgnoreCase) || l.Contains("LogOff", StringComparison.OrdinalIgnoreCase))
+                .TakeLast(25).ToArray(),
         };
     }
 
