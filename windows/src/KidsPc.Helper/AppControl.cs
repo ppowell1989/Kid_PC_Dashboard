@@ -236,7 +236,8 @@ public sealed class AppControl(DeviceConfig cfg, GameLibrary library, EventQueue
     /// started before them may need the next sign-in for every part to follow.</summary>
     private static void RefreshPolicy()
     {
-        try { RefreshPolicyEx(true, 1 /* RP_FORCE */); } catch { /* the next sign-in reads them anyway */ }
+        // Off the hub loop: a forced policy refresh can take a while, and commands from the hub wait behind it.
+        _ = Task.Run(() => { try { RefreshPolicyEx(true, 1 /* RP_FORCE */); } catch { /* the next sign-in reads them anyway */ } });
     }
 
     // ------------------------------------------------------------------ programs Windows refused
