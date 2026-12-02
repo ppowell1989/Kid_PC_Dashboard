@@ -127,6 +127,50 @@ try {
   else { Write-Host "PASS  kid shell starts as $KidUser and stays up" -ForegroundColor Green; $sh | Stop-Process -Force }
 } catch { Write-Host "NOTE  could not start the shell as $KidUser on the CI desktop: $($_.Exception.Message)" -ForegroundColor Yellow }
 
+# ------------------------------------------------------------------ lockdown: the program allow-list and the Steam store
+# Both are on by default. The helper writes Windows' software restriction rules (administrators exempt) and closes the
+# Steam store in the hosts file once it has the hub's rules.
+$safer = "HKLM:\SOFTWARE\Policies\Microsoft\Windows\Safer\CodeIdentifiers"
+$hostsFile = "$env:SystemRoot\System32\drivers\etc\hosts"
+$sp = $null
+for ($i = 0; $i -lt 12; $i++) { $sp = Get-ItemProperty $safer -ErrorAction SilentlyContinue; if ($sp) { break }; Start-Sleep 5 }
+Check "program allow-list on (default refuse, administrators exempt)" ($sp -and $sp.DefaultLevel -eq 0 -and $sp.PolicyScope -eq 1) ($sp | Out-String)
+$rules = @(Get-ChildItem "$safer\262144\Paths" -ErrorAction SilentlyContinue | ForEach-Object { (Get-ItemProperty $_.PSPath).ItemData })
+Check "Program Files and the kid screen's folder allowed" (($rules -contains $env:ProgramFiles) -and ($rules -contains "C:\Program Files\KidsPc")) ($rules -join "; ")
+$denied = @(Get-ChildItem "$safer\0\Paths" -ErrorAction SilentlyContinue | ForEach-Object { (Get-ItemProperty $_.PSPath).ItemData })
+Check "Windows' own writable folders refused" ($denied -contains "$env:SystemRoot\Temp") ($denied -join "; ")
+Check "Steam store closed in the hosts file" ((Get-Content $hostsFile -Raw) -match "0\.0\.0\.0 store\.steampowered\.com")
+
+# What a real kid would try: a program copied somewhere he can write, started as him. Windows must refuse it,
+# while a program from Windows' own folder still starts.
+$stray = "C:\Users\Public\kidspc-stray.exe"
+Copy-Item "$env:SystemRoot\System32\whoami.exe" $stray -Force
+function RunAsKid($exe) {
+  try {
+    $p = Start-Process $exe -Credential $cred -WorkingDirectory "C:\Users\Public" -WindowStyle Hidden -PassThru -Wait -ErrorAction Stop
+    return "exit $($p.ExitCode)"
+  } catch { return "refused: $($_.Exception.Message)" }
+}
+$ok = RunAsKid "$env:SystemRoot\System32\whoami.exe"
+Write-Host "      as $KidUser, whoami from System32: $ok"
+if ($ok -ne "exit 0") { Write-Host "NOTE  this runner can't start programs as $KidUser ($ok); the refusal checks are skipped" -ForegroundColor Yellow }
+else {
+  $r = RunAsKid $stray
+  Check "a program from a folder he can write is refused" ($r -like "refused*") $r
+}
+
+# A parent switches both off on the dashboard: the rules come off the PC again.
+Invoke-RestMethod "$hub/api/parent/kids/$KidUser/lockdown" -Method Put -WebSession $s -ContentType application/json -Body '{"app_control":false,"steam_store":true}' | Out-Null
+for ($i = 0; $i -lt 18; $i++) { if (-not (Test-Path $safer) -and -not ((Get-Content $hostsFile -Raw) -match "steampowered")) { break }; Start-Sleep 5 }
+Check "allow-list off from the dashboard takes the rules off" (-not (Test-Path $safer))
+Check "Steam store opened from the dashboard" (-not ((Get-Content $hostsFile -Raw) -match "steampowered"))
+if ($ok -eq "exit 0") {
+  $r = RunAsKid $stray
+  Check "with the allow-list off, the same program starts" ($r -eq "exit 0") $r
+}
+$act = Invoke-RestMethod "$hub/api/parent/kids/$KidUser/activity" -WebSession $s
+Check "activity says the allow-list was switched" ($act.events | Where-Object { $_.kind -eq "app_control" })
+
 Get-Content "$work\hub.err.log" -Tail 20 -ErrorAction SilentlyContinue
 $hubProc | Stop-Process -Force -ErrorAction SilentlyContinue
 if ($fail) { Write-Host "$fail check(s) failed" -ForegroundColor Red; exit 1 }

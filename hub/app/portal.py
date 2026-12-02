@@ -20,7 +20,7 @@ from datetime import date, datetime, timedelta
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from . import chat, rules
+from . import chat, lockdown, rules
 from .config import Kid, Settings, get_settings
 from .db import DB
 from .main import (HIDDEN_EVENTS, WEB_FILTER_WORDS, PlayWindow, date_change, day_rule, get_db, kid_or_404, playtime_json,
@@ -167,6 +167,9 @@ EVENT_WORDS: dict[str, tuple[str, str]] = {
     "tool_blocked": ("blocked", "{k} opened a Windows tool he shouldn't have; it was closed: {d}"),
     "lockdown_restored": ("blocked", "A Windows setting was changed on {k}'s PC and was put back: {d}"),
     "shell_restarted": ("blocked", "{k}'s screen was closed and was started again"),
+    "app_blocked": ("blocked", "{k} tried to open a program that isn't allowed: {d}"),
+    "app_control": ("parents", "Program allow-list on {k}'s PC: {d}"),
+    "steam_store": ("parents", "Steam store on {k}'s PC: {d}"),
     "game_install_started": ("installs", "Started installing {d}"),
     "game_installed": ("installs", "{d} installed"),
     "game_removed": ("installs", "Taken off {k}'s PC: {d}"),
@@ -241,6 +244,7 @@ def feed(kid: str = "", days: int = 7, group: str = "", parent: str = Depends(cu
                      else friend_names.get(r["conv"], "a friend"))
             add(k, "chats", r["first"][:19], f"{k.name} texted with {title}: {r['n']} message{'s' if r['n'] != 1 else ''}")
         last_filter = None
+        lock = lockdown.lockdown_for(db, k.id)
         for e in db.q("SELECT kind, detail, at FROM events WHERE kid_id=? AND at>=? ORDER BY at, id", (k.id, since)):
             if e["kind"] in HIDDEN_EVENTS or e["kind"] == "friend_joined_voice":
                 continue
@@ -248,6 +252,12 @@ def feed(kid: str = "", days: int = 7, group: str = "", parent: str = Depends(cu
                 if e["detail"] == last_filter:
                     continue
                 last_filter = e["detail"]
+            if e["kind"] == "app_blocked":
+                # The PC sends the program's full path: a name to read, the folder in small print, and an Allow button.
+                allowed = lockdown.is_allowed(lock, e["detail"])
+                add(k, "blocked", e["at"][:19], f"{k.name} tried to open {lockdown.program_name(e['detail'])}, which isn't an installed program"
+                    + (" (allowed since)" if allowed else "; it was stopped"), path=e["detail"], allowed=allowed)
+                continue
             grp, words = EVENT_WORDS.get(e["kind"], ("installs", e["kind"].replace("_", " ") + ": {d}"))
             d = WEB_FILTER_WORDS.get(e["detail"], e["detail"]) if e["kind"] == "web_filter" else e["detail"]
             add(k, grp, e["at"][:19], words.format(k=k.name, d=d).rstrip(": "))

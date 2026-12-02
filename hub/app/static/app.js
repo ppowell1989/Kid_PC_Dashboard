@@ -399,10 +399,21 @@ async function loadFeed() {
   $("#feed").innerHTML = byDay.map((d) => `<h3 class="feedday">${esc(d.label)}</h3><ul class="list feed">${d.items.map((i) => `<li class="g-${i.group}">
       <span class="gdot" aria-hidden="true"></span>
       <div><div>${esc(i.text)}${i.minutes ? ` <span class="pill">${fmtMin(i.minutes)}</span>` : ""}</div>
-      <div class="muted">${esc(t(i.at))}${i.until && i.minutes > 1 ? ` to ${esc(t(i.until))}` : ""}${!feedState.kid && state.kids.length > 1 && !i.text.includes(kidName(i.kid_id)) ? ` · ${esc(kidName(i.kid_id))}` : ""}</div></div></li>`).join("")}</ul>`).join("")
+      <div class="muted">${esc(t(i.at))}${i.until && i.minutes > 1 ? ` to ${esc(t(i.until))}` : ""}${!feedState.kid && state.kids.length > 1 && !i.text.includes(kidName(i.kid_id)) ? ` · ${esc(kidName(i.kid_id))}` : ""}</div>
+      ${i.path ? `<div class="muted small">${esc(i.path)}</div>${i.allowed ? "" : `<button class="ghost small" data-allowapp="${esc(i.path)}" data-kid="${esc(i.kid_id)}">Allow this program</button>`}` : ""}</div></li>`).join("")}</ul>`).join("")
     || `<div class="card"><p class="muted">Nothing ${feedState.days == 1 ? "today" : `in the last ${feedState.days} days`}${feedState.group ? " of this kind" : ""} yet.</p></div>`;
   document.querySelectorAll("[data-fwho]").forEach((b) => (b.onclick = () => { feedState.kid = b.dataset.fwho; loadFeed().catch(oops); }));
   document.querySelectorAll("[data-fgroup]").forEach((b) => (b.onclick = () => { feedState.group = b.dataset.fgroup; loadFeed().catch(oops); }));
+  document.querySelectorAll("[data-allowapp]").forEach((b) => (b.onclick = () => allowProgram(b.dataset.kid, b.dataset.allowapp).then((ok) => ok && loadFeed()).catch(oops)));
+}
+
+// A program the PC stopped because it isn't in a folder an administrator installed to (the app allow-list).
+async function allowProgram(kid, path) {
+  const name = path.split("\\").pop().replace(/\.(exe|com|bat|cmd|msi|scr)$/i, "");
+  if (!await sheet({ title: `Let ${name} run on ${kidName(kid)}'s PC?`, ok: "Allow it",
+    text: `Only allow programs you know. It sits in ${path.slice(0, path.length - path.split("\\").pop().length) || path}, which isn't a folder programs get installed to, so anyone could have put it there. It can start the next time it's opened (within a minute). You can take it back on Family & Devices.` })) return false;
+  await api(`/api/parent/kids/${kid}/allowed-apps`, { method: "POST", body: { path } });
+  return true;
 }
 $("#feedDays").onchange = (e) => { feedState.days = +e.target.value; loadFeed().catch(oops); };
 
@@ -598,6 +609,12 @@ async function loadPcs() {
     }).join("");
     const hasPc = (k.apps || []).some((a) => a.app === "kidspc");
     const how = hasPc ? `<span class="chip">Updates go in ${k.auto_update ? "right away" : "at the next restart"}<button class="ghost small" data-autoupdate="${p.id}" data-on="${k.auto_update ? 1 : 0}">Change</button></span>` : "";
+    // Lockdown: which programs may start, and the Steam store (lockdown.py on the hub, AppControl/SteamLock on the PC).
+    const L = k.lockdown || { app_control: true, steam_store: false, allowed: [] };
+    const lock = hasPc ? `<span class="chip ${L.app_control ? "" : "failed"}">Programs: ${L.app_control ? "installed ones only" : "anything can run"}<button class="ghost small" data-lockapps="${p.id}" data-on="${L.app_control ? 1 : 0}">Change</button></span>`
+      + `<span class="chip ${L.steam_store ? "pending" : ""}">Steam store ${L.steam_store ? "open" : "closed"}<button class="ghost small" data-lockstore="${p.id}" data-open="${L.steam_store ? 1 : 0}">Change</button></span>` : "";
+    const allowedList = (L.allowed || []).map((a) => `<li class="split"><span><b>${esc(a.split("\\").pop())}</b> <span class="muted">${esc(a)}</span></span>
+        <button class="ghost small" data-unallow="${esc(a)}" data-kid="${p.id}">Remove</button></li>`).join("");
     const pc = (k.apps || []).find((a) => a.app === "kidspc"), B = o.builds || {}, b = B.building;
     let newer = "";
     if (pc && b) newer = `${b.waiting_minutes >= 15 ? "A newer build should have arrived by now" : "A newer build is being made"}${b.title ? `: ${esc(b.title)}` : ""}.`;
@@ -613,6 +630,8 @@ async function loadPcs() {
       <h3>Devices</h3>${devices ? `<ul class="list devices">${devices}</ul>` : ""}
       ${apps ? `<h3>Kept on ${dv.length > 1 ? "each" : "the"} PC by the hub</h3><p class="hint">Nothing to set up here: the hub installs these by itself and keeps them working. Retry shows if one fails.</p>` : ""}
       ${apps || how ? `<div class="chips">${apps}${how}</div>` : ""}${newer ? `<div class="muted">${newer}</div>` : ""}
+      ${lock ? `<h3>Lockdown</h3><div class="chips">${lock}</div>` : ""}
+      ${allowedList ? `<p class="hint">Programs you allowed from outside the installed folders:</p><ul class="list">${allowedList}</ul>` : ""}
       ${p.steam ? `<div class="steamline t-${p.steam.tone}">${esc(p.steam.text)}</div>` : ""}
       <div class="actions even">
         <button class="ghost small" data-setup="${p.id}">+ Add a device</button>
@@ -642,6 +661,23 @@ async function loadPcs() {
       : "A new build waits for the next restart or sign-in, so it never interrupts.";
     if (!await sheet({ title: on ? `Install updates on ${name}'s PC right away?` : `Wait for a restart on ${name}'s PC?`, text, ok: on ? "Right away" : "At the next restart" })) return;
     await api(`/api/parent/kids/${b.dataset.autoupdate}/auto-update`, { method: "PUT", body: { on } }); loadPcs();
+  }));
+  root.querySelectorAll("[data-lockapps]").forEach((b) => (b.onclick = async () => {
+    const on = b.dataset.on !== "1", name = kidName(b.dataset.lockapps);
+    const text = on ? `Only programs installed by an administrator (Program Files, Windows, the game stores' folders) can start on ${name}'s account. Anything else is stopped and shows in Activity with an Allow button.`
+      : `Any program ${name} gets onto the PC could run, including ones that get round the other controls. Only for trying something out.`;
+    if (!await sheet({ title: on ? `Only installed programs on ${name}'s PC?` : `Let any program run on ${name}'s PC?`, text, ok: on ? "Turn on" : "Let anything run", kind: on ? "" : "bad" })) return;
+    await api(`/api/parent/kids/${b.dataset.lockapps}/lockdown`, { method: "PUT", body: { app_control: on } }); loadPcs();
+  }));
+  root.querySelectorAll("[data-lockstore]").forEach((b) => (b.onclick = async () => {
+    const open = b.dataset.open !== "1", name = kidName(b.dataset.lockstore);
+    const text = open ? `The Steam store and community pages load on ${name}'s PC again (in Steam and its in-game overlay). Games he isn't approved for still won't start.`
+      : `The Steam store and community pages won't load on ${name}'s PC. His library, downloads and approved games keep working. You buy games from the dashboard.`;
+    if (!await sheet({ title: open ? `Open the Steam store on ${name}'s PC?` : `Close the Steam store on ${name}'s PC?`, text, ok: open ? "Open it" : "Close it" })) return;
+    await api(`/api/parent/kids/${b.dataset.lockstore}/lockdown`, { method: "PUT", body: { steam_store: open } }); loadPcs();
+  }));
+  root.querySelectorAll("[data-unallow]").forEach((b) => (b.onclick = async () => {
+    await api(`/api/parent/kids/${b.dataset.kid}/allowed-apps?path=${encodeURIComponent(b.dataset.unallow)}`, { method: "DELETE" }); loadPcs();
   }));
   root.querySelectorAll("[data-opensignin]").forEach((b) => (b.onclick = async () => {
     const name = kidName(b.dataset.kid), store = APP_NAME[b.dataset.opensignin];

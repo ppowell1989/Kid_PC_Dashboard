@@ -1,0 +1,68 @@
+# Lockdown: what keeps the kid inside his screen
+
+Three layers stop a kid PC from being turned into an ordinary Windows PC. All three are on by default; the
+parents can switch the first two per kid on the dashboard (Family & Devices, "Lockdown").
+
+## 1. Programs: installed ones only (`AppControl.cs`)
+
+The helper writes Windows' **software restriction rules** (machine policy under
+`HKLM\SOFTWARE\Policies\Microsoft\Windows\Safer\CodeIdentifiers`). They work on every Windows 11 edition,
+Home included, and need no Microsoft account.
+
+- Default: refuse. A program may start only from: Windows, Program Files (all of them), the Kids PC folder,
+  `C:\XboxGames`, Windows Defender's folder, the Steam/Epic/Battle.net game folders and any extra Steam
+  library, Battle.net's and Epic's own update folders (when that store is on the PC), the Minecraft Launcher's
+  Java (when Minecraft is on the PC), the folder of any "direct" game, and anything a parent allowed.
+- Folders inside Windows that a standard account can write to (`Windows\Temp`, `Windows\Tasks`, the printer
+  spool folders and so on) are refused even though they are under Windows.
+- **Administrators are exempt** (`PolicyScope = 1`): the helper, installers, Windows Update and a parent's
+  *Run as administrator* are never stopped. A parent signed in to their own admin account on the kid PC is
+  covered for programs they start without "Run as administrator" (Windows treats those as a standard user).
+- Shortcuts (`.lnk`) are not checked; the programs they point at are.
+
+Second line: the helper looks at every program in the kid's session every 10 seconds and closes any that sits
+outside those folders (in case the rules aren't in force yet, for example before the first restart after the
+update that brings them).
+
+Every refusal and every close is reported: Activity shows "Adam tried to open *X*, which isn't an installed
+program", with the full path and an **Allow this program** button. Allowed programs are listed on Family &
+Devices with Remove. Turning the allow-list off takes the rules off the PC within a minute.
+
+Chrome downloads are already blocked by policy (`DownloadRestrictions = 3`), so the usual way a program gets
+onto the PC is closed too.
+
+## 2. Steam store closed (`SteamLock.cs`)
+
+The helper adds a marked block to `C:\Windows\System32\drivers\etc\hosts` pointing `store.steampowered.com`,
+`checkout.steampowered.com`, `help.steampowered.com`, `steamcommunity.com` and `s.team` nowhere. Steam's
+Store and Community pages (in the app and in the in-game overlay) don't load. Sign-in, the library, downloads
+and approved games use other servers and keep working. Buying stays with the parents (the dashboard's Buy).
+
+Unapproved Steam games are still closed when they start (`Enforcer.cs`), and "Add a non-Steam game" can only
+add programs the allow-list already lets run.
+
+**Not covered:** the Steam overlay's web browser can still open other sites (they go through the family DNS
+filter, not Chrome's allow-list), and Steam friends chat works. The robust fix for both is a **Steam Families
+child account** for each kid, with Store, Community and Chat turned off in the family's parental controls.
+That needs a parent to set it up on store.steampowered.com/account/familymanagement.
+
+## 3. The kid screen stays up (`ShellWatchdog.cs`, `KidLockdown.cs`, the shell itself)
+
+- The helper checks every 2 seconds (on its own loop, so a slow hub can't delay it). If the kid screen is gone,
+  a new one starts in his session within about 6 seconds; if it won't stay up (twice in two minutes) he is
+  signed out. It stands aside only while an update is actually signing him out to install. (Before, it was
+  checked every 10 seconds from the hub loop, and not at all while an update was waiting to install.)
+- Each kid screen process is given a security descriptor that lets his account look at it but not end, pause or
+  change it: Task Manager (also disabled), `taskkill` or any program of his gets "Access denied".
+- Alt+F4 on the home screen does nothing; it closes only when Windows signs him out or shuts down.
+- The kid screen is set as his shell twice: his Winlogon `Shell` value and the "custom user interface" policy
+  (`Policies\System\Shell`), which Windows reads first. The policy keys holding this and the other lockdown
+  settings are made read-only for his account, owned by Administrators.
+
+## Checked where
+
+- CI `fresh-pc` job (`windows/tests/FreshPc.ps1`): the rules land on a clean Windows, a program copied to
+  `C:\Users\Public` is refused when started as the kid while `whoami.exe` from System32 starts, the Steam
+  store block is in the hosts file, and switching both off on the dashboard takes them off again.
+- Not checked in CI (needs a real sign-in as the kid): the process guard, the 2-second watchdog, the read-only
+  policy keys, and the refusals reaching Activity.

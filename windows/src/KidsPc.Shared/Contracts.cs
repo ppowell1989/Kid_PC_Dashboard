@@ -71,7 +71,20 @@ public sealed record Rules(
     // Minutes a game keeps going after his time runs out mid-game, to finish the match or save (0: off).
     [property: JsonPropertyName("grace_minutes")] int GraceMinutes = 0,
     // Games a parent asked to take off this PC (they stay approved). Retry is the round, as for installs.
-    List<InstallItem>? Uninstalls = null);
+    List<InstallItem>? Uninstalls = null,
+    // What may run in his account and whether the Steam store is shut on this PC. Null from an older hub: all on.
+    Lockdown? Lockdown = null);
+
+/// <summary>
+/// The parents' lockdown switches for one kid. AppControl: only programs in folders an administrator installed to
+/// may start in his account (Windows' own software restriction rules), and anything else that turns up is closed.
+/// Allowed: programs or folders a parent let through anyway (full paths). SteamStore false: the Steam store and
+/// community pages don't load on this PC (the library, installs and games still work).
+/// </summary>
+public sealed record Lockdown(
+    [property: JsonPropertyName("app_control")] bool AppControl = true,
+    List<string>? Allowed = null,
+    [property: JsonPropertyName("steam_store")] bool SteamStore = false);
 
 /// <summary>His Skylight points and the price of extra time. CanBuy false comes with Why, in his words.</summary>
 public sealed record PointsOffer(int Balance,
