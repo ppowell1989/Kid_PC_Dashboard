@@ -1,0 +1,67 @@
+using System.Management;
+using System.Net.Http.Json;
+using KidsPc.Shared;
+
+namespace KidsPc.Helper;
+
+/// <summary>
+/// A "Check the PC" report for the hub (command <c>diagnose</c>): who is signed in at the screen, whether the shell is
+/// up, what each store looks like from the helper's side (Steam's own log lines and game manifests above all) and the
+/// helper's recent log. It lets a parent, or whoever is fixing a stuck install, see what the PC sees without sitting at
+/// it. Read-only: building it changes nothing on the PC. Holds no passwords or tokens.
+/// </summary>
+public sealed class Diagnostics(HttpClient http, DeviceConfig cfg, StateCache cache, GameDeployer deployer, ILogger<Diagnostics> log)
+{
+    public async Task<(bool Ok, string Result)> SendAsync(CancellationToken ct)
+    {
+        var report = Build();
+        var r = await http.PostAsJsonAsync("/api/device/diagnostics", report, ct);
+        log.LogInformation("check-up report sent: {Status}", (int)r.StatusCode);
+        return r.IsSuccessStatusCode ? (true, "report sent") : (false, $"hub answered {(int)r.StatusCode}");
+    }
+
+    public Dictionary<string, object?> Build()
+    {
+        var report = new Dictionary<string, object?>
+        {
+            ["at"] = DateTimeOffset.Now,
+            ["computer"] = Environment.MachineName,
+            ["os"] = Environment.OSVersion.VersionString,
+            ["arch"] = System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString(),
+            ["helper_build"] = Updater.HelperVersion,
+            ["shell_build"] = Updater.ShellVersion,
+            ["kid_user"] = cfg.KidUser,
+            ["console_session"] = Sessions.ConsoleSessionId,
+            ["console_user"] = Sessions.ConsoleUser(),
+            ["kid_here"] = Sessions.KidIsAtConsole(cfg.KidUser),
+            ["rules_kid"] = cache.Rules?.Kid.Name,
+        };
+        Try(report, "session_processes", SessionProcesses);
+        Try(report, "installs", deployer.AttemptsReport);
+        Try(report, "signed_in", () => deployer.SignedIn());
+        Try(report, "free_gb", () => deployer.FreeGb());
+        Try(report, "steam", deployer.SteamReport);
+        Try(report, "helper_log", () => RingLog.Instance.Lines());
+        return report;
+    }
+
+    private static void Try(Dictionary<string, object?> report, string key, Func<object?> get)
+    {
+        try { report[key] = get(); }
+        catch (Exception ex) { report[key] = $"(failed: {ex.GetType().Name}: {ex.Message})"; }
+    }
+
+    /// <summary>Program names running at the screen (the kid's session), with how many of each. No window titles.</summary>
+    private static object SessionProcesses()
+    {
+        var session = Sessions.ConsoleSessionId;
+        var counts = new SortedDictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        using var searcher = new ManagementObjectSearcher($"SELECT Name FROM Win32_Process WHERE SessionId = {session}");
+        foreach (ManagementObject mo in searcher.Get())
+        {
+            var name = mo["Name"] as string ?? "?";
+            counts[name] = counts.GetValueOrDefault(name) + 1;
+        }
+        return counts;
+    }
+}

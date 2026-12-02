@@ -65,6 +65,7 @@ public sealed partial class GameDeployer(DeviceConfig cfg, GameLibrary library, 
 
     private static readonly TimeSpan KickGap = TimeSpan.FromMinutes(3);       // at most one Steam restart this often
     private static readonly TimeSpan StuckAfter = TimeSpan.FromMinutes(10);   // a store that was nudged and did nothing for this long
+    private static readonly TimeSpan PromptAfter = TimeSpan.FromMinutes(4);   // Steam was kicked and hasn't started: open its Install box
 
     public IReadOnlyDictionary<int, GameInstallStatus> Status { get { lock (_gate) return new Dictionary<int, GameInstallStatus>(_status); } }
 
@@ -286,6 +287,24 @@ public sealed partial class GameDeployer(DeviceConfig cfg, GameLibrary library, 
         }
         var kicked = $"Steam was {(at.Restarted ? "restarted" : "started")} at {at.KickedAt.Value:h:mm tt} to pick it up";
         var steamSaid = at.LogOffset >= 0 ? SteamLogTail(g.LaunchRef, at.LogOffset) : "";
+        // Steam took the manifest but isn't downloading. On the real test PC this is what a game the account doesn't
+        // own does (Brawlhalla, Moving Out, 2026-11-25), and the hub can only know ownership with a Steam Web API key.
+        // So don't sit there for ten minutes: open Steam's own Install box for it on his screen once. For a game he
+        // owns, or a free one, one press there starts it; for one he doesn't, Steam says so on the spot.
+        if (at.PromptedAt is null && DateTimeOffset.Now - at.KickedAt > PromptAfter && steamHere && !gameRunning)
+        {
+            at.PromptedAt = DateTimeOffset.Now;
+            _nudges.Add((new Nudge($"steam-prompt-{g.Id}-{at.Retry}-{DateTimeOffset.Now.ToUnixTimeSeconds()}", "steam_install_prompt", g.LaunchRef), DateTimeOffset.Now));
+            log.LogInformation("Steam didn't start {Title} by itself; opened its Install box on the kid's screen", g.Title);
+        }
+        if (at.PromptedAt is { } asked)
+        {
+            var box = $"Steam didn't start it by itself, so Steam's Install box for it was opened on {_kidName}'s screen at {asked:h:mm tt}. " +
+                "Pressing Install there once starts the download. If Steam says the game isn't on his account, buy it or add it (free games too), then press Try again.";
+            return DateTimeOffset.Now - asked > StuckAfter
+                ? new("stuck", box, Stage: "Stuck", StoreLog: steamSaid)
+                : new("waiting", box, Stage: "Press Install in Steam", StoreLog: steamSaid);
+        }
         if (DateTimeOffset.Now - at.KickedAt > StuckAfter)
             return new("stuck", $"{kicked}, but it hasn't downloaded anything since. Try again restarts Steam on the PC. If that doesn't work, open Steam on the PC and press Install on the game.", Stage: "Stuck", StoreLog: steamSaid);
         return new("waiting", $"{kicked}. It hasn't started downloading yet; that usually takes a minute or two.", Stage: "Waiting for Steam", StoreLog: steamSaid);
@@ -906,6 +925,100 @@ public sealed partial class GameDeployer(DeviceConfig cfg, GameLibrary library, 
         if (app == "epic" && Epic.LauncherInstalled && st is null) return null;
         if (app == "minecraft" && Minecraft.LauncherInstalled && st is null) return null;
         return new("waiting", st?.State == "failed" ? $"{name} isn't on this PC and wouldn't install by itself." : $"{name} is being put on this PC first.");
+    }
+
+    /// <summary>What the helper can see about Steam on this PC, for a "Check the PC" report: Steam's own files and log
+    /// lines (no passwords are in them), each game manifest, and who is signed in. Nothing here changes anything.</summary>
+    public Dictionary<string, object?> SteamReport()
+    {
+        static string[] Tail(string file, int n)
+        {
+            try
+            {
+                using var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                if (fs.Length > 400_000) fs.Seek(-400_000, SeekOrigin.End);
+                using var r = new StreamReader(fs);
+                var q = new Queue<string>();
+                while (r.ReadLine() is { } line) { q.Enqueue(line.Length > 300 ? line[..300] : line); if (q.Count > n) q.Dequeue(); }
+                return [.. q];
+            }
+            catch (Exception ex) { return [$"(can't read: {ex.GetType().Name})"]; }
+        }
+        static string Small(string file, int max = 6000)
+        {
+            try { var t = File.ReadAllText(file); return t.Length > max ? t[..max] : t; }
+            catch (Exception ex) { return $"(can't read: {ex.GetType().Name})"; }
+        }
+        var steamapps = library.SteamApps;
+        var manifests = new List<object>();
+        try
+        {
+            foreach (var f in Directory.EnumerateFiles(steamapps, "appmanifest_*.acf").Take(60))
+                manifests.Add(new { file = Path.GetFileName(f), modified = File.GetLastWriteTime(f), text = Small(f, 2500) });
+        }
+        catch (Exception ex) { manifests.Add(new { error = ex.Message }); }
+        string[] Dir(string d)
+        {
+            try { return Directory.Exists(d) ? Directory.EnumerateFileSystemEntries(d).Take(60).Select(Path.GetFileName).Select(x => x ?? "").ToArray() : ["(none)"]; }
+            catch (Exception ex) { return [$"(can't list: {ex.GetType().Name})"]; }
+        }
+        object? hkcu = null;
+        try
+        {
+            if (KidSid() is { } sid)
+            {
+                using var k = Registry.Users.OpenSubKey($@"{sid}\Software\Valve\Steam");
+                using var a = Registry.Users.OpenSubKey($@"{sid}\Software\Valve\Steam\ActiveProcess");
+                hkcu = k is null ? "(kid's registry not loaded or no Steam key)" : new
+                {
+                    auto_login_user = k.GetValue("AutoLoginUser") as string,
+                    remember_password = k.GetValue("RememberPassword"),
+                    active_user = a?.GetValue("ActiveUser"),
+                    active_pid = a?.GetValue("pid"),
+                };
+            }
+        }
+        catch (Exception ex) { hkcu = ex.Message; }
+        var procs = new List<object>();
+        foreach (var name in new[] { "steam", "steamwebhelper", "steamservice" })
+            foreach (var p in Process.GetProcessesByName(name))
+                using (p) { try { procs.Add(new { name, session = p.SessionId, started = p.StartTime }); } catch { procs.Add(new { name }); } }
+        return new()
+        {
+            ["path"] = cfg.SteamPath,
+            ["exe"] = File.Exists(Path.Combine(cfg.SteamPath, "steam.exe")),
+            ["processes"] = procs,
+            ["running_in_kid_session"] = SteamRunning(),
+            ["ever_signed_in"] = SteamEverSignedIn(),
+            ["signed_in_now"] = SteamSignedInNow(),
+            ["kid_registry"] = hkcu,
+            ["loginusers"] = Small(Path.Combine(cfg.SteamPath, "config", "loginusers.vdf"), 3000),
+            ["libraryfolders"] = Small(Path.Combine(steamapps, "libraryfolders.vdf"), 3000),
+            ["manifests"] = manifests,
+            ["common"] = Dir(Path.Combine(steamapps, "common")),
+            ["downloading"] = Dir(Path.Combine(steamapps, "downloading")),
+            ["content_log"] = Tail(SteamLog, 150),
+            ["bootstrap_log"] = Tail(Path.Combine(cfg.SteamPath, "logs", "bootstrap_log.txt"), 30),
+            ["connection_log"] = Tail(Path.Combine(cfg.SteamPath, "logs", "connection_log.txt"), 30),
+        };
+    }
+
+    /// <summary>The helper's own view of each attempt, for a "Check the PC" report.</summary>
+    public object AttemptsReport()
+    {
+        lock (_gate)
+            return new
+            {
+                status = _status.ToDictionary(kv => kv.Key.ToString(), kv => kv.Value),
+                attempts = _attempts.ToDictionary(kv => kv.Key.ToString(), kv => new
+                {
+                    kv.Value.Retry, kv.Value.Started, kv.Value.ManifestWritten, kv.Value.NeedsKick, kv.Value.KickedAt,
+                    kv.Value.Restarted, kv.Value.PromptedAt, kv.Value.LogOffset,
+                }),
+                nudges = _nudges.Select(n => new { n.Nudge.Id, n.Nudge.Kind, n.Nudge.Arg, n.At }).ToList(),
+                last_steam_kick = _lastSteamKick,
+                steam_seen_since = _steamSeenSince,
+            };
     }
 
     private string? _sid;

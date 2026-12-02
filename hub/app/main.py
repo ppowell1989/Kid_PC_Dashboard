@@ -18,6 +18,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlparse
+from zoneinfo import ZoneInfo
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
@@ -693,6 +694,28 @@ def device_command_done(cid: int, r: CommandResult, kid: Kid = Depends(current_d
     return {}
 
 
+DIAG_MAX = 200_000   # bytes of one PC check-up report
+
+
+@app.post("/api/device/diagnostics")
+async def device_diagnostics(request: Request, kid: Kid = Depends(current_device), db: DB = Depends(get_db)):
+    """The PC's answer to a parent's (or a fixer's) "Check the PC" command: what the helper sees about the kid's
+    session, each store (Steam's own log lines, its game manifests, who is signed in) and its own recent log. Kept
+    only on the hub, newest one per kid, so a stuck install can be understood without anyone sitting at the PC."""
+    body = await request.body()
+    if len(body) > DIAG_MAX:
+        raise HTTPException(413, "report too big")
+    try:
+        report = json.loads(body)
+    except ValueError:
+        raise HTTPException(422, "not JSON")
+    if not isinstance(report, dict):
+        raise HTTPException(422, "not an object")
+    value = json.dumps({"at": datetime.now(timezone.utc).astimezone().isoformat(), "report": report})
+    db.x("INSERT INTO kv(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (f"diag:{kid.id}", value))
+    return Response(status_code=204)
+
+
 class Event(BaseModel):
     kind: str = Field(min_length=1, max_length=40)
     detail: str = Field(default="", max_length=300)
@@ -700,14 +723,27 @@ class Event(BaseModel):
 
 
 @app.post("/api/device/events", status_code=204)
-def device_events(events: list[Event], kid: Kid = Depends(current_device), db: DB = Depends(get_db)):
+def device_events(events: list[Event], kid: Kid = Depends(current_device), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
     for e in events[:100]:
         if e.kind in SAME_AS_LAST_SKIPPED:
             last = db.one("SELECT detail FROM events WHERE kid_id=? AND kind=? ORDER BY at DESC, id DESC LIMIT 1", (kid.id, e.kind))
             if last and last["detail"] == e.detail:
                 continue   # the helper says this on every start; only a change is news
-        db.x("INSERT INTO events(kid_id,kind,detail,at) VALUES(?,?,?,?)", (kid.id, e.kind, e.detail, e.at))
+        db.x("INSERT INTO events(kid_id,kind,detail,at) VALUES(?,?,?,?)", (kid.id, e.kind, e.detail, _hub_time(e.at, settings.timezone)))
     return Response(status_code=204)
+
+
+def _hub_time(at: str, tz: str) -> str:
+    """The PC stamps events in UTC ("...+00:00") and the hub its own in local time ("...-05:00"). Activity sorts the
+    text, so store both the same way (the hub's local offset) or a PC event can land hours out of place."""
+    try:
+        t = datetime.fromisoformat(at.replace("Z", "+00:00"))
+    except ValueError:
+        return at
+    try:
+        return t.astimezone(ZoneInfo(tz)).isoformat() if t.tzinfo else at
+    except Exception:
+        return at
 
 
 WEB_FILTER_WORDS = {"cloudflare_family": "family filter (blocks adult and harmful sites)", "adguard": "home network filter (AdGuard)",
@@ -1272,7 +1308,7 @@ def parent_resume(kid_id: str, parent: str = Depends(current_parent), db: DB = D
 
 
 class CommandIn(BaseModel):
-    kind: Literal["message", "restart", "shutdown", "install_app", "open_signin"]   # open_signin: arg = steam/battlenet/epic/minecraft
+    kind: Literal["message", "restart", "shutdown", "install_app", "open_signin", "diagnose"]   # open_signin: arg = steam/battlenet/epic/minecraft
     arg: str = Field(default="", max_length=300)
 
 
@@ -1288,6 +1324,21 @@ def parent_command(kid_id: str, c: CommandIn, parent: str = Depends(current_pare
         raise HTTPException(422, "unknown store")
     cid = db.x("INSERT INTO commands(kid_id,kind,arg,created_by) VALUES(?,?,?,?)", (kid.id, c.kind, c.arg.strip(), parent))
     return {"id": cid}
+
+
+@app.post("/api/parent/kids/{kid_id}/diagnostics", status_code=201)
+def parent_diagnose(kid_id: str, parent: str = Depends(current_parent), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
+    """Ask the PC for a check-up report. It arrives within a minute while the PC is on; read it with GET."""
+    kid = kid_or_404(settings, kid_id)
+    cid = db.x("INSERT INTO commands(kid_id,kind,arg,created_by) VALUES(?,?,?,?)", (kid.id, "diagnose", "", parent))
+    return {"id": cid}
+
+
+@app.get("/api/parent/kids/{kid_id}/diagnostics")
+def parent_diagnostics(kid_id: str, parent: str = Depends(current_parent), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
+    kid = kid_or_404(settings, kid_id)
+    row = db.one("SELECT value FROM kv WHERE key=?", (f"diag:{kid.id}",))
+    return json.loads(row["value"]) if row else {"at": None, "report": None}
 
 
 class AutoUpdateIn(BaseModel):
