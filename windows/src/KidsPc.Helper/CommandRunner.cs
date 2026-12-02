@@ -5,7 +5,7 @@ using KidsPc.Shared;
 namespace KidsPc.Helper;
 
 /// <summary>Carries out one-off commands from the dashboard and reports the result back.</summary>
-public sealed class CommandRunner(HttpClient http, DeviceConfig cfg, StateCache cache, AppInstaller apps, Updater updater, GameDeployer deployer, ILogger<CommandRunner> log)
+public sealed class CommandRunner(HttpClient http, DeviceConfig cfg, StateCache cache, AppInstaller apps, Updater updater, GameDeployer deployer, Diagnostics diagnostics, ILogger<CommandRunner> log)
 {
     private readonly Dictionary<int, (bool Ok, string Result)> _done = [];   // ran, but the hub may not know yet
 
@@ -15,13 +15,19 @@ public sealed class CommandRunner(HttpClient http, DeviceConfig cfg, StateCache 
         {
             if (!_done.TryGetValue(c.Id, out var outcome))
             {
-                outcome = Execute(c);
+                outcome = c.Kind == "diagnose" ? await Diagnose(ct) : Execute(c);
                 _done[c.Id] = outcome;
                 log.LogInformation("command {Id} {Kind}: {Result}", c.Id, c.Kind, outcome.Result);
             }
             var r = await http.PostAsJsonAsync($"/api/device/commands/{c.Id}", new { ok = outcome.Ok, result = outcome.Result }, ct);
             if (r.IsSuccessStatusCode) _done.Remove(c.Id);
         }
+    }
+
+    private async Task<(bool, string)> Diagnose(CancellationToken ct)
+    {
+        try { return await diagnostics.SendAsync(ct); }
+        catch (Exception ex) { return (false, ex.Message); }
     }
 
     private (bool, string) Execute(HubCommand c)

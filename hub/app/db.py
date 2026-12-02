@@ -85,7 +85,7 @@ CREATE TABLE IF NOT EXISTS device_apps (    -- what the helper reports about man
 CREATE TABLE IF NOT EXISTS commands (       -- one-off actions a parent sends to a PC
     id         INTEGER PRIMARY KEY,
     kid_id     TEXT NOT NULL,
-    kind       TEXT NOT NULL CHECK (kind IN ('message','restart','shutdown','install_app','open_signin')),
+    kind       TEXT NOT NULL CHECK (kind IN ('message','restart','shutdown','install_app','open_signin','diagnose')),
     arg        TEXT DEFAULT '',
     state      TEXT NOT NULL DEFAULT 'pending' CHECK (state IN ('pending','done','failed')),
     result     TEXT DEFAULT '',
@@ -343,6 +343,7 @@ class DB:
         ("games", "'gamepass','direct')", "'gamepass','direct','epic')"),
         ("games", "'gamepass','direct','epic')", "'gamepass','direct','epic','minecraft')"),
         ("commands", "'shutdown','install_app')", "'shutdown','install_app','open_signin')"),
+        ("commands", "'install_app','open_signin')", "'install_app','open_signin','diagnose')"),
     ]
 
     def _widen_launchers(self) -> None:

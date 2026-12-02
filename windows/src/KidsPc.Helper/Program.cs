@@ -5,6 +5,7 @@ using KidsPc.Shared;
 // It is the only process holding admin rights and the hub's device token.
 var builder = Host.CreateApplicationBuilder(args);
 builder.Services.AddWindowsService(o => o.ServiceName = "KidsPcHelper");
+builder.Logging.AddProvider(RingLog.Instance);   // last few hundred lines, for the "Check the PC" report
 builder.Services.AddSingleton(DeviceConfig.Load());
 builder.Services.AddSingleton(sp =>
 {
@@ -22,6 +23,7 @@ builder.Services.AddSingleton<AppInstaller>();
 builder.Services.AddSingleton<GameDeployer>();
 builder.Services.AddSingleton<EventQueue>();
 builder.Services.AddSingleton<CommandRunner>();
+builder.Services.AddSingleton<Diagnostics>();
 builder.Services.AddSingleton<NetworkFilter>();
 builder.Services.AddSingleton<TimeZoneSync>();
 builder.Services.AddSingleton<Updater>();
