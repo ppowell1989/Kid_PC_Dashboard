@@ -44,7 +44,8 @@ public sealed partial class GameLibrary(DeviceConfig cfg, ILogger<GameLibrary> l
     // Task Manager (which can end the kid shell), a file window (which can start anything), and downloaders.
     // The kid's screen offers none of them, but a file picker in Chrome or Steam can start a program by
     // right-click > Open. Closed on sight in the kid's session only; a parent's own sign-in is never touched.
-    // This is a stopgap until an allow-list (App Control / AppLocker) is in place.
+    // The allow-list (AppControl.cs) refuses programs from his own folders; these live inside Windows, so they are
+    // closed by name.
     private static readonly HashSet<string> EscapeTools = new(StringComparer.OrdinalIgnoreCase)
     {
         "powershell.exe", "pwsh.exe", "powershell_ise.exe", "cmd.exe", "WindowsTerminal.exe", "wt.exe",
@@ -103,7 +104,7 @@ public sealed partial class GameLibrary(DeviceConfig cfg, ILogger<GameLibrary> l
         return result;
     }
 
-    private IEnumerable<string> SteamLibraryFolders()
+    public IEnumerable<string> SteamLibraryFolders()
     {
         yield return cfg.SteamPath;
         var vdf = Path.Combine(cfg.SteamPath, "steamapps", "libraryfolders.vdf");
@@ -304,7 +305,9 @@ public sealed partial class GameLibrary(DeviceConfig cfg, ILogger<GameLibrary> l
     // Steam tools that live under steamapps\common but are not games. Never stopped.
     private static readonly HashSet<string> SteamToolAppIds = ["228980" /* Steamworks Common Redistributables */, "1070560", "1391110", "1628350" /* Steam Linux runtimes */];
 
-    public Activity CurrentActivity(Rules? rules, uint sessionId)
+    /// Allowed: the app allow-list (AppControl.Allowed). A program it turns down that is nothing else on this list is
+    /// "blocked" and gets closed. Null: no allow-list (only the stores' games, other browsers and Windows tools count).
+    public Activity CurrentActivity(Rules? rules, uint sessionId, Func<string, bool>? allowed = null)
     {
         var steam = SteamInstalls();
         var epic = EpicInstalls();
@@ -357,14 +360,16 @@ public sealed partial class GameLibrary(DeviceConfig cfg, ILogger<GameLibrary> l
                 found.Add(new(pid, path, "browser", null, null));   // Chrome is the managed browser; others skip its policies
             else if (EscapeTools.Contains(Path.GetFileName(path)))
                 found.Add(new(pid, path, "tool", null, null));
+            else if (allowed is not null && !allowed(path))
+                found.Add(new(pid, path, "blocked", null, null));   // a program from outside the folders programs may run from
             next:;
         }
 
-        var game = found.FirstOrDefault(p => p.Kind is not ("chrome" or "browser" or "tool"));
+        var game = found.FirstOrDefault(p => p.Kind is not ("chrome" or "browser" or "tool" or "blocked"));
         var title = game?.Approved?.Title
                     ?? game?.Name
                     ?? (game?.SteamAppId is { } id ? steam.Values.FirstOrDefault(v => v.AppId == id).Name : null)
                     ?? (found.Any(p => p.Kind == "chrome") ? "Chrome" : "");
-        return new Activity(title ?? "", found.Any(p => p.Kind != "tool"), found, game?.Approved?.Id);
+        return new Activity(title ?? "", found.Any(p => p.Kind is not ("tool" or "blocked")), found, game?.Approved?.Id);
     }
 }

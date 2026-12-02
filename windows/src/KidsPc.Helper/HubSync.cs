@@ -97,7 +97,7 @@ public sealed class StateCache
 }
 
 /// <summary>Every PollSeconds: report what is running, pull rules, enforce them.</summary>
-public sealed class HubSync(HttpClient http, DeviceConfig cfg, StateCache cache, GameLibrary library, Enforcer enforcer, ChromePolicy chrome, AppInstaller apps, EventQueue events, CommandRunner commands, Updater updater, NetworkFilter dns, GameDeployer deployer, KidLockdown lockdown, TimeZoneSync clock, ILogger<HubSync> log)
+public sealed class HubSync(HttpClient http, DeviceConfig cfg, StateCache cache, GameLibrary library, Enforcer enforcer, ChromePolicy chrome, AppInstaller apps, EventQueue events, CommandRunner commands, Updater updater, NetworkFilter dns, GameDeployer deployer, KidLockdown lockdown, AppControl appControl, SteamLock steamLock, TimeZoneSync clock, ILogger<HubSync> log)
     : BackgroundService
 {
     // Play the hub never heard about, because it couldn't be reached (network cable out, Wi-Fi off, hub down).
@@ -144,7 +144,7 @@ public sealed class HubSync(HttpClient http, DeviceConfig cfg, StateCache cache,
             var elapsed = Math.Clamp((DateTimeOffset.UtcNow - lastLoop).TotalSeconds, 0, 60);
             lastLoop = DateTimeOffset.UtcNow;
             var kidHere = Sessions.KidIsAtConsole(cfg.KidUser);
-            var activity = kidHere ? library.CurrentActivity(cache.Rules, Sessions.ConsoleSessionId) : new Activity("", false, []);
+            var activity = kidHere ? library.CurrentActivity(cache.Rules, Sessions.ConsoleSessionId, appControl.Allowed) : new Activity("", false, []);
             try
             {
                 await events.FlushAsync(http, ct);
@@ -190,6 +190,12 @@ public sealed class HubSync(HttpClient http, DeviceConfig cfg, StateCache cache,
             }
 
             var rulesNow = cache.Rules;
+            // What may run in his account and the Steam store, from the newest rules (or the saved ones while the hub is away).
+            if (rulesNow is not null)
+            {
+                appControl.Apply(rulesNow);
+                steamLock.Apply(rulesNow.Lockdown);
+            }
             var minutesStale = (int)(DateTimeOffset.Now - cache.FetchedAt).TotalMinutes;
             var locked = rulesNow is null
                 ? true
@@ -208,7 +214,8 @@ public sealed class HubSync(HttpClient http, DeviceConfig cfg, StateCache cache,
 
             cache.SetLocked(locked);
             if (kidHere) enforcer.Enforce(locked, activity);
-            lockdown.Tick(kidHere, Sessions.ConsoleSessionId, updater.Status.State == "installing");
+            lockdown.Tick(kidHere);
+            appControl.ReportRefused(kidHere);
             WindowsUpdateGuard.Tick(events, log);
             await Task.Delay(TimeSpan.FromSeconds(cfg.PollSeconds), ct);
         }

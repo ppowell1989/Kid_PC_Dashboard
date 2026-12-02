@@ -25,7 +25,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import adguard, chat, media, consoles, discover, gamesearch, gmailapi, mailcodes, skylight, installs, purchases, retention, rules, steamlink, updates, xbox
+from . import adguard, chat, lockdown, media, consoles, discover, gamesearch, gmailapi, mailcodes, skylight, installs, purchases, retention, rules, steamlink, updates, xbox
 from .config import Kid, Settings, get_settings
 from .db import DB
 from .security import (SESSION_COOKIE, SESSION_SECONDS, current_device, current_extension, current_parent, livekit_admin_token, livekit_token,
@@ -431,6 +431,8 @@ def device_rules(kid: Kid = Depends(current_device), db: DB = Depends(get_db), s
         "grace_minutes": settings.grace_minutes,   # a few minutes to finish the match when time runs out mid-game
         # Skylight chore points he can spend on extra time (None when Skylight isn't linked for him)
         "points": skylight.offer(db, kid.id, rules.day_key(rules.local_now(settings.timezone)), st.lock_reason, st.minutes_to_stop),
+        # Which programs may run in his account and whether the Steam store loads (lockdown.py)
+        "lockdown": lockdown.lockdown_for(db, kid.id),
     }
 
 
@@ -898,6 +900,7 @@ def parent_overview(parent: str = Depends(current_parent), db: DB = Depends(get_
             "pending": db.one("SELECT COUNT(*) n FROM requests WHERE kid_id=? AND state='pending'", (kid.id,))["n"],
             "apps": db.q("SELECT app,state,detail,at FROM device_apps WHERE kid_id=? ORDER BY app", (kid.id,)),
             "auto_update": auto_update(db, kid.id),
+            "lockdown": lockdown.lockdown_for(db, kid.id),
             "signins": json.loads((db.one("SELECT value FROM kv WHERE key=?", (f"signins:{kid.id}",)) or {}).get("value") or "{}"),
             "installs": install_counts(installs_for(db, settings, kid, rules.local_now(settings.timezone))),
             "flagged_today": db.one("SELECT COUNT(*) n FROM searches WHERE kid_id=? AND flagged=1 AND at >= ?",
@@ -2554,3 +2557,4 @@ def parent_mail_show(mid: int, parent: str = Depends(current_parent), db: DB = D
 
 from . import portal  # noqa: E402  (the new dashboard pages' endpoints; imports this module)
 app.include_router(portal.router)
+app.include_router(lockdown.router)

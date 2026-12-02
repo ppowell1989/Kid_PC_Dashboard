@@ -635,3 +635,4 @@ a.button.small { flex: none; min-height: 34px; padding: 5px 12px; font-size: .82
 .card.mail .list li .alert { margin-top: 8px; }
 .card.mail .list li > .split { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .card.mail .list li > .split button { flex: none; white-space: nowrap; }
+.muted.small { font-size: .78rem; word-break: break-all; margin-top: 2px; }

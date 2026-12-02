@@ -239,6 +239,7 @@ try {
   Set-ItemProperty "$pol\System" DisableTaskMgr 1 -Type DWord           # Ctrl+Alt+Del > Task Manager
   Set-ItemProperty "$pol\System" DisableRegistryTools 1 -Type DWord
   Set-ItemProperty "$pol\System" DisableChangePassword 1 -Type DWord
+  Set-ItemProperty "$pol\System" Shell "$InstallDir\Shell\KidsPcShell.exe"   # "custom user interface" policy: read before Winlogon's
   Set-ItemProperty "$pol\Explorer" NoRun 1 -Type DWord
   Set-ItemProperty "$pol\Explorer" NoControlPanel 1 -Type DWord
   Set-ItemProperty "$pol\Explorer" NoWinKeys 1 -Type DWord               # Win+ shortcuts
@@ -252,7 +253,9 @@ try {
   # No "let's finish setting up your device" pages on his account.
   New-Item -Force "$h\Software\Microsoft\Windows\CurrentVersion\UserProfileEngagement" | Out-Null
   Set-ItemProperty "$h\Software\Microsoft\Windows\CurrentVersion\UserProfileEngagement" ScoobeSystemSettingEnabled 0 -Type DWord
-  # TODO: AppLocker / WDAC rules so PowerShell and arbitrary downloaded .exe files cannot run for this user.
+  # Programs: the helper puts Windows' software restriction rules on the PC as soon as it has the hub's rules (AppControl.cs),
+  # so only programs in folders an administrator installed to can start in his account. It also makes these policy
+  # keys read-only for him at his first sign-in (KidLockdown.cs).
 }
 finally {
   if (-not $loaded) { [gc]::Collect(); Start-Sleep 1; reg unload "HKU\KidsPcTmp" | Out-Null }

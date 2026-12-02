@@ -70,6 +70,11 @@ public sealed class Updater(HttpClient http, DeviceConfig cfg, StateCache cache,
 
     public AppStatus Status { get; private set; } = new("installed", $"on build {Short(HelperVersion)}");
 
+    /// <summary>True while an update is signing the kid out or putting the new build in, so the kid screen's watchdog
+    /// doesn't start it again. Runs out by itself, so a stuck install never leaves the kid screen unwatched.</summary>
+    public bool SigningOut => DateTimeOffset.Now < _signingOutUntil;
+    private DateTimeOffset _signingOutUntil = DateTimeOffset.MinValue;
+
     private static string Short(string v) => v.Length > 8 ? v[..8] : v;
 
     private static bool Installed(string version) => version == HelperVersion && version == ShellVersion;
@@ -180,6 +185,7 @@ public sealed class Updater(HttpClient http, DeviceConfig cfg, StateCache cache,
             _lastApplied = version;
             _lastApplyAt = DateTimeOffset.Now;
             Status = new("installing", $"installing {Short(version)}");
+            _signingOutUntil = DateTimeOffset.Now.AddMinutes(3);
             Apply(staged, restart: false);
             return;
         }
@@ -201,6 +207,7 @@ public sealed class Updater(HttpClient http, DeviceConfig cfg, StateCache cache,
         }
 
         var restart = SignsInByItself();
+        _signingOutUntil = DateTimeOffset.Now.AddMinutes(3);
         RecordForced(version);      // before signing anyone out: this is what stops it from ever looping
         Status = new("installing", $"installing {Short(version)}");
         log.LogInformation("signing the kid out to install {Version} (restart after: {Restart}, asked by: {By})", version, restart, askedBy ?? "nobody");
@@ -215,6 +222,7 @@ public sealed class Updater(HttpClient http, DeviceConfig cfg, StateCache cache,
             if (Process.GetProcessesByName("KidsPcShell").Length > 0)
             {
                 log.LogWarning("the kid's session did not sign out; update {Version} left for later", version);
+                _signingOutUntil = DateTimeOffset.MinValue;
                 Status = waiting;
                 return;
             }
@@ -224,6 +232,7 @@ public sealed class Updater(HttpClient http, DeviceConfig cfg, StateCache cache,
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            _signingOutUntil = DateTimeOffset.MinValue;
             // He may already be signed out. On a PC that signs him in by itself, never leave him at a password prompt.
             if (restart && Process.GetProcessesByName("KidsPcShell").Length == 0)
                 Process.Start(new ProcessStartInfo("shutdown.exe", "/r /t 5 /c \"Kids PC is restarting.\"") { UseShellExecute = false, CreateNoWindow = true });
@@ -239,7 +248,7 @@ public sealed class Updater(HttpClient http, DeviceConfig cfg, StateCache cache,
 
     private bool GameRunning()
     {
-        try { return library.CurrentActivity(cache.Rules, Sessions.ConsoleSessionId).Processes.Any(p => p.Kind is not ("chrome" or "browser" or "tool")); }
+        try { return library.CurrentActivity(cache.Rules, Sessions.ConsoleSessionId).Processes.Any(p => p.Kind is not ("chrome" or "browser" or "tool" or "blocked")); }
         catch (Exception ex)
         {
             log.LogWarning("could not tell whether a game is running: {Msg}", ex.Message);

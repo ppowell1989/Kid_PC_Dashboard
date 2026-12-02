@@ -33,6 +33,14 @@ public partial class MainWindow : Window
         Launcher.Failed += (what, ex) => Dispatcher.Invoke(() => CouldNotStart(what, ex));
     }
 
+    /// <summary>Alt+F4 (or anything else asking the home screen to close) does nothing: this window is his whole
+    /// desktop. It closes when Windows signs him out or shuts down, and in a demo run.</summary>
+    protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+    {
+        if (App.DemoScene is null && !App.Ending) e.Cancel = true;
+        base.OnClosing(e);
+    }
+
     private readonly HashSet<string> _nudged = [];
     private DateTimeOffset _tidyUntil = DateTimeOffset.MinValue;
     private readonly Dictionary<string, DateTimeOffset> _keepUp = [];   // store -> until when its windows stay up (a message came while it was in front)
