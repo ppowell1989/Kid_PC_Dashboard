@@ -36,6 +36,13 @@ public sealed class Diagnostics(HttpClient http, DeviceConfig cfg, StateCache ca
             ["kid_here"] = Sessions.KidIsAtConsole(cfg.KidUser),
             ["rules_kid"] = cache.Rules?.Kid.Name,
         };
+        Try(report, "windows_signin", () =>
+        {
+            using var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon");
+            // No password values: only whether Windows signs someone in by itself, and who.
+            return new { auto_admin_logon = k?.GetValue("AutoAdminLogon")?.ToString(), default_user = k?.GetValue("DefaultUserName")?.ToString(),
+                password_stored_in_registry = k?.GetValue("DefaultPassword") is not null };
+        });
         Try(report, "session_processes", SessionProcesses);
         Try(report, "installs", deployer.AttemptsReport);
         Try(report, "signed_in", () => deployer.SignedIn());
