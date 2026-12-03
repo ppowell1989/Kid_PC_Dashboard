@@ -496,7 +496,7 @@ $("#gameMax").onchange = () => { renderGameHits(); gameNote(); };
 // along it is, and the one thing to do when it's stuck. The hub writes the words (installs.py).
 // Store apps a parent can open the sign-in of from the PCs page, and which account to use there.
 const SIGNIN_STORES = { steam: "his Steam account (a Steam Family child account is best)", battlenet: "a Blizzard account", epic: "his own Epic account", minecraft: "his Microsoft account (the one that has Minecraft)" };
-const APP_NAME = { steam: "Steam", battlenet: "Battle.net", epic: "Epic Games", minecraft: "Minecraft Launcher", chrome: "Chrome" };
+const APP_NAME = { steam: "Steam", battlenet: "Battle.net", epic: "Epic Games", minecraft: "Minecraft Launcher", gamingservices: "Xbox Gaming Services", chrome: "Chrome" };
 let pcTimer = 0;
 // The hub itself: which version it runs and whether it keeps itself up to date (deploy/hub-autoupdate.sh).
 function hubCard(h) {

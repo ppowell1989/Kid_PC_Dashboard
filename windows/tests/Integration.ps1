@@ -335,6 +335,26 @@ if ($LauncherInstall) {
   Check "helper installed the Minecraft Launcher by itself and reported it" ($mcApp.state -eq "installed" -and @($mcExes | Where-Object { Test-Path $_ }).Count -gt 0) ($mcApp | ConvertTo-Json)
   $mi = Pipe @{ op = "install"; gameId = $mc.id }
   Check "install Minecraft once the launcher is there -> opens the launcher" ($mi.data.action -eq "exec" -and $mi.data.uri -like "*\MinecraftLauncher.exe") ($mi | ConvertTo-Json)
+
+  # Minecraft for Windows (Bedrock) never goes through that launcher (Mojang's older one shows "Incompatible with
+  # launcher" for it). Approving it puts Xbox Gaming Services on, through winget's Store source as SYSTEM, and
+  # installing it opens its Microsoft Store page.
+  $mb = Invoke-RestMethod "$hub/api/parent/games/from-search" -Method Post -WebSession $s -ContentType application/json `
+    -Body '{"ref":"minecraft:bedrock","approved_for":["adam"]}'
+  $gsApp = $null; $began = Get-Date
+  for ($i = 0; $i -lt 180; $i++) {
+    try { $ov = Invoke-RestMethod "$hub/api/parent/overview" -WebSession $s } catch { Start-Sleep 5; continue }
+    $gsApp = @($ov.kids[0].apps) | Where-Object { $_.app -eq "gamingservices" }
+    if ($gsApp.state -in "installed", "failed") { break }
+    Start-Sleep 5
+  }
+  Write-Host "INFO  Gaming Services: state=$($gsApp.state) detail=$($gsApp.detail) after $([int]((Get-Date) - $began).TotalSeconds)s"
+  Get-AppxPackage -AllUsers -Name Microsoft.GamingServices -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "INFO    package: $($_.PackageFullName)" }
+  Get-Service GamingServices, GamingServicesNet -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "INFO    service: $($_.Name) $($_.Status)" }
+  Get-Content "$work\helper.out.log" -ErrorAction SilentlyContinue | Select-String -Pattern "gamingservices" | Select-Object -Last 10 | ForEach-Object { Write-Host "INFO    helper: $_" }
+  Check "helper installed Xbox Gaming Services by itself (winget, as SYSTEM) and reported it" ($gsApp.state -eq "installed") ($gsApp | ConvertTo-Json)
+  $bi = Pipe @{ op = "install"; gameId = $mb.id }
+  Check "install Minecraft for Windows -> its Microsoft Store page, not the launcher" ($bi.data.action -eq "uri" -and $bi.data.uri -eq "ms-windows-store://pdp/?ProductId=9NBLGGH2JHXJ") ($bi | ConvertTo-Json)
 }
 
 # Remove from PC: a parent takes Portal 2 back off. With Steam closed the helper deletes Steam's record of it

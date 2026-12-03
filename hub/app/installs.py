@@ -29,6 +29,20 @@ REPORTABLE = tuple(s for s in STATES if s != "queued")
 STORE = {"steam": "Steam", "battlenet": "Battle.net", "epic": "the Epic Games app", "minecraft": "the Minecraft Launcher", "gamepass": "the Xbox app", "direct": "the home server"}
 
 
+def bedrock(row: dict) -> bool:
+    """Minecraft for Windows, which comes from the Microsoft Store rather than the Minecraft Launcher."""
+    return row.get("launcher") == "minecraft" and (row.get("launch_ref") or "").lower() == "bedrock"
+
+
+def app_of(row: dict) -> str:
+    """The program the PC has to put on before this game can install (Xbox Gaming Services for Bedrock)."""
+    return "gamingservices" if bedrock(row) else row.get("launcher", "")
+
+
+def store_of(row: dict) -> str:
+    return "the Microsoft Store" if bedrock(row) else STORE.get(row.get("launcher", ""), "its store")
+
+
 def size(n: int) -> str:
     if n >= 1 << 30:
         return f"{n / (1 << 30):.1f} GB"
@@ -97,7 +111,7 @@ def plain(row: dict, kid_name: str, online: bool, launcher_app: dict | None) -> 
     Returns label (a few words for the pill), text (one sentence on what is happening and what, if anything,
     the parent can do), tone (ok, busy, needs, bad, off) and fix (retry, install, signin, remove, buy, bought or ""). can_remove marks an installed game the PCs page can take off."""
     state, detail = row.get("state") or "queued", (row.get("detail") or "").strip()
-    store = STORE.get(row.get("launcher", ""), "its store")
+    store = store_of(row)
     pc = f"{kid_name}'s PC"
     done, total = row.get("done_bytes") or 0, row.get("total_bytes") or 0
     stage, rate = (row.get("stage") or "").strip(), float(row.get("rate") or 0)
@@ -114,10 +128,12 @@ def plain(row: dict, kid_name: str, online: bool, launcher_app: dict | None) -> 
     # From here on the hub wants it installed.
     launcher_state = (launcher_app or {}).get("state")
     if state in ("queued", "waiting") and launcher_state == "installing":
-        return {"label": f"Setting up {store}", "text": f"{store} is being put on {pc} first. The game follows by itself.",
+        first = "Xbox Gaming Services" if bedrock(row) else store
+        return {"label": f"Setting up {first}", "text": f"{first} is being put on {pc} first. The game follows by itself.",
                 "tone": "busy", "fix": ""}
     if state in ("queued", "waiting") and launcher_state == "failed":
-        return {"label": "Needs a hand", "text": f"{store} wouldn't install by itself on {pc}, so the game can't either. "
+        first = "Xbox Gaming Services" if bedrock(row) else store
+        return {"label": "Needs a hand", "text": f"{first} wouldn't install by itself on {pc}, so the game can't either. "
                 f"{(launcher_app or {}).get('detail', '')}".strip(), "tone": "bad", "fix": "retry"}
     if state != "installing" and not online:
         return {"label": "Waiting for the PC", "text": f"Starts by itself the next time {pc} is on.", "tone": "busy", "fix": ""}

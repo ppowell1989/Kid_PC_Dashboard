@@ -550,6 +550,7 @@ public sealed partial class GameDeployer(DeviceConfig cfg, GameLibrary library, 
         }
         if (!wanted) return new("not_installed");
         if (!Minecraft.IsEdition(g.LaunchRef)) return new("manual", "The hub doesn't know this Minecraft edition.");
+        if (g.LaunchRef.Equals("bedrock", StringComparison.OrdinalIgnoreCase)) return BedrockGame(g, at, kidHere, gameRunning);
         if (LauncherNotReady("minecraft", "The Minecraft Launcher") is { } wait) return wait;
         if (!kidHere) return new("waiting", $"Starts when {_kidName} is signed in on the PC.", Stage: "Waiting for the PC");
         if (!MinecraftSignedIn())
@@ -578,6 +579,30 @@ public sealed partial class GameDeployer(DeviceConfig cfg, GameLibrary library, 
         return new("waiting", $"The Minecraft Launcher was opened on {_kidName}'s screen at {at.KickedAt.Value:h:mm tt}. " +
             (java ? "Pressing Play there once (Minecraft: Java Edition) downloads the game." : "Pressing Install there once (Minecraft for Windows) downloads the game."),
             Stage: java ? MinecraftPlay : MinecraftInstall);
+    }
+
+    private const string BedrockStore = "Press Install in the Microsoft Store";
+
+    /// <summary>Minecraft for Windows (Bedrock) comes from the Microsoft Store, not the Minecraft Launcher: the launcher
+    /// the PC installs is Mojang's older one, which shows "Incompatible with launcher" for today's Bedrock. So: Xbox Gaming
+    /// Services first (the helper installs it), then the Store's own page for the game on his screen, where one press of
+    /// Install (signed in to the Store with his Microsoft account) puts it on. The tile then starts it straight away.</summary>
+    private GameInstallStatus BedrockGame(Game g, Attempt at, bool kidHere, bool gameRunning)
+    {
+        if (LauncherNotReady("gamingservices", "Xbox Gaming Services (which Minecraft for Windows needs)") is { } wait) return wait;
+        if (!kidHere) return new("waiting", $"Starts when {_kidName} is signed in on the PC.", Stage: "Waiting for the PC");
+        if (at.KickedAt is null)      // once per attempt; "Try again" on the dashboard starts a new attempt
+        {
+            if (gameRunning) return new("waiting", $"Starts after {_kidName} closes his game, so it doesn't interrupt him.", Stage: "After his game");
+            at.KickedAt = DateTimeOffset.Now;
+            _nudges.Add((new Nudge($"bedrock-{g.Id}-{at.Retry}-{DateTimeOffset.Now.ToUnixTimeSeconds()}", "minecraft_bedrock_store"), DateTimeOffset.Now));
+            events.Add("game_install_started", $"{g.Title} (Microsoft Store)");
+        }
+        if (DateTimeOffset.Now - at.KickedAt > TimeSpan.FromMinutes(30))
+            return new("stuck", $"Nobody pressed Install on Minecraft for Windows in the Microsoft Store on {_kidName}'s PC. The Store has to be signed in with " +
+                $"{_kidName}'s Microsoft account (the one that has Minecraft): its sign-in is under the person icon at the top. Then press Try again.", Stage: "Stuck");
+        return new("waiting", $"The Microsoft Store page for Minecraft for Windows was opened on {_kidName}'s screen at {at.KickedAt.Value:h:mm tt}. " +
+            $"Pressing Install there once (signed in to the Store with {_kidName}'s Microsoft account) puts it on.", Stage: BedrockStore);
     }
 
     private static bool MinecraftLauncherRunning()
@@ -924,6 +949,7 @@ public sealed partial class GameDeployer(DeviceConfig cfg, GameLibrary library, 
         if (app == "battlenet" && File.Exists(cfg.BattleNetPath) && st is null) return null;
         if (app == "epic" && Epic.LauncherInstalled && st is null) return null;
         if (app == "minecraft" && Minecraft.LauncherInstalled && st is null) return null;
+        if (app == "gamingservices" && Minecraft.GamingServicesExe() != "" && st is null) return null;
         return new("waiting", st?.State == "failed" ? $"{name} isn't on this PC and wouldn't install by itself." : $"{name} is being put on this PC first.");
     }
 

@@ -48,6 +48,13 @@ public sealed class Diagnostics(HttpClient http, DeviceConfig cfg, StateCache ca
         Try(report, "signed_in", () => deployer.SignedIn());
         Try(report, "free_gb", () => deployer.FreeGb());
         Try(report, "steam", deployer.SteamReport);
+        Try(report, "minecraft", () => new
+        {
+            launcher = Minecraft.LauncherInstalled ? Minecraft.LauncherExe : "",
+            gaming_services = Minecraft.GamingServicesExe(),
+            bedrock_installed = Minecraft.BedrockInstalled(),
+            winget = Minecraft.WingetExe(),
+        });
         Try(report, "helper_log", () => RingLog.Instance.Lines());
         return report;
     }
