@@ -178,10 +178,11 @@ public partial class MainWindow
     private void UpdateComposer()
     {
         var c = CurrentConv;
-        ChatTitle.Text = c.Kind switch { "family" => "Family chat", "kids" => $"Chat with {c.Title}", _ => $"Chat with {c.Title}" };
+        ChatTitle.Text = c.Kind switch { "family" => "Family chat", "group" => c.Title, _ => $"Chat with {c.Title}" };
         ChatWho.Text = c.Kind switch
         {
             "family" => "Your whole family is in this chat, Mom and Dad too.",
+            "group" when c.People is { Count: > 0 } => $"In this group: {string.Join(", ", c.People)}. Mom and Dad can read it, and see every picture, video and link.",
             _ => "Mom and Dad can read this chat, and see every picture, video and link in it.",
         };
         var can = c.CanSend;

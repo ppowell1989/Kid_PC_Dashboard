@@ -802,8 +802,9 @@ async function copyText(text) {
 // Messages and calls: approved friends (standing links), what each has done lately, and invites -----------
 const msgState = { kid: "" };
 async function loadInvites() {
-  const [inv, fr, keep, calls, chats] = await Promise.all([api("/api/parent/invites"), api("/api/parent/friends"), api("/api/parent/retention").catch(() => null),
-    api(`/api/parent/calls?days=30${msgState.kid ? `&kid=${msgState.kid}` : ""}`).catch(() => []), api("/api/parent/chats")]);
+  const [inv, fr, keep, calls, chats, rel] = await Promise.all([api("/api/parent/invites"), api("/api/parent/friends"), api("/api/parent/retention").catch(() => null),
+    api(`/api/parent/calls?days=30${msgState.kid ? `&kid=${msgState.kid}` : ""}`).catch(() => []), api("/api/parent/chats"), api("/api/parent/relatives").catch(() => [])]);
+  msgState.people = { friends: fr, relatives: rel, parents: chats.parents || [], me: chats.me };
   const K = msgState.kid, mineK = (ids) => !K || (ids || []).includes(K);
   $("#msgWho").innerHTML = [["", "Everyone"], ...state.kids.map((k) => [k.id, k.name])]
     .map(([id, name]) => `<button type="button" class="${K === id ? "on" : ""}" data-mwho="${esc(id)}">${esc(name)}</button>`).join("");
@@ -815,15 +816,17 @@ async function loadInvites() {
     .sort((a, b) => (b.last_at || "").localeCompare(a.last_at || ""));
   $("#chatList").innerHTML = convs.map((c) => {
     const people = c.kind === "family" ? "Mom, Dad and the kids" : c.kind === "kids" ? "Just the kids" : (c.people || []).join(", ");
+    const youWrite = c.can_send && c.kind !== "family" ? ` <span class="tagline">You're in it</span>` : "";
     const lastLine = c.last ? `${esc(c.last.sender)}: ${esc((c.last.text || "").slice(0, 80))}` : "No messages yet";
     const group = c.kind === "friend" || c.kind === "group";
-    return `<li><div class="split"><span><b>${esc(c.title)}</b> ${c.kind === "group" ? `<span class="tagline">Group</span>` : ""}${c.active ? "" : ` <span class="tagline bad">Ended</span>`}</span>
+    return `<li><div class="split"><span><b>${esc(c.title)}</b> ${c.kind === "group" ? `<span class="tagline">Group</span>` : ""}${youWrite}${c.active ? "" : ` <span class="tagline bad">Ended</span>`}</span>
         <span class="muted">${c.last_at ? esc(ago(c.last_at)) : ""}</span></div>
       <div class="muted">${c.named || c.kind === "family" ? `${esc(people)} · ` : ""}${c.count} message${c.count === 1 ? "" : "s"}${c.pictures ? ` · ${c.pictures} picture${c.pictures > 1 ? "s" : ""}` : ""}</div>
       <div class="muted lastmsg">${lastLine}</div>
       <div class="actions"><button class="ghost small" data-readconv="${esc(c.id)}">Read chat</button>
         ${group && c.active ? `<button class="ghost small" data-addto="${esc(c.id)}">Add someone</button>` : ""}
-        ${(group && c.active) || c.kind === "kids" ? `<button class="ghost small" data-rename="${esc(c.id)}" data-name="${esc(c.named ? c.title : "")}">Rename</button>` : ""}</div>
+        ${(group && c.active) || c.kind === "kids" ? `<button class="ghost small" data-rename="${esc(c.id)}" data-name="${esc(c.named ? c.title : "")}">Rename</button>` : ""}
+        ${c.started && c.active ? `<button class="ghost small" data-endgroup="${esc(c.id)}" data-name="${esc(c.title)}">End group</button>` : ""}</div>
       ${(c.members || []).length ? `<div class="chips">${c.members.map((m) => `<span class="chip">${esc(m.name)} <button class="ghost small" data-unmember="${esc(c.id)}|${m.kind}|${esc(m.who)}" title="Take ${esc(m.name)} out of this chat">×</button></span>`).join("")}</div>` : ""}</li>`;
   }).join("") || `<li class="muted">No chats yet.</li>`;
 
@@ -852,13 +855,30 @@ async function loadInvites() {
   if (K) $("#inviteKid").value = K;
 
   const panel = document.querySelector('[data-panel="messages"]');
-  panel.querySelectorAll("[data-copy]").forEach((b) => (b.onclick = async () => { b.textContent = (await copyText(b.dataset.copy)) ? "Copied" : "Couldn't copy: press and hold the link"; }));
+  panel.querySelectorAll("#invites [data-copy]").forEach((b) => (b.onclick = async () => { b.textContent = (await copyText(b.dataset.copy)) ? "Copied" : "Couldn't copy: press and hold the link"; }));
   panel.querySelectorAll("[data-readconv]").forEach((b) => (b.onclick = () => {
     if (wide.matches) { if (!document.body.classList.contains("chat-open")) $('[data-panel="chat"] > .title').click(); }
     else window.scrollTo(0, 0);
     switchConv(b.dataset.readconv);
   }));
   panel.querySelectorAll("[data-addto]").forEach((b) => (b.onclick = () => addToChat(chats.convs.find((c) => c.id === b.dataset.addto), live).catch(oops)));
+  panel.querySelectorAll("[data-endgroup]").forEach((b) => (b.onclick = async () => {
+    if (!await sheet({ title: `End ${b.dataset.name}?`, text: "Nobody can write in it any more and it leaves the kids' PCs and their friends' pages. You can still read it here.", ok: "End group", kind: "bad" })) return;
+    try { await api(`/api/parent/groups/${encodeURIComponent(b.dataset.endgroup)}`, { method: "DELETE" }); } catch (err) { return oops(err); }
+    loadInvites(); loadConvs().catch(() => {});
+  }));
+
+  // Family members outside the house: their links and the groups they are in.
+  $("#relatives").innerHTML = rel.map((r) => `<li><div class="split"><span><b>${esc(r.name)}</b></span><span class="muted">since ${esc(ago(r.added))}</span></div>
+      <div class="muted">${r.groups.length ? `In ${esc(r.groups.join(", "))}` : "Not in a group yet: start one above."}${r.last_message ? ` · last wrote ${esc(ago(r.last_message))}` : ""}</div>
+      <div class="actions"><button class="small" data-copy="${esc(r.link)}">Copy link</button>
+        <button class="ghost small" data-revoke="${esc(r.code)}" data-name="${esc(r.name)}">Revoke</button></div></li>`).join("")
+    || `<li class="muted">No family members yet. Add one below, then put them in a group.</li>`;
+  panel.querySelectorAll("#relatives [data-copy]").forEach((b) => (b.onclick = async () => { b.textContent = (await copyText(b.dataset.copy)) ? "Copied" : "Couldn't copy: press and hold the link"; }));
+  panel.querySelectorAll("#relatives [data-revoke]").forEach((b) => (b.onclick = async () => {
+    if (!await sheet({ title: `Revoke ${b.dataset.name}'s link?`, text: "The link stops working straight away and they leave every group. You can still read what they wrote.", ok: "Revoke", kind: "bad" })) return;
+    await api(`/api/parent/invites/${b.dataset.revoke}`, { method: "DELETE" }); loadInvites();
+  }));
   panel.querySelectorAll("[data-rename]").forEach((b) => (b.onclick = async () => {
     const name = await sheet({ title: "Name this chat", text: "Everyone in it sees the new name. Leave it empty to go back to the list of names.",
       input: { value: b.dataset.name, placeholder: "Minecraft crew" }, ok: "Save" });
@@ -871,7 +891,7 @@ async function loadInvites() {
     if (!await sheet({ title: "Take them out of this chat?", text: "They stop seeing it straight away. Their own chats aren't touched.", ok: "Take out", kind: "bad" })) return;
     await api(`/api/parent/chats/${encodeURIComponent(conv)}/members/${kind}/${encodeURIComponent(who)}`, { method: "DELETE" }); loadInvites();
   }));
-  panel.querySelectorAll("[data-revoke]").forEach((b) => (b.onclick = async () => {
+  panel.querySelectorAll("#invites [data-revoke]").forEach((b) => (b.onclick = async () => {
     if (!await sheet({ title: `Revoke ${b.dataset.name}'s link?`, text: "The link stops working straight away, they are dropped from a call they are in, and their chat ends. You can still read it.", ok: "Revoke", kind: "bad" })) return;
     await api(`/api/parent/invites/${b.dataset.revoke}`, { method: "DELETE" }); loadInvites();
   }));
@@ -879,16 +899,46 @@ async function loadInvites() {
   if (clr) clr.onclick = async () => { await api("/api/parent/history/invites", { method: "DELETE" }); loadInvites(); };
 }
 
-// Add a kid at home or another approved friend to a friend's chat.
-async function addToChat(c, friends) {
+// Everyone a parent may put in a group: the kids, the parents, family members with a link, approved friends.
+function groupChoices(skip = new Set()) {
+  const P = msgState.people || { friends: [], relatives: [], parents: [], me: "" };
+  return [
+    ...state.kids.map((k) => ({ kind: "kid", who: k.id, label: k.name, head: "Kids" })),
+    ...P.parents.map((n) => ({ kind: "parent", who: n, label: n === P.me ? `${n} (you)` : n, head: "Parents" })),
+    ...P.relatives.map((r) => ({ kind: "relative", who: r.code, label: r.name, head: "Family members" })),
+    ...P.friends.map((f) => ({ kind: "friend", who: f.code, label: `${f.friend_name} (${kidName(f.kid_id)}'s friend)`, head: "Approved friends" })),
+  ].filter((x) => !skip.has(`${x.kind}|${x.who}`));
+}
+function pickHtml(choices, type, checked = () => false) {
+  let head = "";
+  return choices.map((x, i) => (x.head !== head ? `<div class="pickhead">${esc((head = x.head))}</div>` : "") +
+    `<label class="pick"><input type="${type}" name="addwho" value="${i}" ${checked(x, i) ? "checked" : ""}><span>${esc(x.label)}</span></label>`).join("");
+}
+
+// A new group: a name and who is in it.
+$("#newGroup").onclick = async () => {
+  if (!msgState.people) await loadInvites();
+  const choices = groupChoices(), box = $("#addPick");
+  box.innerHTML = pickHtml(choices, "checkbox", (x) => x.kind === "kid" && (!msgState.kid || x.who === msgState.kid));
+  box.hidden = false;
+  const name = await sheet({ title: "New group chat", text: "Pick at least one kid and anyone else. Friends and family members need their own link first (below). You can write in it if you put yourself in.",
+    input: { placeholder: "Group name (optional), e.g. Minecraft crew" }, ok: "Start group" });
+  box.hidden = true;
+  if (name === null) return;
+  const members = [...box.querySelectorAll("input:checked")].map((i) => choices[+i.value]).map(({ kind, who }) => ({ kind, who }));
+  try { await api("/api/parent/groups", { method: "POST", body: { name, members } }); } catch (err) { return oops(err); }
+  loadInvites(); loadConvs().catch(() => {});
+};
+
+// Add someone to a group, or to a friend's chat (which makes it a group).
+async function addToChat(c) {
   if (!c) return;
-  const inIt = new Set([...(c.kid_ids || []), ...(c.members || []).map((m) => m.who)]);
-  const own = friends.find((f) => f.conv === c.id);
-  const choices = [...state.kids.filter((k) => !inIt.has(k.id)).map((k) => ({ kind: "kid", who: k.id, label: k.name })),
-    ...friends.filter((f) => f.conv !== c.id && !inIt.has(f.code) && (!own || f.code !== own.code)).map((f) => ({ kind: "friend", who: f.code, label: `${f.friend_name} (${kidName(f.kid_id)}'s friend)` }))];
-  if (!choices.length) return sheet({ title: "Nobody else to add", text: "Everyone at home and every approved friend is already in this chat. Invite a friend first to add them.", cancel: "" });
+  const own = (msgState.people.friends || []).find((f) => f.conv === c.id);
+  const skip = new Set([...(c.members || []).map((m) => `${m.kind}|${m.who}`), ...(c.started ? [] : (c.kid_ids || []).map((k) => `kid|${k}`)), own ? `friend|${own.code}` : ""]);
+  const choices = groupChoices(skip);
+  if (!choices.length) return sheet({ title: "Nobody else to add", text: "Everyone at home, every family member and every approved friend is already in this chat. Invite a friend or add a family member first.", cancel: "" });
   const box = $("#addPick");
-  box.innerHTML = choices.map((x, i) => `<label class="pick"><input type="radio" name="addwho" value="${i}" ${i ? "" : "checked"}><span>${esc(x.label)}</span></label>`).join("");
+  box.innerHTML = pickHtml(choices, "radio", (x, i) => !i);
   box.hidden = false;
   const ok = await sheet({ title: `Add someone to ${c.title}`, text: "They see what is said from now on, not what was said before. You can take them out again.", ok: "Add" });
   box.hidden = true;
@@ -897,6 +947,15 @@ async function addToChat(c, friends) {
   try { await api(`/api/parent/chats/${encodeURIComponent(c.id)}/members`, { method: "POST", body: { kind: x.kind, who: x.who } }); } catch (err) { return oops(err); }
   loadInvites(); loadConvs().catch(() => {});
 }
+$("#relativeForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const name = new FormData(e.target).get("name").trim();
+  let made;
+  try { made = await api("/api/parent/relatives", { method: "POST", body: { name } }); } catch (err) { return oops(err); }
+  e.target.reset(); loadInvites();
+  sheet({ title: `${name}'s link is ready`, text: "Copy it from the list and send it to them. Then put them in a group (New group chat, or Add someone on a group).", cancel: "" });
+  return made;
+};
 $("#inviteForm").onsubmit = async (e) => {
   e.preventDefault();
   const f = new FormData(e.target), names = [...new Set(f.get("friend_name").split(/[,\n]/).map((n) => n.trim()).filter(Boolean))].slice(0, 10);
@@ -1546,10 +1605,11 @@ function switchConv(conv) {
   chat.conv = conv; chat.last = 0; chat.started = false;
   $("#chatLog").innerHTML = "";
   const c = chat.convs.find((x) => x.id === conv);
-  const family = conv === "family";
-  $("#chatForm").hidden = !family;
+  const family = conv === "family", canWrite = family || !!(c && c.can_send);
+  $("#chatForm").hidden = !canWrite;
   $("#chatNote").hidden = family;
   $("#chatNote").textContent = conv === "shared" ? "Every picture and link sent in any chat, newest first. Tap a picture to see it full size."
+    : c && canWrite ? `${c.who}: ${(c.people || []).join(", ")}. You're in this group. Remove a message to hide it from the others.`
     : c ? `${c.who}. You can read this chat; ${c.kind === "kids" ? "only the kids at home write in it" : c.kind === "group" ? `only ${(c.people || []).join(", ")} write in it` : "only the kid and the friend write in it"}. Remove a message to hide it from them.` : "";
   chatSeen();
   loadChat().catch(oops);
@@ -1578,7 +1638,7 @@ function msgHtml(m) {
     m.held && !m.removed ? `<span class="flag">Held by the picture check: the kids can't see it</span><button type="button" data-release="${m.id}">Let it through</button>` : "",
     m.removed ? `<span>Removed by ${esc(m.removed_by)}. Hidden from the kids.</span>` : !m.mine ? `<button type="button" data-remove="${m.id}">Remove</button>` : ""].filter(Boolean).join("");
   return `<div class="msg ${m.mine ? "mine" : ""} ${m.kid_id ? "kid" : ""} ${m.friend ? "friend" : ""} ${m.removed ? "removed" : ""} ${m.flagged ? "flagged" : ""}" data-mid="${m.id}">
-    ${m.mine ? "" : `<div class="who">${esc(m.sender)}${m.friend ? " (friend)" : ""}</div>`}<div class="bubble">${pic}${words}</div>
+    ${m.mine ? "" : `<div class="who">${esc(m.sender)}${m.friend ? " (friend)" : m.relative ? " (family)" : ""}</div>`}<div class="bubble">${pic}${words}</div>
     <div class="when">${esc(new Date(m.at).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }))}</div>${tools ? `<div class="tools">${tools}</div>` : ""}</div>`;
 }
 function wireRemove(root, after = reloadChat) {
@@ -1632,7 +1692,7 @@ $("#chatForm").onsubmit = async (e) => {
   const text = input.value.trim();
   if (!text) return;
   input.value = "";
-  try { await api("/api/parent/chat", { method: "POST", body: { text } }); } catch (err) { input.value = text; oops(err); }
+  try { await api("/api/parent/chat", { method: "POST", body: { text, conv: chat.conv } }); } catch (err) { input.value = text; oops(err); }
   loadChat().catch(() => {});
 };
 $("#chatPic").onchange = async (e) => {
@@ -1643,7 +1703,7 @@ $("#chatPic").onchange = async (e) => {
   if (file.type.startsWith("video/")) {
     if (file.size > 100 * 1024 * 1024) return oops(new Error("That video is too big. Videos can be up to 30 seconds."));
     try {
-      const r = await fetch(`/api/parent/chat/video?text=${encodeURIComponent(text)}`, { method: "POST", credentials: "same-origin", body: file });
+      const r = await fetch(`/api/parent/chat/video?text=${encodeURIComponent(text)}&conv=${encodeURIComponent(chat.conv)}`, { method: "POST", credentials: "same-origin", body: file });
       if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
       $("#chatForm").text.value = "";
     } catch (err) { return oops(err); }
@@ -1651,7 +1711,7 @@ $("#chatPic").onchange = async (e) => {
   }
   if (file.size > 15 * 1024 * 1024) return oops(new Error("That picture is too big. Try a smaller one."));
   const data = await new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = bad; r.readAsDataURL(file); });
-  try { await api("/api/parent/chat/picture", { method: "POST", body: { data, text } }); $("#chatForm").text.value = ""; } catch (err) { return oops(err); }
+  try { await api("/api/parent/chat/picture", { method: "POST", body: { data, text, conv: chat.conv } }); $("#chatForm").text.value = ""; } catch (err) { return oops(err); }
   loadChat().catch(() => {});
 };
 

@@ -2101,7 +2101,7 @@ class InviteIn(BaseModel):
 
 @app.get("/api/parent/invites")
 def parent_invites(parent: str = Depends(current_parent), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
-    rows = db.q("SELECT * FROM invites ORDER BY created_at DESC")
+    rows = db.q("SELECT * FROM invites WHERE kind='friend' ORDER BY created_at DESC")   # family members: /api/parent/relatives
     for r in rows:
         r["link"] = f"{settings.livekit.public_join_base}/join/{r['code']}"
     return rows
@@ -2154,6 +2154,8 @@ def voice_join(code: str, db: DB = Depends(get_db), settings: Settings = Depends
         # TODO(discord_oauth): redirect the friend's parent through Discord OAuth, store their
         # Discord user id in invites.verified_by, then allow joining. Not built yet.
         raise HTTPException(403, "A parent needs to confirm this invite first.")
+    if (inv.get("kind") or "friend") == "relative":
+        raise HTTPException(403, "Calls aren't on for family member links yet. Messages work below.")
     kid = kid_or_404(settings, inv["kid_id"])
     room = f"room-{kid.id}"
     db.x("INSERT INTO events(kid_id,kind,detail,at) VALUES(?,?,?,?)",

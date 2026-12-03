@@ -35,6 +35,11 @@ public partial class MainWindow
                 _conv = "friend-demo";
                 ToggleChat(this, new RoutedEventArgs());
                 break;
+            case "chat-group":    // a group a parent made: the brothers, two friends and Grandma
+                await PollConvsAsync();
+                _conv = "group-demo";
+                ToggleChat(this, new RoutedEventArgs());
+                break;
             case "power":
                 OpenPower(this, new RoutedEventArgs());
                 break;

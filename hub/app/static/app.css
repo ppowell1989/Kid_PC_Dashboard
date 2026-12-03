@@ -585,7 +585,9 @@ button.linkish { display: block; margin: 10px auto 0; }
 /* Messages: chats list, add-someone picker */
 .list.chats .lastmsg { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .list.chats .chips .chip button { padding: 0 4px; min-height: 0; margin-left: 2px; }
-.addpick { display: grid; gap: 6px; margin: 6px 0 12px; max-height: 260px; overflow: auto; }
+.addpick { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 6px; margin: 6px 0 12px; max-height: 320px; overflow: auto; }
+.addpick .pickhead { flex-basis: 100%; }
+.addpick .pickhead { font-size: .78rem; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; color: var(--muted, #6b7280); margin-top: 6px; }
 #msgWho { margin: 4px 0 8px; }
 
 /* A stuck install: the store's own log lines, folded away */

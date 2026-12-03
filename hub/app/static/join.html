@@ -127,8 +127,17 @@ async function loadChat() {
   if (!j) return;
   if (!j.on) { $("#chatBox").hidden = true; return; }
   $("#chatBox").hidden = false;
-  if (!room) $("#title").textContent = `Voice and chat with ${j.kid_name}`;
-  $("#fwho").textContent = `${j.kid_name}'s parents can read these messages and see every picture, video and link.`;
+  if (j.relative) {   // a family member's link: text chat in the groups a parent made, no calls
+    document.title = "Family chat";
+    $("#title").textContent = `Hi ${j.friend_name}!`;
+    for (const id of ["#join", "#mute", "#leave", "#people"]) $(id).hidden = true;
+    $("#status").textContent = "Chat with the family here. Keep this page bookmarked.";
+    $("#hint").textContent = "A parent made this link for you and can switch it off at any time.";
+  } else if (!room) $("#title").textContent = `Voice and chat with ${j.kid_name}`;
+  $("#fwho").textContent = j.relative ? "The kids' parents can read these messages and see every picture, video and link."
+    : `${j.kid_name}'s parents can read these messages and see every picture, video and link.`;
+  $("#fform").hidden = j.relative && !(j.convs || []).length;
+  if (j.relative && !(j.convs || []).length) { $("#flog").innerHTML = `<p class="muted">You're not in a chat yet. A parent will add you to one.</p>`; return; }
   $("#fpicbtn").hidden = !j.pictures && !j.videos;
   chat.videos = j.videos;
   $("#fpic").accept = [j.pictures ? "image/*" : "", j.videos ? "video/*" : ""].filter(Boolean).join(",");

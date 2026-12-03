@@ -134,13 +134,15 @@ public static class Json
 public sealed record ChatMessage(long Id, string Sender,
     [property: JsonPropertyName("kid_id")] string? KidId, string Text, string At, bool Mine,
     string Conv = "family", bool Friend = false, bool Picture = false, List<string>? Links = null, bool Removed = false,
-    bool Video = false);   // a clip up to 30 s: Picture is its first frame; fetch the MP4 with "chat_video_get"
+    bool Video = false,    // a clip up to 30 s: Picture is its first frame; fetch the MP4 with "chat_video_get"
+    bool Relative = false);   // a family member from outside the house (Grandma) wrote it from their link
 
-/// <summary>A conversation the kid can open: the family chat, his brothers, or one invited friend.</summary>
+/// <summary>A conversation the kid can open: the family chat, his brothers, one invited friend, or a group a parent
+/// made (Kind "group"; People = everyone else in it: brothers, friends, family members, a parent).</summary>
 public sealed record ChatConv(string Id, string Title, string Kind,
     [property: JsonPropertyName("last_id")] long LastId,
     [property: JsonPropertyName("last_other_id")] long LastOtherId,
-    [property: JsonPropertyName("can_send")] bool CanSend, string Note = "");
+    [property: JsonPropertyName("can_send")] bool CanSend, string Note = "", List<string>? People = null);
 
 public sealed record ChatList(List<ChatConv> Convs, bool Pictures, bool Links, bool Videos = false);
 
