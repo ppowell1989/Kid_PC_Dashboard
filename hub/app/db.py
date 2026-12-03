@@ -263,6 +263,18 @@ CREATE TABLE IF NOT EXISTS chat_groups (     -- a group chat a parent started (s
     ended      INTEGER NOT NULL DEFAULT 0,      -- 1 = a parent ended it: nobody can write, parents can still read it
     ended_at   TEXT DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS chat_group_asks (  -- a kid asking for a group chat; a parent says yes (the group is made) or no
+    id         INTEGER PRIMARY KEY,
+    kid_id     TEXT NOT NULL,
+    name       TEXT NOT NULL DEFAULT '',
+    members    TEXT NOT NULL DEFAULT '[]',     -- JSON [{kind, who}] the hub resolved from what he picked (never shown to the PC)
+    note       TEXT DEFAULT '',
+    state      TEXT NOT NULL DEFAULT 'pending',   -- pending / approved / declined
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    decided_by TEXT DEFAULT '',
+    decided_at TEXT DEFAULT '',
+    group_id   TEXT DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS chat_names (      -- a parent's name for a chat ("Minecraft crew")
     conv TEXT PRIMARY KEY,
     name TEXT NOT NULL

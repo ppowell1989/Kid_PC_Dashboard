@@ -40,6 +40,12 @@ public partial class MainWindow
                 _conv = "group-demo";
                 ToggleChat(this, new RoutedEventArgs());
                 break;
+            case "chat-ask-group":   // he asks for a new group: some people picked, one ask already waiting
+                await PollConvsAsync();
+                ToggleChat(this, new RoutedEventArgs());
+                await Task.Delay(300);
+                ShowGroupAsk(["kid:barrett", "friend:b", "relative:d"], "Minecraft weekend");
+                break;
             case "power":
                 OpenPower(this, new RoutedEventArgs());
                 break;

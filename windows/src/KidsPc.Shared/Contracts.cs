@@ -144,7 +144,15 @@ public sealed record ChatConv(string Id, string Title, string Kind,
     [property: JsonPropertyName("last_other_id")] long LastOtherId,
     [property: JsonPropertyName("can_send")] bool CanSend, string Note = "", List<string>? People = null);
 
-public sealed record ChatList(List<ChatConv> Convs, bool Pictures, bool Links, bool Videos = false);
+public sealed record ChatList(List<ChatConv> Convs, bool Pictures, bool Links, bool Videos = false,
+    [property: JsonPropertyName("group_people")] List<GroupPerson>? GroupPeople = null,
+    [property: JsonPropertyName("group_asks")] List<GroupAsk>? GroupAsks = null);
+
+/// <summary>Someone he may ask to have in a group chat. Ref is the hub's handle for them (never a friend's invite code).</summary>
+public sealed record GroupPerson(string Ref, string Name, string Kind);
+
+/// <summary>A group chat he asked for: State is pending, approved or declined.</summary>
+public sealed record GroupAsk(long Id, string Name, string State, List<string>? People = null);
 
 public sealed record ChatPicture(string Data);
 

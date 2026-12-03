@@ -72,11 +72,11 @@ async function refresh() {
   showApp();
   state.kids = o.kids; state.overview = o;
   const pending = o.kids.reduce((n, k) => n + k.pending, 0), stuck = o.kids.reduce((x, k) => x + ((k.installs || {}).needs || 0), 0);
-  const held = o.held_pictures || 0;
-  $("#reqCount").textContent = pending + stuck + held || "";
+  const held = o.held_pictures || 0, groups = o.group_asks || 0;
+  $("#reqCount").textContent = pending + stuck + held + groups || "";
   // One strip for everything waiting on a parent. The details live in Requests only.
-  $("#needs").innerHTML = pending + stuck + held ? `<button class="card needs" data-go="requests"><b>Needs you</b><span>${[
-      pending ? `${pending} request${pending > 1 ? "s" : ""} from the kids` : "", held ? `${held} held picture${held > 1 ? "s" : ""}` : "", stuck ? `${stuck} stuck install${stuck > 1 ? "s" : ""}` : ""]
+  $("#needs").innerHTML = pending + stuck + held + groups ? `<button class="card needs" data-go="requests"><b>Needs you</b><span>${[
+      pending ? `${pending} request${pending > 1 ? "s" : ""} from the kids` : "", groups ? `${groups} group chat${groups > 1 ? "s" : ""} to OK` : "", held ? `${held} held picture${held > 1 ? "s" : ""}` : "", stuck ? `${stuck} stuck install${stuck > 1 ? "s" : ""}` : ""]
       .filter(Boolean).join(" · ")}</span><span class="go">Open Requests</span></button>` : "";
   const html = o.kids.map((k) => {
     const t = k.time, total = t.allowance + t.granted, left = total ? Math.max(0, Math.min(100, (t.minutes_left / total) * 100)) : 0;
@@ -207,11 +207,32 @@ async function loadHeld() {
   }));
   wireRemove($("#heldBox"), () => { loadHeld(); refresh().catch(() => {}); });
 }
+// A kid asked for a group chat: who he picked, then Start it (optionally without some of them) or Decline.
+async function loadGroupAsks() {
+  const asks = await api("/api/parent/group-asks");
+  $("#groupAsks").innerHTML = asks.map((a) => `<div class="card req" data-ask="${a.id}"><div class="who">${esc(a.kid_name)} asks for a group chat</div>
+    <div class="what">${esc(a.name || "A new group")}</div>${a.note ? `<div class="note">"${esc(a.note)}"</div>` : ""}
+    <div class="muted">Tap someone to leave them out.</div>
+    <div class="addpick">${a.members.map((m, i) => `<label class="pick"><input type="checkbox" value="${i}" checked ${m.kind === "kid" && m.who === a.kid_id ? "disabled" : ""}><span>${esc(m.name)}${m.kind === "friend" ? " (friend)" : m.kind === "relative" ? " (family)" : ""}</span></label>`).join("")}</div>
+    <div class="muted">${esc(localTime(a.created_at))}</div>
+    <div class="actions even"><button class="good" data-askok="${a.id}">Start the group</button><button class="bad" data-askno="${a.id}">Decline</button></div></div>`).join("");
+  $("#groupAsks").querySelectorAll("[data-askok]").forEach((b) => (b.onclick = async () => {
+    const a = asks.find((x) => x.id === +b.dataset.askok), card = b.closest("[data-ask]");
+    const members = [...card.querySelectorAll("input:checked")].map((i) => a.members[+i.value]).map(({ kind, who }) => ({ kind, who }));
+    try { await api(`/api/parent/group-asks/${a.id}/approve`, { method: "POST", body: { members } }); } catch (err) { return oops(err); }
+    loadGroupAsks(); refresh().catch(() => {}); loadConvs().catch(() => {});
+  }));
+  $("#groupAsks").querySelectorAll("[data-askno]").forEach((b) => (b.onclick = async () => {
+    try { await api(`/api/parent/group-asks/${b.dataset.askno}/decline`, { method: "POST" }); } catch (err) { return oops(err); }
+    loadGroupAsks(); refresh().catch(() => {});
+  }));
+}
 const convTitle = (id) => id === "family" ? "the family chat" : id === "kids" ? "Kids at home" : ((chat.convs.find((c) => c.id === id) || {}).title || "a friend's chat");
 async function loadRequests() {
   loadStuck().catch(() => { $("#stuck").innerHTML = ""; });
   loadBuying().catch(() => { $("#buyingBox").innerHTML = ""; });
   loadHeld().catch(() => { $("#heldBox").innerHTML = ""; });
+  loadGroupAsks().catch(() => { $("#groupAsks").innerHTML = ""; });
   const [reqs, games] = await Promise.all([api("/api/parent/requests"), api("/api/parent/games")]);
   state.shownSig = "";   // the next check takes the page as it is now
   $("#requests").innerHTML = reqs.length ? reqs.map((r) => {
@@ -232,7 +253,7 @@ async function loadRequests() {
       ${paid}${r.note ? `<div class="note">"${esc(r.note)}"</div>` : ""}
       <div class="muted">${esc(localTime(r.created_at))}</div>${gamePick}
       <div class="actions even">${actions}<button class="bad" data-decide="${r.id}" data-ok="0">Decline</button></div></div>`;
-  }).join("") : `<p class="muted">No requests waiting. When a kid asks for more time, a game or a site, it shows here.</p>`;
+  }).join("") : `<p class="muted">No time, game or site requests waiting. When a kid asks for one, it shows here.</p>`;
   // Fill each game request with matches from every store and preselect the best one.
   reqs.filter((r) => r.kind === "game").forEach(async (r) => {
     const group = $(`[data-steamfor="${r.id}"]`), sel = $(`[data-gamefor="${r.id}"]`), img = $(`[data-artfor="${r.id}"]`);

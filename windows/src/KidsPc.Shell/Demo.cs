@@ -21,7 +21,7 @@ internal sealed class PipeHelper : IHelper
 /// <summary>
 /// Stand-in helper for "KidsPcShell.exe --demo &lt;scene&gt;": canned data, no hub, no helper, nothing launches.
 /// Used by windows\tests\Screenshots.ps1 so every screen of the design can be looked at on real Windows pixels.
-/// Scenes: home, catalogue, ask (with "Use my points"), ask-short (not enough points), chat, chat-friend, chat-group, voice, family, warning, lock, themes, power. Add "--theme &lt;id&gt;" to see one in another look.
+/// Scenes: home, catalogue, ask (with "Use my points"), ask-short (not enough points), chat, chat-friend, chat-group, chat-ask-group, voice, family, warning, lock, themes, power. Add "--theme &lt;id&gt;" to see one in another look.
 /// </summary>
 internal sealed class DemoHelper(string scene) : IHelper
 {
@@ -68,10 +68,13 @@ internal sealed class DemoHelper(string scene) : IHelper
                 new("friend-demo", "Max", "friend", 25, 25, scene != "lock", scene == "lock" ? "Off while the PC is locked" : ""),
                 new("group-demo", "Minecraft crew", "group", 35, 35, scene != "lock", scene == "lock" ? "Off while the PC is locked" : "",
                     ["Barrett", "Max", "Leo", "Grandma"]),
-            ], true, true, true),
+            ], true, true, true,
+            [new("kid:barrett", "Barrett", "kid"), new("parent:Mom", "Mom", "parent"), new("parent:Dad", "Dad", "parent"),
+             new("friend:a", "Max", "friend"), new("friend:b", "Sam", "friend"), new("friend:c", "Leo", "friend"), new("relative:d", "Grandma", "relative")],
+            scene == "chat-ask-group" ? new List<GroupAsk> { new(1, "Castle builders", "pending", ["Barrett", "Max"]) } : null),
             "chat" => req.Detail == "0" ? Chat(req.Ref ?? "family") : new List<ChatMessage>(),
             "chat_picture_get" => new ChatPicture(DemoPicture()),
-            "chat_send" or "chat_picture" => new { sent = true },
+            "chat_send" or "chat_picture" or "chat_group_ask" => new { sent = true },
             "install" => new InstallResult("none", null, "Demo mode: nothing was installed."),
             "voice_token" or "family_voice_token" => scene is "voice" or "family" ? new VoiceToken("demo", "demo", "demo") : throw new HelperSaidNo("Voice chat is off in demo mode."),
             _ => null,

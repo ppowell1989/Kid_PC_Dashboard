@@ -89,7 +89,7 @@ public partial class MainWindow
 
     private async Task PollChatAsync()
     {
-        if (_chatBusy) return;
+        if (_chatBusy || _askingGroup) return;   // the group-ask form is showing where the messages go
         _chatBusy = true;
         var conv = _conv;
         try
@@ -131,14 +131,14 @@ public partial class MainWindow
     private string _pillSig = "";
     private void BuildConvPills()
     {
-        var sig = string.Join("|", _convs.Select(c => $"{c.Id}:{c.Title}:{Unread(c)}:{c.Id == _conv}"));
+        var sig = string.Join("|", _convs.Select(c => $"{c.Id}:{c.Title}:{Unread(c)}:{c.Id == _conv && !_askingGroup}")) + $"|ask:{CanAskGroup}:{_askingGroup}";
         if (sig == _pillSig) return;
         _pillSig = sig;
         ChatConvs.Children.Clear();
-        ChatConvs.Visibility = _convs.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+        ChatConvs.Visibility = _convs.Count > 1 || CanAskGroup ? Visibility.Visible : Visibility.Collapsed;
         foreach (var c in _convs)
         {
-            var on = c.Id == _conv;
+            var on = c.Id == _conv && !_askingGroup;
             var row = new StackPanel { Orientation = Orientation.Horizontal };
             row.Children.Add(new TextBlock { Text = c.Title, VerticalAlignment = VerticalAlignment.Center });
             if (Unread(c))
@@ -157,11 +157,13 @@ public partial class MainWindow
             b.Click += async (_, _) => await SwitchConvAsync((string)b.Tag);
             ChatConvs.Children.Add(b);
         }
+        if (CanAskGroup) ChatConvs.Children.Add(GroupAskPill());
     }
 
     private async Task SwitchConvAsync(string conv)
     {
-        if (conv == _conv && ChatLog.Children.Count > 0) return;
+        if (conv == _conv && ChatLog.Children.Count > 0 && !_askingGroup) return;
+        _askingGroup = false;
         _conv = conv;
         _chatLast = 0;
         ChatLog.Children.Clear();
@@ -178,6 +180,13 @@ public partial class MainWindow
     private void UpdateComposer()
     {
         var c = CurrentConv;
+        if (_askingGroup)
+        {
+            ChatTitle.Text = "New group";
+            ChatWho.Text = "Mom and Dad can read every chat, groups too.";
+            ChatBox.IsEnabled = ChatSendButton.IsEnabled = ChatPictureButton.IsEnabled = false;
+            return;
+        }
         ChatTitle.Text = c.Kind switch { "family" => "Family chat", "group" => c.Title, _ => $"Chat with {c.Title}" };
         ChatWho.Text = c.Kind switch
         {

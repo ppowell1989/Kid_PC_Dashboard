@@ -945,7 +945,8 @@ def parent_overview(parent: str = Depends(current_parent), db: DB = Depends(get_
                                     (kid.id, rules.day_key(rules.local_now(settings.timezone))))["n"],
         })
     held = db.one("SELECT COUNT(*) n FROM chat WHERE held!='' AND removed_by=''")["n"]
-    return {"parent": parent, "kids": out, "decisions": settings.decisions.model_dump(), "builds": updates.pipeline(), "held_pictures": held}
+    return {"parent": parent, "kids": out, "decisions": settings.decisions.model_dump(), "builds": updates.pipeline(), "held_pictures": held,
+            "group_asks": db.one("SELECT COUNT(*) n FROM chat_group_asks WHERE state='pending'")["n"]}
 
 
 def install_counts(pc: dict) -> dict:
