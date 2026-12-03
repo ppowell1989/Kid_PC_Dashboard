@@ -46,7 +46,55 @@ public static class Epic
     /// <summary>The launcher's list of finished installs: {"InstallationList":[{"InstallLocation","AppName",...}]}.</summary>
     public static string LauncherInstalledDat => Path.Combine(CommonData, "Epic", "UnrealEngineLauncher", "LauncherInstalled.dat");
 
-    private static string App(string appName) => Uri.EscapeDataString(appName);
+    /// <summary>Namespace and catalogue id of the games the hub offers by name, for when the launcher's library cache
+    /// doesn't have them yet. From Legendary's metadata for each game (Fall Guys checked 2026-12-03).</summary>
+    private static readonly Dictionary<string, (string Ns, string Item)> Known = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Fortnite"] = ("fn", "4fe75bbc5a674f4f9b356b5c90567da5"),
+        ["Sugar"] = ("9773aa1aa54f4f7b80e44bef04986cea", "530145df28a24424923f5828cc9031a1"),
+        ["0a2d9f6403244d12969e11da6713137b"] = ("50118b7f954e450f8823df1614b24e80", "38ec4849ea4f4de6aa7b6fb0f2d278e1"),   // Fall Guys
+    };
+
+    private static (DateTime Stamp, Dictionary<string, (string Ns, string Item)> Map) _cache = (DateTime.MinValue, new());
+
+    /// <summary>App name -> (namespace, catalogue id) for every game in the launcher's library cache (catcache.bin).</summary>
+    private static Dictionary<string, (string Ns, string Item)> CachedIds()
+    {
+        try
+        {
+            var stamp = File.Exists(CatalogCache) ? File.GetLastWriteTimeUtc(CatalogCache) : DateTime.MinValue;
+            if (stamp == _cache.Stamp) return _cache.Map;
+            var map = new Dictionary<string, (string Ns, string Item)>(StringComparer.OrdinalIgnoreCase);
+            if (stamp != DateTime.MinValue)
+            {
+                var json = System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(File.ReadAllText(CatalogCache).Trim()));
+                using var doc = System.Text.Json.JsonDocument.Parse(json);
+                foreach (var item in doc.RootElement.EnumerateArray())
+                {
+                    var ns = item.TryGetProperty("namespace", out var n) ? n.GetString() ?? "" : "";
+                    var id = item.TryGetProperty("id", out var i) ? i.GetString() ?? "" : "";
+                    if (!IsAppName(ns) || !IsAppName(id) || !item.TryGetProperty("releaseInfo", out var rel) || rel.ValueKind != System.Text.Json.JsonValueKind.Array) continue;
+                    foreach (var ri in rel.EnumerateArray())
+                        if (ri.TryGetProperty("appId", out var a) && a.GetString() is { Length: > 0 } app && IsAppName(app))
+                            map.TryAdd(app, (ns, id));
+                }
+            }
+            _cache = (stamp, map);
+            return map;
+        }
+        catch { return _cache.Map; }
+    }
+
+    /// <summary>The game's part of a launcher link. Epic's own desktop shortcuts name a game as namespace:catalogue
+    /// id:app name, and that is the form its Install box answers to for games named by a 32-character id (Fall Guys
+    /// opened only the launcher's home with its bare app name, on Adam's PC 2026-12-02). Bare name when unknown.</summary>
+    private static string App(string appName)
+    {
+        var ids = CachedIds().TryGetValue(appName, out var c) ? c : Known.TryGetValue(appName, out var k) ? k : default;
+        return ids.Ns is { Length: > 0 }
+            ? $"{Uri.EscapeDataString(ids.Ns)}%3A{Uri.EscapeDataString(ids.Item)}%3A{Uri.EscapeDataString(appName)}"
+            : Uri.EscapeDataString(appName);
+    }
 
     /// <summary>Starts a game through the launcher, which stays in the background (silent=true).</summary>
     public static string LaunchUri(string appName) => $"com.epicgames.launcher://apps/{App(appName)}?action=launch&silent=true";

@@ -148,7 +148,7 @@ $ep = Pipe @{ op = "install"; gameId = $fn.id }
 if ($ep.data.action -eq "wait") {
   Check "install an Epic game without the Epic app -> wait, in plain words" (-not $ep.data.uri -and $ep.data.message -match "Epic Games (is being set up|needs a parent)") ($ep | ConvertTo-Json)
 } else {
-  Check "install an Epic game -> the Epic app's own install link" ($ep.data.uri -eq "com.epicgames.launcher://apps/Fortnite?action=install") ($ep | ConvertTo-Json)
+  Check "install an Epic game -> the Epic app's own install link" ($ep.data.uri -eq "com.epicgames.launcher://apps/fn%3A4fe75bbc5a674f4f9b356b5c90567da5%3AFortnite?action=install") ($ep | ConvertTo-Json)
 }
 $oops = Pipe @{ op = "problem"; detail = "Chrome could not start: The system cannot find the file specified." }
 Check "the shell can report something that would not start" $oops.ok ($oops | ConvertTo-Json)
@@ -315,7 +315,7 @@ if ($LauncherInstall) {
   Check "helper installed the Epic Games app by itself and reported it" ($epApp.state -eq "installed" -and @($epicExes | Where-Object { Test-Path $_ }).Count -gt 0) ($epApp | ConvertTo-Json)
   Check "the Epic games folder is there for the kid's games" (Test-Path "$env:ProgramFiles\Epic Games") ""
   $ep = Pipe @{ op = "install"; gameId = $fn.id }
-  Check "install an Epic game once the Epic app is there -> its install link" ($ep.data.action -eq "uri" -and $ep.data.uri -eq "com.epicgames.launcher://apps/Fortnite?action=install") ($ep | ConvertTo-Json)
+  Check "install an Epic game once the Epic app is there -> its install link" ($ep.data.action -eq "uri" -and $ep.data.uri -eq "com.epicgames.launcher://apps/fn%3A4fe75bbc5a674f4f9b356b5c90567da5%3AFortnite?action=install") ($ep | ConvertTo-Json)
 
   # Minecraft: approving an edition puts Mojang's Minecraft Launcher on the PC, from its Windows installer package.
   $mc = Invoke-RestMethod "$hub/api/parent/games/from-search" -Method Post -WebSession $s -ContentType application/json `
