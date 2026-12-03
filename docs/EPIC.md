@@ -11,7 +11,8 @@ a parent approves a game on the hub, and the kid's PC puts it on by itself.
   records in `C:\ProgramData\Epic`, so the Epic app, which runs as his standard account, can install games
   without asking for an admin password.
 - **Starts the install.** Epic has no way to be told "install this game" from outside. The PC opens the
-  Epic app's own Install box for the game on the kid's screen (`com.epicgames.launcher://apps/<app>?action=install`),
+  Epic app's own Install box for the game on the kid's screen (`com.epicgames.launcher://apps/<namespace>%3A<catalogue id>%3A<app>?action=install`,
+  the form Epic's own desktop shortcuts use; the bare `apps/<app>` form only opened the launcher for Fall Guys),
   and his tile says "Press Install in Epic". One press starts the download. After that the PCs page shows
   progress from the launcher's install record (`C:\ProgramData\Epic\EpicGamesLauncher\Data\Manifests\*.item`).
 - **Easy Anti-Cheat.** Fortnite, Fall Guys and Rocket League use it, and its service needs an admin. Once a
@@ -46,13 +47,16 @@ the PC closes any Epic game a parent hasn't approved, the kid has no tile that o
 (it comes up only when he starts an approved Epic game or the PC opens an Install box), and Epic's own parental
 controls cap the store's ratings and require the PIN to buy.
 
+Games are named in links by namespace, catalogue id and app name. The PC reads these from the launcher's library
+cache, and knows Fortnite, Rocket League and Fall Guys without it (from Legendary's metadata; Fall Guys' app name is
+`0a2d9f6403244d12969e11da6713137b`).
+
 ## Guesses to check on a real PC
 
 Marked `GUESS` in the code. None of these are documented by Epic:
 - the launcher's install record fields, and whether a just-started download sits in `Manifests\Pending`;
 - the sign-in check (`%LOCALAPPDATA%\EpicGamesLauncher\Saved\Config\Windows\GameUserSettings.ini`, `[RememberMe]`);
 - the library cache format (`C:\ProgramData\Epic\EpicGamesLauncher\Data\Catalog\catcache.bin`);
-- Fall Guys' app name (`0a2d9f6403244d12969e11da6713137b`);
 - whether `?action=install` opens the Install box for a game the account doesn't have yet;
 - the Easy Anti-Cheat setup arguments.
 

@@ -58,7 +58,7 @@ BATTLENET_BY_CODE = {g["code"].lower(): g for g in BATTLENET}
 
 # Epic games by their launcher "app name", as in com.epicgames.launcher://apps/<app>?action=launch. These are Epic's
 # own games, which an under-13 (cabined) Epic account may download even before a parent has given consent.
-# Fortnite and Sugar (Rocket League) are long-known app names. GUESS: Fall Guys' id, until a PC reports its library.
+# Fortnite and Sugar (Rocket League) are long-known app names. Fall Guys' id checked against Legendary's metadata (2026-12-03).
 EPIC = [
     {"app": "Fortnite", "title": "Fortnite", "esrb": "T",
      "aliases": ["lego fortnite", "fortnite festival", "rocket racing", "fortnite battle royale"]},
