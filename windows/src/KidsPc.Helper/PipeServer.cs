@@ -139,6 +139,13 @@ public sealed class PipeServer(HttpClient http, DeviceConfig cfg, StateCache cac
                 if (string.IsNullOrWhiteSpace(req.Detail) || req.Detail.Length > 500) return new(false, "Message is empty or too long.");
                 return await HubJson<object>(await http.PostAsJsonAsync("/api/device/chat", new { text = req.Detail, conv = req.Ref ?? "family" }, ct), ct);
 
+            case "chat_group_ask":   // Detail = the people he picked (refs from chat_convs, one per line), Note = a name for the group
+                var refs = (req.Detail ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                if (refs.Length == 0 || refs.Length > 20) return new(false, "Pick who you want in the group.");
+                var gname = (req.Note ?? "").Trim();
+                return await HubJson<object>(await http.PostAsJsonAsync("/api/device/chat/group-ask",
+                    new { name = gname.Length > 40 ? gname[..40] : gname, people = refs }, ct), ct);
+
             case "chat_picture":   // Detail = the picture as base64 (the shell has already made it small), Note = words with it
                 if (string.IsNullOrEmpty(req.Detail) || req.Detail.Length > 21_000_000) return new(false, "That picture is too big. Try a smaller one.");
                 return await HubJson<object>(await http.PostAsJsonAsync("/api/device/chat/picture",

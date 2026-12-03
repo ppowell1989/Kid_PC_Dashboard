@@ -21,7 +21,7 @@ internal sealed class PipeHelper : IHelper
 /// <summary>
 /// Stand-in helper for "KidsPcShell.exe --demo &lt;scene&gt;": canned data, no hub, no helper, nothing launches.
 /// Used by windows\tests\Screenshots.ps1 so every screen of the design can be looked at on real Windows pixels.
-/// Scenes: home, catalogue, ask (with "Use my points"), ask-short (not enough points), chat, chat-friend, voice, family, warning, lock, themes, power. Add "--theme &lt;id&gt;" to see one in another look.
+/// Scenes: home, catalogue, ask (with "Use my points"), ask-short (not enough points), chat, chat-friend, chat-group, chat-ask-group, voice, family, warning, lock, themes, power. Add "--theme &lt;id&gt;" to see one in another look.
 /// </summary>
 internal sealed class DemoHelper(string scene) : IHelper
 {
@@ -66,10 +66,15 @@ internal sealed class DemoHelper(string scene) : IHelper
                 new("family", "Family", "family", 5, 4, true),
                 new("kids", "Barrett", "kids", 12, 12, scene != "lock"),
                 new("friend-demo", "Max", "friend", 25, 25, scene != "lock", scene == "lock" ? "Off while the PC is locked" : ""),
-            ], true, true, true),
+                new("group-demo", "Minecraft crew", "group", 35, 35, scene != "lock", scene == "lock" ? "Off while the PC is locked" : "",
+                    ["Barrett", "Max", "Leo", "Grandma"]),
+            ], true, true, true,
+            [new("kid:barrett", "Barrett", "kid"), new("parent:Mom", "Mom", "parent"), new("parent:Dad", "Dad", "parent"),
+             new("friend:a", "Max", "friend"), new("friend:b", "Sam", "friend"), new("friend:c", "Leo", "friend"), new("relative:d", "Grandma", "relative")],
+            scene == "chat-ask-group" ? new List<GroupAsk> { new(1, "Castle builders", "pending", ["Barrett", "Max"]) } : null),
             "chat" => req.Detail == "0" ? Chat(req.Ref ?? "family") : new List<ChatMessage>(),
             "chat_picture_get" => new ChatPicture(DemoPicture()),
-            "chat_send" or "chat_picture" => new { sent = true },
+            "chat_send" or "chat_picture" or "chat_group_ask" => new { sent = true },
             "install" => new InstallResult("none", null, "Demo mode: nothing was installed."),
             "voice_token" or "family_voice_token" => scene is "voice" or "family" ? new VoiceToken("demo", "demo", "demo") : throw new HelperSaidNo("Voice chat is off in demo mode."),
             _ => null,
@@ -162,6 +167,15 @@ internal sealed class DemoHelper(string scene) : IHelper
                     Links: ["www.example.com/boss-guide"]),
                 new(24, "Adam", "adam", "cool, play at 4?", At(8), true, "friend-demo"),
                 new(25, "Max", null, "my best goal ever", At(5), false, "friend-demo", Friend: true, Picture: true, Video: true),
+            ],
+            "group-demo" =>
+            [
+                new(30, "Leo", null, "who's on tonight?", At(25), false, "group-demo", Friend: true),
+                new(31, "Barrett", "barrett", "me and Adam after dinner", At(22), false, "group-demo"),
+                new(32, "Max", null, "I'll bring the diamonds", At(20), false, "group-demo", Friend: true),
+                new(33, "Adam", "adam", "we built a castle, look", At(14), true, "group-demo", Picture: true),
+                new(34, "Grandma", null, "That is amazing! Can I visit it?", At(10), false, "group-demo", Relative: true),
+                new(35, "Max", null, "lol yes grandma", At(6), false, "group-demo", Friend: true),
             ],
             _ =>
             [

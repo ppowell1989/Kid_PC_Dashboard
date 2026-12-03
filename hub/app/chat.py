@@ -5,6 +5,13 @@ Who can talk to whom
   kids              the brothers together, without the parents in it. Parents read it on the dashboard.
   friend-<hash>     one kid and one friend a parent invited (the same invite link as voice chat). The friend
                     writes from the invite page in any browser. Revoking the link ends the chat at once.
+                    A parent can add more people to it, which makes it a group.
+  group-<random>    a group a parent started: any mix of the kids, approved friends, family members from outside
+                    the house (relatives, each with their own link) and the parents themselves. Parents who are in it
+                    write in it; the others read it like every other chat. Ending it stops it for everyone.
+
+Nobody gets into a chat unless a parent put them there: a friend or relative needs their own live link, and a
+kid at home is only in the chats a parent made or approved.
 
 Parents read every conversation, every picture and every link, and can remove a message (the kids and the
 friend then see "A parent removed this message"; parents still see what it was). Pictures are re-saved by
@@ -38,7 +45,8 @@ from .security import current_device, current_parent
 
 router = APIRouter()
 
-FAMILY, KIDS, FRIEND = "family", "kids", "friend-"
+FAMILY, KIDS, FRIEND, GROUP = "family", "kids", "friend-", "group-"
+FRIEND_MSG, RELATIVE_MSG = 1, 2   # chat.friend: who wrote it from an invite page (0 = a kid or a parent)
 DEFAULTS = {"kids": True, "friends": True, "pictures": True, "videos": True, "links": True}
 MAX_TEXT = 500
 MAX_PICTURE_BYTES = 15 * 1024 * 1024   # what a browser or the shell may send, before the hub shrinks it (an iPhone photo is 2-6 MB)
@@ -103,16 +111,22 @@ def chat_name(db: DB, conv: str) -> str:
 
 
 def extra_members(db: DB, conv: str) -> list[dict]:
-    """People a parent added to this chat (see add_member). Friends only while their own link is live."""
-    out = []
-    for m in db.q("SELECT kind, who, from_id FROM chat_members WHERE conv=? ORDER BY added_at", (conv,)):
-        if m["kind"] == "friend":
-            inv = db.one("SELECT friend_name FROM invites WHERE code=? AND revoked=0", (m["who"],))
-            if not inv:
-                continue
-            m["name"] = inv["friend_name"]
-        out.append(m)
-    return out
+    """People a parent added to this chat (see add_member), or everyone in a group a parent started.
+    Friends and relatives only while their own link is live."""
+    return extra_members_of(db, db.q("SELECT kind, who, from_id FROM chat_members WHERE conv=? ORDER BY added_at, rowid", (conv,)))
+
+
+def live_groups(db: DB) -> list[dict]:
+    return db.q("SELECT id, created_at FROM chat_groups WHERE ended=0 ORDER BY created_at, rowid")
+
+
+def _names(settings: Settings, members: list[dict], skip: tuple[str, str] | None = None) -> list[str]:
+    kids = {k.id: k.name for k in settings.kids}
+    return [m.get("name") or kids.get(m["who"], m["who"]) for m in members if (m["kind"], m["who"]) != skip]
+
+
+def _in(members: list[dict], kind: str, who: str) -> bool:
+    return any(m["kind"] == kind and m["who"] == who for m in members)
 
 
 def _floor(db: DB, conv: str, kind: str, who: str) -> int:
@@ -135,7 +149,7 @@ def kid_convs(db: DB, settings: Settings, kid: Kid) -> list[dict]:
     if cs["kids"] and sibs:
         out.append({"id": KIDS, "title": chat_name(db, KIDS) or " & ".join(sibs), "kind": "kids"})
     if cs["friends"]:
-        for inv in db.q("SELECT code, kid_id, friend_name FROM invites WHERE revoked=0 ORDER BY created_at"):
+        for inv in db.q("SELECT code, kid_id, friend_name FROM invites WHERE revoked=0 AND kind='friend' ORDER BY created_at"):
             conv = friend_conv(inv["code"])
             extra = extra_members(db, conv)
             mine = inv["kid_id"] == kid.id
@@ -143,7 +157,14 @@ def kid_convs(db: DB, settings: Settings, kid: Kid) -> list[dict]:
                 continue
             people = ([] if mine else [kids.get(inv["kid_id"], inv["kid_id"])]) + [inv["friend_name"]] + \
                      [m.get("name") or kids.get(m["who"], m["who"]) for m in extra if not (m["kind"] == "kid" and m["who"] == kid.id)]
-            out.append({"id": conv, "title": chat_name(db, conv) or _title(people), "kind": "group" if extra or not mine else "friend"})
+            out.append({"id": conv, "title": chat_name(db, conv) or _title(people), "kind": "group" if extra or not mine else "friend",
+                        "people": people})
+    for g in live_groups(db):
+        members = extra_members(db, g["id"])
+        if not _in(members, "kid", kid.id):
+            continue
+        people = _names(settings, members, ("kid", kid.id))
+        out.append({"id": g["id"], "title": chat_name(db, g["id"]) or _title(people or ["Just you"]), "kind": "group", "people": people})
     return out
 
 
@@ -157,24 +178,38 @@ def kid_conv(db: DB, settings: Settings, kid: Kid, conv: str) -> dict:
 
 
 def friend_convs(db: DB, settings: Settings, code: str) -> list[dict]:
-    """A friend's chats: their own with the kid who invited them, plus any a parent added them to."""
+    """A friend's chats: their own with the kid who invited them, plus any a parent added them to.
+    A relative (family member outside the house) has only the groups a parent put them in."""
     kids = {k.id: k.name for k in settings.kids}
     own = live_friend(db, code)
+    kind = own.get("kind") or "friend"
     out = []
-    for inv in db.q("SELECT code, kid_id, friend_name FROM invites WHERE revoked=0 ORDER BY created_at"):
+    for inv in db.q("SELECT code, kid_id, friend_name FROM invites WHERE revoked=0 AND kind='friend' ORDER BY created_at"):
         conv = friend_conv(inv["code"])
         extra = extra_members(db, conv)
-        if inv["code"] != code and not any(m["kind"] == "friend" and m["who"] == code for m in extra):
+        if inv["code"] != code and not _in(extra, kind, code):
             continue
         people = [kids.get(inv["kid_id"], inv["kid_id"])] + ([] if inv["code"] == code else [inv["friend_name"]]) + \
-                 [m.get("name") or kids.get(m["who"], m["who"]) for m in extra if not (m["kind"] == "friend" and m["who"] == code)]
+                 _names(settings, extra, (kind, code))
         out.append({"id": conv, "title": chat_name(db, conv) or _title(people), "own": inv["code"] == code,
-                    "floor": _floor(db, conv, "friend", code)})
+                    "floor": _floor(db, conv, kind, code)})
+    for g in live_groups(db):
+        members = extra_members(db, g["id"])
+        if not _in(members, kind, code):
+            continue
+        people = _names(settings, members, (kind, code))
+        out.append({"id": g["id"], "title": chat_name(db, g["id"]) or _title(people or ["Just you"]), "own": False,
+                    "floor": _floor(db, g["id"], kind, code)})
+    if kind == "relative":
+        return out
     return out or [{"id": friend_conv(code), "title": kids.get(own["kid_id"], ""), "own": True, "floor": 0}]
 
 
 def _friend_conv_ok(db: DB, settings: Settings, code: str, conv: str) -> dict:
-    c = next((c for c in friend_convs(db, settings, code) if c["id"] == (conv or friend_conv(code))), None)
+    convs = friend_convs(db, settings, code)
+    if not conv:   # no pick yet: their own chat with the kid, or a relative's first group
+        conv = next((c["id"] for c in convs if c["own"]), convs[0]["id"] if convs else "")
+    c = next((c for c in convs if c["id"] == conv), None)
     if not c:
         raise HTTPException(404, "That chat isn't open to you.")
     return c
@@ -183,7 +218,11 @@ def _friend_conv_ok(db: DB, settings: Settings, code: str, conv: str) -> dict:
 def _invite_for(db: DB, conv: str) -> dict | None:
     if not conv.startswith(FRIEND):
         return None
-    return next((i for i in db.q("SELECT * FROM invites") if friend_conv(i["code"]) == conv), None)
+    return next((i for i in db.q("SELECT * FROM invites WHERE kind='friend'") if friend_conv(i["code"]) == conv), None)
+
+
+def _group(db: DB, conv: str) -> dict | None:
+    return db.one("SELECT * FROM chat_groups WHERE id=?", (conv,)) if conv.startswith(GROUP) else None
 
 
 def live_friend(db: DB, code: str) -> dict:
@@ -205,7 +244,8 @@ def _rows(db: DB, conv: str, after: int, limit: int = 100, floor: int = 0) -> li
 
 def _shown(m: dict, parent: bool) -> dict:
     """One message as a screen shows it. Kids and friends see a removed message as a short note; parents see it all."""
-    out = {"id": m["id"], "conv": m["conv"], "sender": m["sender"], "kid_id": m["kid_id"], "friend": bool(m["friend"]),
+    out = {"id": m["id"], "conv": m["conv"], "sender": m["sender"], "kid_id": m["kid_id"], "friend": m["friend"] == FRIEND_MSG,
+           "relative": m["friend"] == RELATIVE_MSG,
            "text": m["text"], "at": m["at"], "picture": bool(m["picture"]), "video": bool(m.get("video")), "links": json.loads(m["links"] or "[]"),
            "removed": bool(m["removed_by"])}
     if parent:
@@ -219,7 +259,7 @@ def _shown(m: dict, parent: bool) -> dict:
     return out
 
 
-def _post(db: DB, settings: Settings, conv: str, sender: str, kid_id: str | None, friend: bool, text: str,
+def _post(db: DB, settings: Settings, conv: str, sender: str, kid_id: str | None, friend: int, text: str,
           picture: str = "", from_parent: bool = False, video: str = "", st: media.LocalStore | None = None) -> int:
     text = text.strip()
     if not text and not picture:
@@ -403,7 +443,82 @@ def device_chats(kid: Kid = Depends(current_device), db: DB = Depends(get_db), s
         off = locked and c["kind"] != "family"
         out.append({**c, "last_id": last, "last_other_id": other, "can_send": not off,
                     "note": "Off while the PC is locked" if off else ""})
-    return {"convs": out, "pictures": cs["pictures"], "videos": cs["videos"], "links": cs["links"]}
+    return {"convs": out, "pictures": cs["pictures"], "videos": cs["videos"], "links": cs["links"],
+            "group_people": [{"ref": r, "name": p["name"], "kind": p["kind"]} for r, p in group_people(db, settings, kid).items()],
+            "group_asks": [{"id": a["id"], "name": a["name"], "state": a["state"], "people": a["people"]} for a in kid_group_asks(db, settings, kid)]}
+
+
+# --------------------------------------------------------------------------- a kid asking for a group
+
+MAX_PENDING_ASKS = 3
+
+
+def _ref_hash(code: str) -> str:
+    return hashlib.sha256(("relative:" + code).encode()).hexdigest()[:16]
+
+
+def group_people(db: DB, settings: Settings, kid: Kid) -> dict[str, dict]:
+    """Who a kid may ask to have in a group: his brothers and sisters, Mom and Dad, his own approved friends, and
+    family members with a link. Keyed by a reference the PC can hold: never an invite code, so a kid can't pass a
+    link on."""
+    out: dict[str, dict] = {}
+    for k in settings.kids:
+        if k.id != kid.id:
+            out[f"kid:{k.id}"] = {"kind": "kid", "who": k.id, "name": k.name}
+    for p in settings.parents:
+        out[f"parent:{p.name}"] = {"kind": "parent", "who": p.name, "name": p.name}
+    if chat_settings(db)["friends"]:
+        for inv in db.q("SELECT code, friend_name FROM invites WHERE kid_id=? AND revoked=0 AND kind='friend' ORDER BY friend_name", (kid.id,)):
+            out[f"friend:{friend_conv(inv['code'])}"] = {"kind": "friend", "who": inv["code"], "name": inv["friend_name"]}
+    for inv in db.q("SELECT code, friend_name FROM invites WHERE revoked=0 AND kind='relative' ORDER BY friend_name"):
+        out[f"relative:{_ref_hash(inv['code'])}"] = {"kind": "relative", "who": inv["code"], "name": inv["friend_name"]}
+    return out
+
+
+def extra_members_of(db: DB, members: list[dict]) -> list[dict]:
+    """Names for a list of {kind, who}, leaving out friends and relatives whose link has since been revoked."""
+    out = []
+    for m in members:
+        m = dict(m)
+        if m["kind"] in ("friend", "relative"):
+            inv = db.one("SELECT friend_name FROM invites WHERE code=? AND revoked=0 AND kind=?", (m["who"], m["kind"]))
+            if not inv:
+                continue
+            m["name"] = inv["friend_name"]
+        elif m["kind"] == "parent":
+            m["name"] = m["who"]
+        out.append(m)
+    return out
+
+
+def kid_group_asks(db: DB, settings: Settings, kid: Kid) -> list[dict]:
+    """His asks still waiting, and the ones a parent answered in the last two days (so he sees the answer)."""
+    rows = db.q("""SELECT * FROM chat_group_asks WHERE kid_id=? AND (state='pending' OR decided_at >= datetime('now','-2 days'))
+                   ORDER BY id""", (kid.id,))
+    for r in rows:
+        r["people"] = _names(settings, extra_members_of(db, json.loads(r["members"])), ("kid", kid.id))
+    return rows
+
+
+class GroupAskIn(BaseModel):
+    name: str = Field(default="", max_length=40)
+    people: list[str] = Field(min_length=1, max_length=20)   # refs from group_people
+    note: str = Field(default="", max_length=200)
+
+
+@router.post("/api/device/chat/group-ask", status_code=201)
+def device_group_ask(a: GroupAskIn, kid: Kid = Depends(current_device), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
+    """He picks people from his list; a parent sees the ask in Requests and starts the group (or says no)."""
+    allowed = group_people(db, settings, kid)
+    bad = [r for r in a.people if r not in allowed]
+    if bad:
+        raise HTTPException(422, "Someone in that list can't be added. Ask Mom or Dad to invite them first.")
+    if db.one("SELECT COUNT(*) n FROM chat_group_asks WHERE kid_id=? AND state='pending'", (kid.id,))["n"] >= MAX_PENDING_ASKS:
+        raise HTTPException(429, "You already asked for a few groups. Wait for Mom or Dad to answer those first.")
+    members = [{"kind": "kid", "who": kid.id}] + [{"kind": allowed[r]["kind"], "who": allowed[r]["who"]} for r in dict.fromkeys(a.people)]
+    aid = db.x("INSERT INTO chat_group_asks(kid_id,name,members,note) VALUES(?,?,?,?)", (kid.id, a.name.strip(), json.dumps(members), a.note.strip()))
+    from .main import is_flagged
+    return {"id": aid, "flagged": is_flagged(a.name + " " + a.note, settings.flag_words)}
 
 
 @router.get("/api/device/chat")
@@ -464,29 +579,44 @@ def device_chat_video_file(mid: int, request: Request, kid: Kid = Depends(curren
 
 # --------------------------------------------------------------------------- friend's browser (invite link)
 
-def _friend_ok(db: DB) -> None:
-    if not chat_settings(db)["friends"]:
+def _friend_ok(db: DB, inv: dict) -> None:
+    """The parents' "friends" switch silences friends. Family members outside the house aren't friends: their
+    groups keep working."""
+    if not _is_relative(inv) and not chat_settings(db)["friends"]:
         raise HTTPException(403, "Text chat is switched off right now.")
+
+
+def _is_relative(inv: dict) -> bool:
+    return (inv.get("kind") or "friend") == "relative"
+
+
+def _msg_kind(inv: dict) -> int:
+    return RELATIVE_MSG if _is_relative(inv) else FRIEND_MSG
 
 
 @router.get("/join/{code}/chat")
 def friend_chat(code: str, after: int = 0, conv: str = "", db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
     inv = live_friend(db, code)
     cs = chat_settings(db)
+    relative = _is_relative(inv)
     kid = next((k for k in settings.kids if k.id == inv["kid_id"]), None)
-    if not cs["friends"] or not kid:
+    if not relative and (not cs["friends"] or not kid):
         return {"on": False, "kid_name": kid.name if kid else "", "friend_name": inv["friend_name"], "messages": [], "convs": []}
     convs = friend_convs(db, settings, code)
+    base = {"on": True, "relative": relative, "kid_name": kid.name if kid else "", "friend_name": inv["friend_name"],
+            "pictures": cs["pictures"], "videos": cs["videos"], "links": cs["links"]}
+    if not convs:   # a family member a parent hasn't put in a group yet
+        return {**base, "messages": [], "conv": "", "title": "", "convs": []}
     c = _friend_conv_ok(db, settings, code, conv)
-    msgs = [{**_shown(m, False), "mine": bool(m["friend"]) and m["sender"] == inv["friend_name"]}
+    me = _msg_kind(inv)
+    msgs = [{**_shown(m, False), "mine": m["friend"] == me and m["sender"] == inv["friend_name"]}
             for m in _rows(db, c["id"], after, floor=c["floor"])]
     for m in msgs:
         m.pop("kid_id")
     for x in convs:
         x["last_id"] = db.one("SELECT MAX(id) n FROM chat WHERE conv=?", (x["id"],))["n"] or 0
         x.pop("floor")
-    return {"on": True, "kid_name": kid.name, "friend_name": inv["friend_name"], "pictures": cs["pictures"], "videos": cs["videos"],
-            "links": cs["links"], "messages": msgs, "conv": c["id"], "title": c["title"], "convs": convs}
+    return {**base, "messages": msgs, "conv": c["id"], "title": c["title"], "convs": convs}
 
 
 class FriendIn(BaseModel):
@@ -497,22 +627,22 @@ class FriendIn(BaseModel):
 @router.post("/join/{code}/chat", status_code=201)
 def friend_chat_send(code: str, m: FriendIn, db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
     inv = live_friend(db, code)
-    _friend_ok(db)
+    _friend_ok(db, inv)
     c = _friend_conv_ok(db, settings, code, m.conv)
     _limit(f"friend-{code}", "text")
-    return {"id": _post(db, settings, c["id"], inv["friend_name"], None, True, m.text)}
+    return {"id": _post(db, settings, c["id"], inv["friend_name"], None, _msg_kind(inv), m.text)}
 
 
 @router.post("/join/{code}/chat/picture", status_code=201)
 def friend_chat_picture(code: str, p: PictureIn, request: Request, db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
     inv = live_friend(db, code)
-    _friend_ok(db)
+    _friend_ok(db, inv)
     c = _friend_conv_ok(db, settings, code, "" if p.conv == FAMILY else p.conv)
     if not chat_settings(db)["pictures"]:
         raise HTTPException(403, "Pictures are switched off in chat.")
     _limit(f"friend-{code}", "picture")
     name = save_picture(store(request), p.data)
-    return {"id": _post(db, settings, c["id"], inv["friend_name"], None, True, p.text, picture=name, st=store(request))}
+    return {"id": _post(db, settings, c["id"], inv["friend_name"], None, _msg_kind(inv), p.text, picture=name, st=store(request))}
 
 
 def _friend_media_ok(db: DB, settings: Settings, code: str):
@@ -530,13 +660,13 @@ def friend_chat_picture_file(code: str, mid: int, request: Request, db: DB = Dep
 async def friend_chat_video(code: str, request: Request, text: str = "", conv: str = "", db: DB = Depends(get_db),
                             settings: Settings = Depends(get_settings)):
     inv = live_friend(db, code)
-    _friend_ok(db)
+    _friend_ok(db, inv)
     _videos_ok(db)
     c = _friend_conv_ok(db, settings, code, conv)
     _limit(f"friend-{code}", "video")
     raw = await read_upload(request, MAX_VIDEO_BYTES)
     vid, pic = await run_in_threadpool(save_video, store(request), raw)
-    return {"id": _post(db, settings, c["id"], inv["friend_name"], None, True, text[:MAX_TEXT], picture=pic, video=vid, st=store(request))}
+    return {"id": _post(db, settings, c["id"], inv["friend_name"], None, _msg_kind(inv), text[:MAX_TEXT], picture=pic, video=vid, st=store(request))}
 
 
 @router.get("/join/{code}/chat/video/{mid}")
@@ -554,20 +684,34 @@ def parent_chat(after: int = 0, parent: str = Depends(current_parent), db: DB = 
             for m in _rows(db, FAMILY, after)]
 
 
+def parent_can_write(db: DB, conv: str, parent: str) -> bool:
+    """Parents write in the family chat and in any group they are in. Every other chat is theirs to read."""
+    if conv == FAMILY:
+        return True
+    try:
+        _open_chat(db, conv)
+    except HTTPException:
+        return False
+    return _in(extra_members(db, conv), "parent", parent)
+
+
+def _parent_conv(db: DB, conv: str, parent: str) -> str:
+    if not parent_can_write(db, conv, parent):
+        raise HTTPException(403, "Parents write in the family chat and in groups they are in. The other chats are for reading.")
+    return conv
+
+
 @router.post("/api/parent/chat", status_code=201)
 def parent_chat_send(m: ChatIn, parent: str = Depends(current_parent), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
-    if m.conv != FAMILY:
-        raise HTTPException(403, "Parents write in the family chat. The other chats are for reading.")
-    return {"id": _post(db, settings, FAMILY, parent, None, False, m.text, from_parent=True)}
+    return {"id": _post(db, settings, _parent_conv(db, m.conv, parent), parent, None, False, m.text, from_parent=True)}
 
 
 @router.post("/api/parent/chat/picture", status_code=201)
 def parent_chat_picture(p: PictureIn, request: Request, parent: str = Depends(current_parent), db: DB = Depends(get_db),
                         settings: Settings = Depends(get_settings)):
-    if p.conv != FAMILY:
-        raise HTTPException(403, "Parents write in the family chat. The other chats are for reading.")
+    conv = _parent_conv(db, p.conv, parent)
     name = save_picture(store(request), p.data)
-    return {"id": _post(db, settings, FAMILY, parent, None, False, p.text, picture=name, from_parent=True)}
+    return {"id": _post(db, settings, conv, parent, None, False, p.text, picture=name, from_parent=True)}
 
 
 def _stats(db: DB, conv: str) -> dict:
@@ -590,16 +734,25 @@ def parent_chats(parent: str = Depends(current_parent), db: DB = Depends(get_db)
                     "named": bool(chat_name(db, KIDS)), "kid_ids": list(names),
                     "can_send": False, "active": chat_settings(db)["kids"]})
     seen = set()
-    for inv in db.q("SELECT code, kid_id, friend_name, revoked FROM invites ORDER BY created_at"):
+    for inv in db.q("SELECT code, kid_id, friend_name, revoked FROM invites WHERE kind='friend' ORDER BY created_at"):
         conv = friend_conv(inv["code"])
         seen.add(conv)
         extra = extra_members(db, conv)
-        people = [names.get(inv["kid_id"], inv["kid_id"]), inv["friend_name"]] + [m.get("name") or names.get(m["who"], m["who"]) for m in extra]
+        people = [names.get(inv["kid_id"], inv["kid_id"]), inv["friend_name"]] + _names(settings, extra)
         out.append({"id": conv, "title": chat_name(db, conv) or _title(people), "kind": "group" if extra else "friend",
-                    "who": ("Group" if extra else "Friend") + (" (link revoked)" if inv["revoked"] else ""), "can_send": False,
+                    "who": ("Group" if extra else "Friend") + (" (link revoked)" if inv["revoked"] else ""),
+                    "can_send": not inv["revoked"] and _in(extra, "parent", parent),
                     "active": not inv["revoked"], "kid_id": inv["kid_id"], "people": people, "named": bool(chat_name(db, conv)),
                     "kid_ids": [inv["kid_id"]] + [m["who"] for m in extra if m["kind"] == "kid"],
                     "members": [{"kind": m["kind"], "who": m["who"], "name": m.get("name") or names.get(m["who"], m["who"])} for m in extra]})
+    for g in db.q("SELECT * FROM chat_groups ORDER BY created_at, rowid"):
+        members = extra_members(db, g["id"])
+        people = _names(settings, members)
+        out.append({"id": g["id"], "title": chat_name(db, g["id"]) or _title(people or ["Nobody"]), "kind": "group", "started": True,
+                    "who": "Group" + (" (ended)" if g["ended"] else ""), "can_send": not g["ended"] and _in(members, "parent", parent),
+                    "active": not g["ended"], "people": people, "named": bool(chat_name(db, g["id"])),
+                    "kid_ids": [m["who"] for m in members if m["kind"] == "kid"],
+                    "members": [{"kind": m["kind"], "who": m["who"], "name": m.get("name") or names.get(m["who"], m["who"])} for m in members]})
     # Messages from a friend whose revoked link has since been cleaned up are still the parents' to read.
     for r in db.q(f"SELECT DISTINCT conv FROM chat WHERE conv LIKE '{FRIEND}%'"):
         if r["conv"] not in seen:
@@ -608,34 +761,49 @@ def parent_chats(parent: str = Depends(current_parent), db: DB = Depends(get_db)
                         "who": "Friend (link removed)", "can_send": False, "active": False})
     for c in out:
         c.update(_stats(db, c["id"]))
-    return {"convs": out, "settings": chat_settings(db)}
+    return {"convs": out, "settings": chat_settings(db), "me": parent, "parents": [p.name for p in settings.parents]}
 
 
 class Member(BaseModel):
-    kind: str = Field(pattern="^(kid|friend)$")
-    who: str = Field(min_length=1, max_length=64)     # kid id, or the friend's invite code
+    kind: str = Field(pattern="^(kid|friend|relative|parent)$")
+    who: str = Field(min_length=1, max_length=64)     # kid id, the friend's or relative's invite code, or the parent's name
 
 
-def _group_base(db: DB, conv: str) -> dict:
-    """Only a friend's chat can take more people (the family and kids' chats already have everyone at home)."""
+def _open_chat(db: DB, conv: str) -> dict:
+    """A chat that can take more people: a live friend's chat, or a group that hasn't ended. The family and kids'
+    chats already have everyone at home."""
+    g = _group(db, conv)
+    if g and not g["ended"]:
+        return {"group": g, "base": []}
     inv = _invite_for(db, conv)
     if not inv or inv["revoked"]:
-        raise HTTPException(404, "Only a live chat with a friend can take more people.")
-    return inv
+        raise HTTPException(404, "Only a live group or a live chat with a friend can take more people.")
+    return {"group": None, "base": [("kid", inv["kid_id"]), ("friend", inv["code"])]}
+
+
+def _check_member(db: DB, settings: Settings, m: Member) -> None:
+    """Only people a parent already trusts: a kid at home, a parent, or someone with their own live link."""
+    if m.kind == "kid":
+        ok = any(k.id == m.who for k in settings.kids)
+    elif m.kind == "parent":
+        ok = any(p.name == m.who for p in settings.parents)
+    else:
+        ok = bool(db.one("SELECT 1 FROM invites WHERE code=? AND revoked=0 AND kind=?", (m.who, m.kind)))
+    if not ok:
+        raise HTTPException(422, {"kid": "That kid isn't on this hub.", "parent": "That parent isn't on this hub.",
+                                  "friend": "Pick an approved friend. Invite them first if they don't have a link yet.",
+                                  "relative": "Pick a family member who has a link. Add them under Family members first."}[m.kind])
 
 
 @router.post("/api/parent/chats/{conv}/members", status_code=201)
 def add_member(conv: str, m: Member, parent: str = Depends(current_parent), db: DB = Depends(get_db),
                settings: Settings = Depends(get_settings)):
-    """Add a kid or another approved friend to a friend's chat, making it a group. They see what is said from now on,
-    not what was said before. Everyone in it still needs their own approved link (friends) or is a kid at home."""
-    inv = _group_base(db, conv)
-    if m.kind == "kid":
-        if not any(k.id == m.who for k in settings.kids) or m.who == inv["kid_id"]:
-            raise HTTPException(422, "That kid is already in this chat.")
-    else:
-        if m.who == inv["code"] or not db.one("SELECT 1 FROM invites WHERE code=? AND revoked=0", (m.who,)):
-            raise HTTPException(422, "Pick an approved friend who isn't in this chat yet.")
+    """Add someone to a group, or to a friend's chat (which makes it a group). They see what is said from now on,
+    not what was said before."""
+    c = _open_chat(db, conv)
+    _check_member(db, settings, m)
+    if (m.kind, m.who) in c["base"] or db.one("SELECT 1 FROM chat_members WHERE conv=? AND kind=? AND who=?", (conv, m.kind, m.who)):
+        raise HTTPException(422, "They're already in this chat.")
     last = db.one("SELECT MAX(id) n FROM chat WHERE conv=?", (conv,))["n"] or 0
     db.x("INSERT OR IGNORE INTO chat_members(conv,kind,who,from_id,added_by) VALUES(?,?,?,?,?)", (conv, m.kind, m.who, last, parent))
     return {"ok": True}
@@ -647,6 +815,113 @@ def remove_member(conv: str, kind: str, who: str, parent: str = Depends(current_
     return {"ok": True}
 
 
+class GroupIn(BaseModel):
+    name: str = Field(default="", max_length=40)
+    members: list[Member] = Field(min_length=2, max_length=30)
+
+
+@router.post("/api/parent/groups", status_code=201)
+def start_group(g: GroupIn, parent: str = Depends(current_parent), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
+    """A new group chat: at least one kid at home plus anyone else a parent trusts (the kids, approved friends,
+    family members with a link, and the parents themselves)."""
+    people = list({(m.kind, m.who): m for m in g.members}.values())
+    for m in people:
+        _check_member(db, settings, m)
+    if not any(m.kind == "kid" for m in people):
+        raise HTTPException(422, "A group needs at least one of the kids in it.")
+    if len(people) < 2:
+        raise HTTPException(422, "Pick at least two people.")
+    gid = GROUP + secrets.token_hex(8)
+    db.x("INSERT INTO chat_groups(id,created_by) VALUES(?,?)", (gid, parent))
+    for m in people:
+        db.x("INSERT INTO chat_members(conv,kind,who,from_id,added_by) VALUES(?,?,?,0,?)", (gid, m.kind, m.who, parent))
+    if g.name.strip():
+        db.x("INSERT INTO chat_names(conv,name) VALUES(?,?)", (gid, g.name.strip()))
+    return {"id": gid}
+
+
+@router.delete("/api/parent/groups/{gid}")
+def end_group(gid: str, parent: str = Depends(current_parent), db: DB = Depends(get_db)):
+    """Ends a group for everyone in it. Its messages stay for the parents to read until chat history is cleaned up."""
+    if not _group(db, gid):
+        raise HTTPException(404)
+    db.x("UPDATE chat_groups SET ended=1, ended_at=datetime('now') WHERE id=? AND ended=0", (gid,))
+    return {"ok": True}
+
+
+@router.get("/api/parent/group-asks")
+def parent_group_asks(parent: str = Depends(current_parent), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
+    """The kids' asks for a group chat, waiting for a parent (shown in Requests)."""
+    kids = {k.id: k.name for k in settings.kids}
+    out = []
+    for r in db.q("SELECT * FROM chat_group_asks WHERE state='pending' ORDER BY id"):
+        members = extra_members_of(db, json.loads(r["members"]))
+        out.append({"id": r["id"], "kid_id": r["kid_id"], "kid_name": kids.get(r["kid_id"], r["kid_id"]), "name": r["name"], "note": r["note"],
+                    "created_at": r["created_at"], "people": _names(settings, members),
+                    "members": [{"kind": m["kind"], "who": m["who"], "name": m.get("name") or kids.get(m["who"], m["who"])} for m in members]})
+    return out
+
+
+class AskAnswer(BaseModel):
+    name: str | None = Field(default=None, max_length=40)   # a parent may rename it on the way
+    members: list[Member] | None = None                        # or change who is in it
+
+
+@router.post("/api/parent/group-asks/{aid}/approve")
+def parent_group_ask_approve(aid: int, body: AskAnswer | None = None, parent: str = Depends(current_parent), db: DB = Depends(get_db),
+                             settings: Settings = Depends(get_settings)):
+    a = db.one("SELECT * FROM chat_group_asks WHERE id=? AND state='pending'", (aid,))
+    if not a:
+        raise HTTPException(404, "That ask was already answered.")
+    body = body or AskAnswer()
+    members = body.members if body.members is not None else [Member(**m) for m in extra_members_of(db, json.loads(a["members"]))
+                                                             if m["kind"] in ("kid", "friend", "relative", "parent")]
+    name = a["name"] if body.name is None else body.name
+    gid = start_group(GroupIn(name=name, members=[Member(kind=m.kind, who=m.who) for m in members]), parent, db, settings)["id"]
+    db.x("UPDATE chat_group_asks SET state='approved', decided_by=?, decided_at=datetime('now'), group_id=? WHERE id=?", (parent, gid, aid))
+    return {"id": gid}
+
+
+@router.post("/api/parent/group-asks/{aid}/decline")
+def parent_group_ask_decline(aid: int, parent: str = Depends(current_parent), db: DB = Depends(get_db)):
+    if not db.one("SELECT 1 FROM chat_group_asks WHERE id=? AND state='pending'", (aid,)):
+        raise HTTPException(404, "That ask was already answered.")
+    db.x("UPDATE chat_group_asks SET state='declined', decided_by=?, decided_at=datetime('now') WHERE id=?", (parent, aid))
+    return {"ok": True}
+
+
+# --------------------------------------------------------------------------- family members outside the house
+
+class RelativeIn(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+
+
+def _join_link(settings: Settings, code: str) -> str:
+    return f"{settings.livekit.public_join_base}/join/{code}"
+
+
+@router.get("/api/parent/relatives")
+def relatives(parent: str = Depends(current_parent), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
+    """Family members outside the house (grandparents, aunts and uncles, cousins), each with their own link.
+    They chat only in groups a parent puts them in."""
+    out = []
+    for inv in db.q("SELECT code, friend_name, created_at FROM invites WHERE kind='relative' AND revoked=0 ORDER BY created_at"):
+        groups = [chat_name(db, g["id"]) or _title(_names(settings, extra_members(db, g["id"])))
+                  for g in live_groups(db) if _in(extra_members(db, g["id"]), "relative", inv["code"])]
+        last = db.one("SELECT MAX(at) last FROM chat WHERE friend=? AND sender=?", (RELATIVE_MSG, inv["friend_name"]))
+        out.append({"code": inv["code"], "name": inv["friend_name"], "link": _join_link(settings, inv["code"]),
+                    "added": inv["created_at"], "groups": groups, "last_message": last["last"] or ""})
+    return out
+
+
+@router.post("/api/parent/relatives", status_code=201)
+def add_relative(r: RelativeIn, parent: str = Depends(current_parent), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
+    """A link for a family member. Revoke it like a friend's (DELETE /api/parent/invites/<code>)."""
+    code = secrets.token_urlsafe(18)
+    db.x("INSERT INTO invites(code,kid_id,friend_name,kind) VALUES(?,?,?,'relative')", (code, "", r.name.strip()))
+    return {"code": code, "link": _join_link(settings, code)}
+
+
 class ChatName(BaseModel):
     name: str = Field(default="", max_length=40)
 
@@ -654,7 +929,7 @@ class ChatName(BaseModel):
 @router.put("/api/parent/chats/{conv}/name")
 def name_chat(conv: str, body: ChatName, parent: str = Depends(current_parent), db: DB = Depends(get_db)):
     """A name for a chat, shown to everyone in it. Empty goes back to the list of names."""
-    if conv == FAMILY or (conv != KIDS and not _invite_for(db, conv)):
+    if conv == FAMILY or (conv != KIDS and not _invite_for(db, conv) and not _group(db, conv)):
         raise HTTPException(404, "That chat can't be renamed.")
     if body.name.strip():
         db.x("INSERT INTO chat_names(conv,name) VALUES(?,?) ON CONFLICT(conv) DO UPDATE SET name=excluded.name", (conv, body.name.strip()))
@@ -666,7 +941,7 @@ def name_chat(conv: str, body: ChatName, parent: str = Depends(current_parent), 
 @router.get("/api/parent/chats/{conv}")
 def parent_conv(conv: str, after: int = 0, parent: str = Depends(current_parent), db: DB = Depends(get_db)):
     return [{**_shown(m, True), "mine": m["kid_id"] is None and not m["friend"] and m["sender"] == parent}
-            for m in _rows(db, conv, after, limit=300)]
+            for m in _rows(db, conv, after, limit=300)]   # parents read every chat, whether they are in it or not
 
 
 @router.get("/api/parent/chat-shared")
@@ -684,11 +959,12 @@ def parent_chat_picture_file(mid: int, request: Request, parent: str = Depends(c
 
 
 @router.post("/api/parent/chat/video", status_code=201)
-async def parent_chat_video(request: Request, text: str = "", parent: str = Depends(current_parent), db: DB = Depends(get_db),
-                            settings: Settings = Depends(get_settings)):
+async def parent_chat_video(request: Request, text: str = "", conv: str = FAMILY, parent: str = Depends(current_parent),
+                            db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
+    _parent_conv(db, conv, parent)
     raw = await read_upload(request, MAX_VIDEO_BYTES)
     vid, pic = await run_in_threadpool(save_video, store(request), raw)
-    return {"id": _post(db, settings, FAMILY, parent, None, False, text[:MAX_TEXT], picture=pic, video=vid, from_parent=True)}
+    return {"id": _post(db, settings, conv, parent, None, False, text[:MAX_TEXT], picture=pic, video=vid, from_parent=True)}
 
 
 @router.get("/api/parent/chat/video/{mid}")

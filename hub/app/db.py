@@ -235,8 +235,8 @@ CREATE TABLE IF NOT EXISTS devices (         -- each computer a kid's PC softwar
 );
 CREATE TABLE IF NOT EXISTS chat_members (    -- people a parent added to a chat beyond its own kid and friend
     conv     TEXT NOT NULL,
-    kind     TEXT NOT NULL,                   -- kid / friend
-    who      TEXT NOT NULL,                   -- kid id, or the friend's invite code
+    kind     TEXT NOT NULL,                   -- kid / friend / relative / parent
+    who      TEXT NOT NULL,                   -- kid id, the friend's or relative's invite code, or the parent's name
     from_id  INTEGER NOT NULL DEFAULT 0,      -- they see messages after this one, not what was said before
     added_by TEXT NOT NULL DEFAULT '',
     added_at TEXT NOT NULL DEFAULT (datetime('now')),
@@ -255,6 +255,25 @@ CREATE TABLE IF NOT EXISTS purchases (       -- a parent buying a game for a kid
     confirmed    TEXT DEFAULT '',                 -- how the hub knew it arrived: steam, epic, pc or parent
     confirmed_by TEXT DEFAULT '',                 -- the parent, when confirmed = parent
     request_id   INTEGER                          -- the kid's request it answers, if any
+);
+CREATE TABLE IF NOT EXISTS chat_groups (     -- a group chat a parent started (see chat.py); its people are in chat_members
+    id         TEXT PRIMARY KEY,               -- 'group-<random>', also the chat's conv
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    ended      INTEGER NOT NULL DEFAULT 0,      -- 1 = a parent ended it: nobody can write, parents can still read it
+    ended_at   TEXT DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS chat_group_asks (  -- a kid asking for a group chat; a parent says yes (the group is made) or no
+    id         INTEGER PRIMARY KEY,
+    kid_id     TEXT NOT NULL,
+    name       TEXT NOT NULL DEFAULT '',
+    members    TEXT NOT NULL DEFAULT '[]',     -- JSON [{kind, who}] the hub resolved from what he picked (never shown to the PC)
+    note       TEXT DEFAULT '',
+    state      TEXT NOT NULL DEFAULT 'pending',   -- pending / approved / declined
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    decided_by TEXT DEFAULT '',
+    decided_at TEXT DEFAULT '',
+    group_id   TEXT DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS chat_names (      -- a parent's name for a chat ("Minecraft crew")
     conv TEXT PRIMARY KEY,
@@ -283,6 +302,9 @@ MIGRATIONS = [
     ("status", "game_id", "INTEGER"),            # catalogue game running now, so a brother can join it
     ("status", "voice", "TEXT DEFAULT ''"),      # voice room the kid is in: '', 'family' or 'friends'   # parent's note when deciding, shown to the kid   # e.g. "steam:291550" when the kid picked an exact game
     ("invites", "revoked_at", "TEXT DEFAULT ''"),   # when a parent revoked it; old revoked links are pruned
+    # 'friend' = one kid's friend (voice + their own chat with that kid); 'relative' = a family member outside the
+    # house (Grandma, an aunt, a cousin): not tied to one kid, chats only in the groups a parent puts them in.
+    ("invites", "kind", "TEXT NOT NULL DEFAULT 'friend'"),
     # 1 = the hub puts this game on the kid's PC by itself. Approvals made before automatic installs existed
     # stay 0 (the kid installs them from Get more games), so an upgrade never starts a pile of big downloads.
     ("approvals", "auto_install", "INTEGER NOT NULL DEFAULT 0"),

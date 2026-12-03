@@ -238,6 +238,8 @@ def feed(kid: str = "", days: int = 7, group: str = "", parent: str = Depends(cu
         for r in db.q("""SELECT conv, substr(at,1,10) day, COUNT(*) n, MIN(at) first, MAX(at) last FROM chat
                          WHERE kid_id=? AND at>=? GROUP BY conv, day""", (k.id, since)):
             title = ("the family chat" if r["conv"] == chat.FAMILY else "the kids' chat" if r["conv"] == chat.KIDS
+                     else f"the group {chat.chat_name(db, r['conv'])}" if r["conv"].startswith(chat.GROUP) and chat.chat_name(db, r["conv"])
+                     else "a group" if r["conv"].startswith(chat.GROUP)
                      else friend_names.get(r["conv"], "a friend"))
             add(k, "chats", r["first"][:19], f"{k.name} texted with {title}: {r['n']} message{'s' if r['n'] != 1 else ''}")
         last_filter = None
@@ -338,7 +340,7 @@ def name_device(kid_id: str, body: DeviceName, parent: str = Depends(current_par
 def friends(parent: str = Depends(current_parent), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
     """Approved friends (live invite links) with when each last joined a call and last wrote."""
     out = []
-    for inv in db.q("SELECT code, kid_id, friend_name, created_at FROM invites WHERE revoked=0 ORDER BY created_at DESC"):
+    for inv in db.q("SELECT code, kid_id, friend_name, created_at FROM invites WHERE revoked=0 AND kind='friend' ORDER BY created_at DESC"):
         conv = chat.friend_conv(inv["code"])
         msgs = db.one("SELECT COUNT(*) n, MAX(at) last FROM chat WHERE conv=?", (conv,))
         call = db.one("SELECT MAX(at) last, COUNT(*) n FROM events WHERE kid_id=? AND kind='friend_joined_voice' AND detail=?",

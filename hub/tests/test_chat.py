@@ -249,3 +249,129 @@ def test_picture_check_lets_an_ordinary_picture_through(tmp_path):
         pytest.skip("nudenet not installed")
     Image.new("RGB", (640, 480), (90, 140, 200)).save(tmp_path / "sky.jpg")
     assert screening.check_file(tmp_path / "sky.jpg") == ""
+
+
+def relative(parent, name="Grandma") -> str:
+    return parent.post("/api/parent/relatives", json={"name": name}).json()["code"]
+
+
+def test_group_with_friends_and_family_members(parent):
+    me = parent.get("/api/parent/chats").json()["me"]
+    sam, leo, max_ = invite(parent, "adam", "Sam"), invite(parent, "barrett", "Leo"), invite(parent, "adam", "Max")
+    gran = relative(parent)
+    # A family member's link is chat only, and shows nothing until a parent puts them in a group.
+    page = parent.get(f"/join/{gran}/chat").json()
+    assert page["on"] and page["relative"] and page["convs"] == []
+    assert parent.post(f"/api/voice/join/{gran}").status_code == 403
+    assert all(f["friend_name"] != "Grandma" for f in parent.get("/api/parent/friends").json())
+
+    # Needs a kid; only people with a live link or at home.
+    assert parent.post("/api/parent/groups", json={"members": [{"kind": "friend", "who": sam}, {"kind": "relative", "who": gran}]}).status_code == 422
+    assert parent.post("/api/parent/groups", json={"members": [{"kind": "kid", "who": "adam"}, {"kind": "friend", "who": "made-up"}]}).status_code == 422
+    r = parent.post("/api/parent/groups", json={"name": "Minecraft crew", "members": [
+        {"kind": "kid", "who": "adam"}, {"kind": "kid", "who": "barrett"}, {"kind": "friend", "who": sam}, {"kind": "friend", "who": leo}]})
+    assert r.status_code == 201
+    crew = r.json()["id"]
+    fam = parent.post("/api/parent/groups", json={"members": [
+        {"kind": "kid", "who": "adam"}, {"kind": "kid", "who": "barrett"}, {"kind": "relative", "who": gran}, {"kind": "parent", "who": me}]}).json()["id"]
+
+    # Both kids see both groups; Max (not in it) doesn't, and his own chat with Adam is untouched.
+    ac = {c["id"]: c for c in parent.get("/api/device/chats", headers=ADAM).json()["convs"]}
+    assert ac[crew]["title"] == "Minecraft crew" and ac[crew]["kind"] == "group" and set(ac[crew]["people"]) == {"Barrett", "Sam", "Leo"}
+    assert set(ac[fam]["people"]) == {"Barrett", "Grandma", me}
+    assert {c["id"] for c in parent.get(f"/join/{max_}/chat").json()["convs"]} == {parent.get(f"/join/{max_}/chat").json()["conv"]}
+    assert parent.get(f"/join/{max_}/chat?conv={crew}").status_code == 404
+    assert parent.post(f"/join/{max_}/chat", json={"text": "let me in", "conv": crew}).status_code == 404
+
+    # Everyone in the crew writes and reads it.
+    assert parent.post("/api/device/chat", headers=ADAM, json={"conv": crew, "text": "server at 4"}).status_code == 201
+    assert parent.post(f"/join/{sam}/chat", json={"conv": crew, "text": "in"}).status_code == 201
+    assert parent.post(f"/join/{leo}/chat", json={"conv": crew, "text": "me too"}).status_code == 201
+    got = parent.get(f"/api/device/chat?conv={crew}", headers=BARRETT).json()
+    assert [(m["sender"], m["friend"]) for m in got] == [("Adam", False), ("Sam", True), ("Leo", True)]
+    lj = parent.get(f"/join/{leo}/chat?conv={crew}").json()
+    assert [m["mine"] for m in lj["messages"]] == [False, False, True] and len(lj["convs"]) == 2
+
+    # Parents read every group, but write only in the ones they are in.
+    assert parent.post("/api/parent/chat", json={"conv": crew, "text": "hi"}).status_code == 403
+    assert parent.post("/api/parent/chat", json={"conv": fam, "text": "Dinner Sunday at Grandma's"}).status_code == 201
+    assert parent.post(f"/join/{gran}/chat", json={"text": "Can't wait!"}).status_code == 201   # her only group, picked for her
+    page = parent.get(f"/join/{gran}/chat").json()
+    assert page["conv"] == fam and [m["mine"] for m in page["messages"]] == [False, True]
+    kid = parent.get(f"/api/device/chat?conv={fam}", headers=ADAM).json()
+    assert kid[0]["kid_id"] is None and not kid[0]["friend"] and kid[1]["relative"] and not kid[1]["friend"]
+    pc = {c["id"]: c for c in parent.get("/api/parent/chats").json()["convs"]}
+    assert pc[fam]["can_send"] and not pc[crew]["can_send"] and pc[crew]["count"] == 3 and set(pc[crew]["kid_ids"]) == {"adam", "barrett"}
+    assert parent.get("/api/parent/relatives").json()[0]["groups"] == [pc[fam]["title"]]
+
+    # The friends switch silences friends, not family. Locked PCs keep only the family chat.
+    parent.put("/api/parent/chat-settings", json={"friends": False})
+    assert parent.post(f"/join/{sam}/chat", json={"conv": crew, "text": "?"}).status_code == 403
+    assert parent.post(f"/join/{gran}/chat", json={"conv": fam, "text": "still here"}).status_code == 201
+    parent.put("/api/parent/chat-settings", json={"friends": True})
+
+    # Revoking Sam's link takes him out of the group too; taking Barrett out closes it on his PC.
+    parent.delete(f"/api/parent/invites/{sam}")
+    assert "Sam" not in parent.get("/api/device/chats", headers=ADAM).json()["convs"][-2]["people"]
+    parent.delete(f"/api/parent/chats/{crew}/members/kid/barrett")
+    assert parent.get(f"/api/device/chat?conv={crew}", headers=BARRETT).status_code == 404
+    # Someone added later sees only what comes after.
+    assert parent.post(f"/api/parent/chats/{crew}/members", json={"kind": "friend", "who": max_}).status_code == 201
+    assert parent.post(f"/api/parent/chats/{crew}/members", json={"kind": "friend", "who": max_}).status_code == 422
+    assert parent.get(f"/join/{max_}/chat?conv={crew}").json()["messages"] == []
+
+    # Ending a group stops it for everyone; the parents can still read it.
+    assert parent.delete(f"/api/parent/groups/{crew}").status_code == 200
+    assert parent.get(f"/api/device/chat?conv={crew}", headers=ADAM).status_code == 404
+    assert parent.post(f"/join/{leo}/chat", json={"conv": crew, "text": "hello?"}).status_code == 404
+    assert len(parent.get(f"/api/parent/chats/{crew}").json()) == 3
+    assert parent.post(f"/api/parent/chats/{crew}/members", json={"kind": "kid", "who": "barrett"}).status_code == 404
+
+
+def test_parent_in_a_friends_chat_can_write_there(parent):
+    me = parent.get("/api/parent/chats").json()["me"]
+    sam = invite(parent, "adam", "Sam")
+    conv = parent.get(f"/join/{sam}/chat").json()["conv"]
+    assert parent.post("/api/parent/chat", json={"conv": conv, "text": "hi Sam"}).status_code == 403
+    assert parent.post(f"/api/parent/chats/{conv}/members", json={"kind": "parent", "who": me}).status_code == 201
+    assert parent.post("/api/parent/chat", json={"conv": conv, "text": "hi Sam"}).status_code == 201
+    assert parent.post(f"/api/parent/chats/{conv}/members", json={"kind": "parent", "who": "Nobody"}).status_code == 422
+
+
+def test_a_kid_asks_for_a_group_and_a_parent_says_yes_or_no(parent):
+    sam, leo = invite(parent, "adam", "Sam"), invite(parent, "barrett", "Leo")
+    gran = relative(parent)
+    lst = parent.get("/api/device/chats", headers=ADAM).json()
+    people = {p["name"]: p["ref"] for p in lst["group_people"]}
+    # His brother, the parents, his own friends and family members; not Barrett's friend. No invite codes reach the PC.
+    assert set(people) == {"Barrett", "Patrick", "Sam", "Grandma"}
+    assert sam not in str(lst) and gran not in str(lst)
+
+    assert parent.post("/api/device/chat/group-ask", headers=ADAM, json={"name": "Castle builders", "people": ["friend:nope"]}).status_code == 422
+    r = parent.post("/api/device/chat/group-ask", headers=ADAM, json={"name": "Castle builders", "people": [people["Barrett"], people["Sam"], people["Grandma"]],
+                                                                    "note": "for our castle"})
+    assert r.status_code == 201
+    mine = parent.get("/api/device/chats", headers=ADAM).json()["group_asks"]
+    assert mine[0]["state"] == "pending" and set(mine[0]["people"]) == {"Barrett", "Sam", "Grandma"}
+    asks = parent.get("/api/parent/group-asks").json()
+    assert asks[0]["kid_name"] == "Adam" and set(asks[0]["people"]) == {"Adam", "Barrett", "Sam", "Grandma"} and asks[0]["note"] == "for our castle"
+
+    # Yes: the group appears for everyone in it.
+    gid = parent.post(f"/api/parent/group-asks/{asks[0]['id']}/approve").json()["id"]
+    bc = {c["id"]: c for c in parent.get("/api/device/chats", headers=BARRETT).json()["convs"]}
+    assert bc[gid]["title"] == "Castle builders"
+    assert gid in {c["id"] for c in parent.get(f"/join/{gran}/chat").json()["convs"]}
+    assert parent.get("/api/device/chats", headers=ADAM).json()["group_asks"][0]["state"] == "approved"
+    assert parent.post(f"/api/parent/group-asks/{asks[0]['id']}/approve").status_code == 404
+
+    # No: nothing is made; a parent can trim who is in it when saying yes.
+    a2 = parent.post("/api/device/chat/group-ask", headers=ADAM, json={"people": [people["Sam"]]}).json()["id"]
+    assert parent.post(f"/api/parent/group-asks/{a2}/decline").status_code == 200
+    a3 = parent.post("/api/device/chat/group-ask", headers=ADAM, json={"people": [people["Sam"], people["Grandma"]]}).json()["id"]
+    g3 = parent.post(f"/api/parent/group-asks/{a3}/approve", json={"name": "Sam & Adam", "members": [{"kind": "kid", "who": "adam"}, {"kind": "friend", "who": sam}]}).json()["id"]
+    assert set(next(c for c in parent.get("/api/parent/chats").json()["convs"] if c["id"] == g3)["people"]) == {"Adam", "Sam"}
+
+    # At most three waiting at once.
+    for _ in range(3):
+        parent.post("/api/device/chat/group-ask", headers=ADAM, json={"people": [people["Sam"]]})
+    assert parent.post("/api/device/chat/group-ask", headers=ADAM, json={"people": [people["Sam"]]}).status_code == 429

@@ -60,6 +60,7 @@
     <p class="hint">Everything waiting for a parent is here, and only here.</p>
     <h2 class="sub">Asked by the kids</h2>
     <div id="requests"></div>
+    <div id="groupAsks"></div>
     <div id="heldBox"></div>
     <div id="buyingBox"></div>
     <h2 class="sub">Stuck installs</h2>
@@ -209,18 +210,27 @@
     <h2 class="title">Messages and calls</h2>
     <div id="msgWho" class="seg" role="tablist" aria-label="Whose messages and calls"></div>
     <h2 class="sub">Chats</h2>
-    <p class="hint">Every chat, picture and link is yours to read. Add someone to a friend's chat to make it a group, so the kids have fewer chats to keep up with.</p>
+    <p class="hint">Every chat, picture and link is yours to read. Start a group for several friends, or for family (you, the kids, grandparents), or add someone to a friend's chat to make it a group. You write in the groups you are in.</p>
+    <div class="actions"><button type="button" id="newGroup">New group chat</button></div>
     <ul id="chatList" class="list chats"></ul>
     <h2 class="sub">Voice calls</h2>
     <ul id="calls" class="list"></ul>
     <h2 class="sub">Approved friends</h2>
     <p class="hint">Each friend has a standing link: it opens voice and text chat with that kid in any browser, and works again whenever they come back. Revoke ends both at once.</p>
     <ul id="invites" class="list friends"></ul>
+    <h2 class="sub">Family members</h2>
+    <p class="hint">Grandparents, aunts and uncles, cousins: each gets their own link for text chat in any browser. They only see the groups you put them in, and Revoke ends their link at once.</p>
+    <ul id="relatives" class="list friends"></ul>
+    <form id="relativeForm" class="card">
+      <h2>Add a family member</h2>
+      <label>Name <input name="name" required maxlength="60" placeholder="Grandma"></label>
+      <button class="wide">Make their link</button>
+    </form>
     <form id="inviteForm" class="card">
       <h2>Invite friends</h2>
       <label>To talk with <select name="kid_id" id="inviteKid"></select></label>
       <label>Friends' names <input name="friend_name" required placeholder="Sam, or Sam, Alex, Jo for a group"></label>
-      <p class="muted">Several names make one link each. Everyone with a link to the same kid joins the same voice call. To text as a group, add them to one chat with Add someone.</p>
+      <p class="muted">Several names make one link each. Everyone with a link to the same kid joins the same voice call. To text as a group, start a New group chat above.</p>
       <button class="wide">Make the links</button>
     </form>
   </section>
