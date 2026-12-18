@@ -139,6 +139,7 @@ public sealed class HardwareTest(HttpClient http, ILogger<HardwareTest> log) : B
 
     private async Task RunAsync(CancellationToken ct)
     {
+        using var awake = PowerSettings.StayAwake("Kids PC hardware test");
         using var sampler = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var sampling = Task.Run(() => SampleLoopAsync(sampler.Token));
         try

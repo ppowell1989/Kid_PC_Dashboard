@@ -33,6 +33,7 @@ builder.Services.AddSingleton<Updater>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Updater>());
 builder.Services.AddSingleton<PcHealth>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<PcHealth>());
+builder.Services.AddHostedService<PowerSettings>();
 builder.Services.AddSingleton<HardwareTest>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<HardwareTest>());
 builder.Services.AddSingleton<DriverUpdater>();
