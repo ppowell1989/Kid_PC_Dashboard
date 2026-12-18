@@ -45,7 +45,7 @@ public sealed class DriverUpdater(StateCache cache, EventQueue events, ILogger<D
         {
             // Wait (up to the next round) for the kid to finish his game.
             var waited = 0;
-            while (PcHealth.GameRunning && waited++ < 180) { Set("state", "waiting for the game to close"); await Task.Delay(TimeSpan.FromMinutes(2), ct); }
+            while ((PcHealth.GameRunning || HardwareTest.Running) && waited++ < 180) { Set("state", "waiting for the game to close"); await Task.Delay(TimeSpan.FromMinutes(2), ct); }
             Set("checked_at", DateTimeOffset.Now.ToString("o"));
             var rules = cache.Rules?.Drivers;
             if (rules is { Auto: false })
@@ -140,7 +140,7 @@ public sealed class DriverUpdater(StateCache cache, EventQueue events, ILogger<D
         }
         Set("nvidia", new { card = name, installed, newest = newest?.Version, newest_released = newest?.Released.ToString("yyyy-MM-dd"), pin, plan = target?.Version ?? "keep installed", why });
         if (target is null) return;
-        if (PcHealth.GameRunning) { Set("state", "NVIDIA driver waits for the game to close"); return; }
+        if (PcHealth.GameRunning || HardwareTest.Running) { Set("state", "NVIDIA driver waits for the game to close"); return; }
         await InstallNvidiaAsync(target, installed, ct);
     }
 
@@ -170,7 +170,7 @@ public sealed class DriverUpdater(StateCache cache, EventQueue events, ILogger<D
             File.Delete(file);
             throw new InvalidOperationException($"NVIDIA download failed its signature check ({sig.Trim()})");
         }
-        if (PcHealth.GameRunning) { Set("state", "NVIDIA driver downloaded; waits for the game to close"); return; }
+        if (PcHealth.GameRunning || HardwareTest.Running) { Set("state", "NVIDIA driver downloaded; waits for the game to close"); return; }
 
         cache.AddMessage(new ParentMessage(-Random.Shared.Next(1, int.MaxValue), "Your PC",
             "Updating the graphics driver. The screen may go black for a few seconds. Don't turn the PC off.", DateTimeOffset.Now));
@@ -221,7 +221,7 @@ public sealed class DriverUpdater(StateCache cache, EventQueue events, ILogger<D
         }
         Set("windows_update_offered", offered);
         if ((int)toInstall.Count == 0) { Set("windows_update", "no driver updates offered"); return; }
-        if (PcHealth.GameRunning) { Set("windows_update", "driver updates wait for the game to close"); return; }
+        if (PcHealth.GameRunning || HardwareTest.Running) { Set("windows_update", "driver updates wait for the game to close"); return; }
 
         dynamic downloader = session.CreateUpdateDownloader();
         downloader.Updates = toInstall;

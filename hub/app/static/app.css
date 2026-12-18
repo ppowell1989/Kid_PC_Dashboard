@@ -637,3 +637,7 @@ a.button.small { flex: none; min-height: 34px; padding: 5px 12px; font-size: .82
 .card.mail .list li .alert { margin-top: 8px; }
 .card.mail .list li > .split { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .card.mail .list li > .split button { flex: none; white-space: nowrap; }
+
+/* Hardware test on Family & Devices */
+.hwreasons { margin: 4px 0 0 18px; padding: 0; font-size: .85rem; color: var(--muted); }
+.hwgraph { margin: 6px 0; }

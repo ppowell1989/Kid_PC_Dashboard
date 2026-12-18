@@ -5,7 +5,7 @@ using KidsPc.Shared;
 namespace KidsPc.Helper;
 
 /// <summary>Carries out one-off commands from the dashboard and reports the result back.</summary>
-public sealed class CommandRunner(HttpClient http, DeviceConfig cfg, StateCache cache, AppInstaller apps, Updater updater, GameDeployer deployer, Diagnostics diagnostics, DriverUpdater drivers, ILogger<CommandRunner> log)
+public sealed class CommandRunner(HttpClient http, DeviceConfig cfg, StateCache cache, AppInstaller apps, Updater updater, GameDeployer deployer, Diagnostics diagnostics, DriverUpdater drivers, HardwareTest hwtest, ILogger<CommandRunner> log)
 {
     private readonly Dictionary<int, (bool Ok, string Result)> _done = [];   // ran, but the hub may not know yet
 
@@ -50,6 +50,10 @@ public sealed class CommandRunner(HttpClient http, DeviceConfig cfg, StateCache 
                     return deployer.OpenSignIn(c.Arg, Sessions.KidIsAtConsole(cfg.KidUser));
                 case "install_app" when c.Arg == "kidspc":      // the shell and helper themselves: "Install now" on the dashboard
                     return (true, updater.InstallNow(c.CreatedBy));
+                case "hwtest":         // the overnight hardware test: arg quick / full / long
+                    return (true, hwtest.Start(c.Arg, c.CreatedBy));
+                case "hwtest_stop":
+                    return (true, hwtest.Stop(c.CreatedBy));
                 case "update_drivers":   // "Update drivers now": NVIDIA and Windows Update drivers, once no game is running
                     return (true, drivers.CheckNow());
                 case "install_app":
