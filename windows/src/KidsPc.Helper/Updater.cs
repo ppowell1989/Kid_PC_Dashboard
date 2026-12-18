@@ -157,6 +157,11 @@ public sealed class Updater(HttpClient http, DeviceConfig cfg, StateCache cache,
     {
         var staged = Path.Combine(StagedRoot, version);
         var waiting = new AppStatus("installing", $"update {Short(version)} ready; installs at the next restart or sign-in");
+        if (HardwareTest.Running && askedBy is null)   // a restart mid-test would spoil a part of it
+        {
+            Status = new("installing", $"update {Short(version)} ready; installs after the hardware test");
+            return;
+        }
         var rightAway = cache.Rules?.AutoUpdate == true;    // the parent chose "install updates as soon as they arrive" for this PC
 
         // A long gap between ticks means the PC was asleep or shut down with fast start-up: treat it like a fresh start.

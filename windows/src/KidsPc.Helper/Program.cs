@@ -1,6 +1,9 @@
 using KidsPc.Helper;
 using KidsPc.Shared;
 
+// "KidsPcHelper.exe stress <kind> <seconds> <out.json>": one part of the hardware test, in its own process.
+if (args.Length > 0 && args[0] == "stress") Environment.Exit(StressWorker.Run(args[1..]));
+
 // Runs as a Windows service under LocalSystem (installed by setup\Install-KidPc.ps1).
 // It is the only process holding admin rights and the hub's device token.
 var builder = Host.CreateApplicationBuilder(args);
@@ -28,6 +31,12 @@ builder.Services.AddSingleton<NetworkFilter>();
 builder.Services.AddSingleton<TimeZoneSync>();
 builder.Services.AddSingleton<Updater>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Updater>());
+builder.Services.AddSingleton<PcHealth>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<PcHealth>());
+builder.Services.AddSingleton<HardwareTest>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<HardwareTest>());
+builder.Services.AddSingleton<DriverUpdater>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<DriverUpdater>());
 builder.Services.AddHostedService<HubSync>();
 builder.Services.AddHostedService<ChromeHistory>();
 builder.Services.AddHostedService<PipeServer>();

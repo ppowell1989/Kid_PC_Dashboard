@@ -71,7 +71,12 @@ public sealed record Rules(
     // Minutes a game keeps going after his time runs out mid-game, to finish the match or save (0: off).
     [property: JsonPropertyName("grace_minutes")] int GraceMinutes = 0,
     // Games a parent asked to take off this PC (they stay approved). Retry is the round, as for installs.
-    List<InstallItem>? Uninstalls = null);
+    List<InstallItem>? Uninstalls = null,
+    // Driver updates: on by default; a parent can pin the NVIDIA driver to hold (or roll back to) a known-good version.
+    DriverRules? Drivers = null);
+
+/// <summary>How the helper keeps drivers current. NvidiaPin "" = newest WHQL driver that has been out a week.</summary>
+public sealed record DriverRules(bool Auto = true, [property: JsonPropertyName("nvidia_pin")] string NvidiaPin = "");
 
 /// <summary>His Skylight points and the price of extra time. CanBuy false comes with Why, in his words.</summary>
 public sealed record PointsOffer(int Balance,

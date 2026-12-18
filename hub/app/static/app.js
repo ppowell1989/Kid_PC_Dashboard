@@ -596,7 +596,12 @@ async function loadPcs() {
   clearTimeout(pcTimer);
   if (document.querySelector('[data-panel="family"]').hidden) return;
   let d, o, devs;
-  try { [d, o, devs] = await Promise.all([api("/api/parent/installs"), api("/api/parent/overview"), api("/api/parent/devices")]); }
+  let hw = {};
+  try {
+    [d, o, devs] = await Promise.all([api("/api/parent/installs"), api("/api/parent/overview"), api("/api/parent/devices")]);
+    const got = await Promise.all(d.pcs.map((p) => api(`/api/parent/kids/${p.id}/hwtest?samples=false`).catch(() => null)));
+    d.pcs.forEach((p, i) => (hw[p.id] = got[i]));
+  }
   catch (err) { if (err.message !== "login") $("#pcs").innerHTML = `<p class="muted">${esc(err.message)}</p>`; return; }
   state.kids = o.kids; fillKidSelects();
   const open = [...document.querySelectorAll("#pcs details[open]")].map((x) => x.dataset.k);
@@ -639,6 +644,7 @@ async function loadPcs() {
         <button class="ghost small" data-setup="${p.id}">+ Add a device</button>
         ${k.online ? `<button class="ghost small" data-cmd="restart" data-kid="${p.id}">Restart</button><button class="ghost small" data-cmd="shutdown" data-kid="${p.id}">Shut down</button>` : ""}
       </div>
+      ${hasPc ? hwCard(p, k, hw[p.id], open.includes("hw-" + p.id)) : ""}
       ${busy.length ? `<h3>Games installing or stuck</h3><ul class="list">${busy.map((g) => installRow(g, p)).join("")}</ul>` : ""}
       <details data-k="${p.id}" ${open.includes(p.id) ? "open" : ""}><summary class="muted">${done.length} game${done.length === 1 ? "" : "s"} installed</summary>
         <ul class="list">${done.map((g) => installRow(g, p)).join("") || `<li class="muted">None yet. Approve one in Games or Requests and it installs by itself.</li>`}</ul></details>
@@ -685,7 +691,70 @@ async function loadPcs() {
     loadPcs();
   }));
   root.querySelectorAll("[data-setup]").forEach((b) => (b.onclick = () => setupDevice(b.dataset.setup).catch(oops)));
+  root.querySelectorAll("[data-hwstart]").forEach((b) => (b.onclick = async () => {
+    const plan = b.dataset.plan, name = kidName(b.dataset.hwstart);
+    const how = { quick: "about 25 minutes", full: "about 2.5 hours", long: "about 6.5 hours" }[plan];
+    if (!await sheet({ title: `Test ${name}'s PC hardware (${how})?`,
+      text: "It works the CPU, memory and graphics card as hard as they go and checks every answer, while it watches temperatures. The fans get loud and games would stutter, so start it when nobody is using the PC. Updates wait until it's done. You can stop it at any time.",
+      ok: "Start the test" })) return;
+    try { await api(`/api/parent/kids/${b.dataset.hwstart}/hwtest`, { method: "POST", body: { plan } }); b.textContent = "Starting…"; } catch (err) { oops(err); }
+  }));
+  root.querySelectorAll("[data-hwstop]").forEach((b) => (b.onclick = async () => {
+    if (!await sheet({ title: `Stop the hardware test on ${kidName(b.dataset.hwstop)}'s PC?`, text: "Parts already done keep their results.", ok: "Stop", kind: "bad" })) return;
+    await api(`/api/parent/kids/${b.dataset.hwstop}/hwtest`, { method: "DELETE" }); b.textContent = "Stopping…";
+  }));
+  root.querySelectorAll("details[data-k^='hw-']").forEach((x) => x.addEventListener("toggle", () => { if (x.open) hwGraph(x.dataset.k.slice(3)); }));
+  root.querySelectorAll("details[data-k^='hw-'][open]").forEach((x) => hwGraph(x.dataset.k.slice(3)));
   pcTimer = setTimeout(loadPcs, 10000);   // progress moves while the page is open
+}
+
+// Hardware test: start it, watch it, read the verdict part by part with the temperatures.
+const HW_TONE = { pass: "t-ok", warn: "t-needs", fail: "t-bad", error: "t-needs", running: "t-busy", skipped: "", waiting: "" };
+const HW_WORD = { pass: "Pass", warn: "Check", fail: "Fail", error: "Couldn't run", running: "Running", skipped: "Skipped", waiting: "Waiting" };
+const deg = (v) => (v == null ? "–" : `${Math.round(v)}°C`);
+function hwCard(p, k, hw, isOpen) {
+  const r = hw && hw.report, running = r && r.state === "running";
+  const start = k.online && !running ? `<div class="actions even">
+      <button class="ghost small" data-hwstart="${p.id}" data-plan="quick">Quick test (25 min)</button>
+      <button class="ghost small" data-hwstart="${p.id}" data-plan="full">Full test (2.5 h)</button>
+      <button class="ghost small" data-hwstart="${p.id}" data-plan="long">Overnight test (6.5 h)</button></div>` : "";
+  if (!r) return `<h3>Hardware test</h3><p class="hint">Checks the CPU, memory and graphics card under full load, with temperatures. Never run on this PC yet.</p>${start}`;
+  const when = (iso) => iso ? new Date(iso).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }) : "";
+  const verdict = running ? `<span class="pill t-busy">Running</span> started ${esc(when(r.started_at))}, done about ${esc(new Date(r.expected_end).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }))}`
+    : `<span class="pill ${HW_TONE[r.verdict] || ""}">${esc({ pass: "All passed", warn: "Passed, with things to check", fail: "Failed", incomplete: "Not finished" }[r.verdict] || r.state)}</span> ${esc(r.plan)} test, ${esc(when(r.started_at))}${r.note ? ` · ${esc(r.note)}` : ""}`;
+  const n = r.now || {};
+  const now = running ? `<div class="muted">Now: ${esc((r.parts.find((x) => x.name === r.current) || {}).title || "starting")} · graphics card ${deg(n.gpu_temp)}, fan ${n.gpu_fan ?? "–"}%, ${n.gpu_power != null ? Math.round(n.gpu_power) + " W" : "–"} · CPU ${deg(n.cpu_temp)}, ${n.cpu_load != null ? Math.round(n.cpu_load) + "% busy" : ""}</div>` : "";
+  const parts = (r.parts || []).map((x) => {
+    const t = x.temps || {};
+    const temps = t.gpu_max != null || t.cpu_max != null ? `<span class="muted"> · graphics card ${deg(t.gpu_max)} max, CPU ${deg(t.cpu_max)} max${t.fan_max != null ? `, fan ${Math.round(t.fan_max)}%` : ""}</span>` : "";
+    return `<li><div><span class="pill ${HW_TONE[x.state] || ""}">${HW_WORD[x.state] || esc(x.state)}</span> <b>${esc(x.title)}</b> <span class="muted">${esc(x.minutes)} min</span>${temps}</div>
+      ${(x.reasons || []).length ? `<ul class="hwreasons">${x.reasons.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}</li>`;
+  }).join("");
+  const stop = running && k.online ? `<div class="actions even"><button class="ghost small" data-hwstop="${p.id}">Stop the test</button></div>` : "";
+  return `<h3>Hardware test</h3><div>${verdict}</div>${now}${r.cpu_sensor ? `<div class="muted">CPU temperature sensor: ${esc(r.cpu_sensor)}</div>` : ""}
+    <details data-k="hw-${p.id}" ${isOpen ? "open" : ""}><summary class="muted">Each part, and the temperature graph</summary>
+      <div class="hwgraph" id="hwgraph-${p.id}"></div><ul class="list">${parts}</ul></details>${stop}${start}`;
+}
+
+async function hwGraph(kid) {
+  const box = document.getElementById(`hwgraph-${kid}`);
+  if (!box) return;
+  let r;
+  try { r = (await api(`/api/parent/kids/${kid}/hwtest`)).report; } catch { return; }
+  const s = (r && r.samples || []).filter((x) => x.gpu_temp != null || x.cpu_temp != null);
+  if (s.length < 2) { box.innerHTML = `<p class="muted">The graph shows once there are readings.</p>`; return; }
+  const W = 640, H = 160, t0 = Date.parse(s[0].t), t1 = Date.parse(s[s.length - 1].t), lo = 20, hi = 100;
+  const x = (iso) => ((Date.parse(iso) - t0) / Math.max(1, t1 - t0)) * W, y = (v) => H - ((v - lo) / (hi - lo)) * H;
+  const line = (key) => s.filter((p) => p[key] != null).map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)},${y(p[key]).toFixed(1)}`).join("");
+  const bands = (r.parts || []).filter((p) => p.started_at).map((p, i) => {
+    const a = x(p.started_at), b = x(p.ended_at || s[s.length - 1].t);
+    return `<rect x="${a}" y="0" width="${Math.max(0, b - a)}" height="${H}" fill="${i % 2 ? "#00000008" : "#00000000"}"><title>${esc(p.title)}</title></rect>`;
+  }).join("");
+  const grid = [40, 60, 80].map((v) => `<line x1="0" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="#0000001a"/><text x="2" y="${y(v) - 2}" font-size="10" fill="#888">${v}°C</text>`).join("");
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="width:100%;height:160px">${bands}${grid}
+    <path d="${line("gpu_temp")}" fill="none" stroke="#3b6fe0" stroke-width="1.6" vector-effect="non-scaling-stroke"/>
+    <path d="${line("cpu_temp")}" fill="none" stroke="#e0703b" stroke-width="1.6" vector-effect="non-scaling-stroke"/></svg>
+    <div class="muted"><span style="color:#3b6fe0">■</span> graphics card &nbsp; <span style="color:#e0703b">■</span> CPU &nbsp; shaded bands are the test's parts (hover for names)</div>`;
 }
 
 // Add a device: a one-time code, and the one line to paste on the new PC, with the steps spelled out.

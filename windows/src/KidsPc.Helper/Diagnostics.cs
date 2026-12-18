@@ -10,7 +10,7 @@ namespace KidsPc.Helper;
 /// helper's recent log. It lets a parent, or whoever is fixing a stuck install, see what the PC sees without sitting at
 /// it. Read-only: building it changes nothing on the PC. Holds no passwords or tokens.
 /// </summary>
-public sealed class Diagnostics(HttpClient http, DeviceConfig cfg, StateCache cache, GameDeployer deployer, ILogger<Diagnostics> log)
+public sealed class Diagnostics(HttpClient http, DeviceConfig cfg, StateCache cache, GameDeployer deployer, PcHealth health, DriverUpdater drivers, ILogger<Diagnostics> log)
 {
     public async Task<(bool Ok, string Result)> SendAsync(CancellationToken ct)
     {
@@ -54,6 +54,29 @@ public sealed class Diagnostics(HttpClient http, DeviceConfig cfg, StateCache ca
             gaming_services = Minecraft.GamingServicesExe(),
             bedrock_installed = Minecraft.BedrockInstalled(),
             winget = Minecraft.WingetExe(),
+        });
+        // Crashes, heat and drivers: what Windows logged, what the graphics card reads now and over the last hour,
+        // the readings saved to disk before the last start-up (so a crash's last minutes survive it), and drivers.
+        Try(report, "clock", () => new
+        {
+            local = DateTimeOffset.Now.ToString("o"), utc = DateTimeOffset.UtcNow.ToString("o"), zone = TimeZoneInfo.Local.Id,
+            booted = (DateTimeOffset.Now - TimeSpan.FromMilliseconds(Environment.TickCount64)).ToString("o"),
+        });
+        Try(report, "hardware", PcHealth.Hardware);
+        Try(report, "gpu_now", () => PcHealth.GpuNow());
+        Try(report, "cpu_now", () => PcHealth.CpuNow());
+        Try(report, "power_plan", PcHealth.PowerPlan);
+        Try(report, "crash_events", () => PcHealth.SystemEvents());
+        Try(report, "app_crashes", () => PcHealth.AppEvents());
+        Try(report, "crash_dumps", PcHealth.DumpFiles);
+        Try(report, "drivers", PcHealth.KeyDrivers);
+        Try(report, "devices_without_driver", PcHealth.ProblemDevices);
+        Try(report, "driver_updates", () => drivers.Status);
+        Try(report, "health_last_hour", () => health.RecentSamples(120).Where((_, i) => i % 2 == 0).ToList());   // every 30 s
+        Try(report, "health_before_last_start", () =>
+        {
+            var booted = DateTimeOffset.Now - TimeSpan.FromMilliseconds(Environment.TickCount64);
+            return PcHealth.DiskSamples(booted - TimeSpan.FromMinutes(30), booted, 120);
         });
         Try(report, "helper_log", () => RingLog.Instance.Lines());
         return report;

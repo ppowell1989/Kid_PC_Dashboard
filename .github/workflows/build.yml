@@ -31,6 +31,20 @@ jobs:
       - name: Build shell and helper
         shell: pwsh
         run: ./windows/build.ps1 -Runtime ${{ matrix.rid }} -Version ${{ github.sha }}
+      - name: Hardware test workers run on Windows (no graphics card here, so that one must fail cleanly)
+        if: matrix.rid == 'win-x64'
+        shell: pwsh
+        run: |
+          $exe = "windows/publish/win-x64/Helper/KidsPcHelper.exe"
+          foreach ($k in "cpu", "ram", "membench", "gpu") {
+            $out = Join-Path $env:RUNNER_TEMP "$k.json"
+            & $exe stress $k 8 $out | Out-Null
+            $r = Get-Content $out -Raw | ConvertFrom-Json
+            Write-Host "$k : $(Get-Content $out -Raw)"
+            if ($k -eq "gpu") { if (-not $r.error) { throw "gpu should report no NVIDIA library on CI" } }
+            elseif ($r.error -or $r.errors -gt 0) { throw "$k failed: $($r.error) errors=$($r.errors)" }
+          }
+          exit 0   # the gpu worker's own exit code (2, no NVIDIA library) is expected here
       - name: Bundle with setup scripts
         shell: pwsh
         run: |
