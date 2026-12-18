@@ -193,11 +193,7 @@ struct HubWebView: UIViewRepresentable {
             Task { @MainActor in hub.connect() }
         }
 
-        // Voice calls on the dashboard use the microphone; iOS asks the parent once.
-        func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
-                     initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType) async -> WKPermissionDecision {
-            .prompt
-        }
+        // Voice calls on the dashboard use the microphone: WebKit's default asks the parent once (Info.plist has the reason).
 
         // The dashboard's own confirm/alert boxes (it mostly uses its own sheets, but just in case).
         func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
