@@ -39,6 +39,7 @@ public sealed class KidLockdown(DeviceConfig cfg, EventQueue events, DefaultApps
     ];
 
     private string? _sid;
+    private bool? _desktopWas;      // desktop mode as last seen: a change signs him out so his next sign-in gets the other one
     private int _missing;
     private DateTimeOffset _lastStart;
     private bool _checkedOnce;
@@ -46,13 +47,27 @@ public sealed class KidLockdown(DeviceConfig cfg, EventQueue events, DefaultApps
     public void Tick(bool kidHere, uint session, bool updating)
     {
         if (!kidHere || !File.Exists(ShellExe)) { _missing = 0; return; }
-        try { KeepSettings(); }
+        var desktop = DesktopMode.On;
+        if (!desktop && DesktopMode.Until is not null) DesktopMode.Stop();   // its time is up
+        try { KeepSettings(desktop); }
         catch (Exception ex) { log.LogWarning("could not check the kid's Windows settings: {Msg}", ex.Message); }
+        if (_desktopWas is { } was && was != desktop)
+        {
+            // The sign-in he has now started the other one: sign him out, so the next sign-in gets the right one.
+            log.LogInformation(desktop ? "desktop mode on: signing the kid out so his next sign-in gets the Windows desktop"
+                                       : "desktop mode over: signing the kid out so his next sign-in gets the kid screen");
+            events.Add("desktop_mode", desktop ? "on" : "off");
+            _desktopWas = desktop;
+            Sessions.SignOut(session);
+            return;
+        }
+        _desktopWas = desktop;
+        if (desktop) { _missing = 0; return; }   // the Windows desktop on purpose: nothing to restart
         try { KeepShell(session, updating); }
         catch (Exception ex) { log.LogWarning("could not check the kid screen: {Msg}", ex.Message); }
     }
 
-    private void KeepSettings()
+    private void KeepSettings(bool desktop)
     {
         _sid ??= ((SecurityIdentifier)new NTAccount(cfg.KidUser).Translate(typeof(SecurityIdentifier))).Value;
         using var hive = Registry.Users.OpenSubKey(_sid, writable: true);
@@ -69,9 +84,10 @@ public sealed class KidLockdown(DeviceConfig cfg, EventQueue events, DefaultApps
         }
         using (var winlogon = hive.CreateSubKey(@"Software\Microsoft\Windows NT\CurrentVersion\Winlogon", writable: true))
         {
-            if (!string.Equals(winlogon.GetValue("Shell") as string, ShellExe, StringComparison.OrdinalIgnoreCase))
+            var shell = desktop ? "explorer.exe" : ShellExe;
+            if (!string.Equals(winlogon.GetValue("Shell") as string, shell, StringComparison.OrdinalIgnoreCase))
             {
-                winlogon.SetValue("Shell", ShellExe, RegistryValueKind.String);
+                winlogon.SetValue("Shell", shell, RegistryValueKind.String);
                 changed.Add("Shell");
             }
         }

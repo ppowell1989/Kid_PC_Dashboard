@@ -25,7 +25,7 @@ public sealed class Enforcer(EventQueue events, DefaultApps defaults, ILogger<En
             var reason = locked ? "time is up"
                 : p.Kind is "steam" or "battlenet" or "epic" or "minecraft" && p.Approved is null ? "game not approved"
                 : p.Kind == "browser" ? "only Chrome is allowed"
-                : p.Kind == "tool" ? "not for the kid's account"
+                : p.Kind == "tool" && !DesktopMode.AllowsTool(p.Path) ? "not for the kid's account"
                 : null;
             if (reason is null) continue;
             Kill(p, reason);

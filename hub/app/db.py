@@ -85,7 +85,7 @@ CREATE TABLE IF NOT EXISTS device_apps (    -- what the helper reports about man
 CREATE TABLE IF NOT EXISTS commands (       -- one-off actions a parent sends to a PC
     id         INTEGER PRIMARY KEY,
     kid_id     TEXT NOT NULL,
-    kind       TEXT NOT NULL CHECK (kind IN ('message','restart','shutdown','install_app','open_signin','diagnose','update_drivers','hwtest','hwtest_stop')),
+    kind       TEXT NOT NULL CHECK (kind IN ('message','restart','shutdown','install_app','open_signin','diagnose','update_drivers','hwtest','hwtest_stop','desktop')),
     arg        TEXT DEFAULT '',
     state      TEXT NOT NULL DEFAULT 'pending' CHECK (state IN ('pending','done','failed')),
     result     TEXT DEFAULT '',
@@ -384,6 +384,7 @@ class DB:
         ("commands", "'install_app','open_signin')", "'install_app','open_signin','diagnose')"),
         ("commands", "'open_signin','diagnose')", "'open_signin','diagnose','update_drivers')"),
         ("commands", "'diagnose','update_drivers')", "'diagnose','update_drivers','hwtest','hwtest_stop')"),
+        ("commands", "'hwtest','hwtest_stop')", "'hwtest','hwtest_stop','desktop')"),
     ]
 
     def _widen_launchers(self) -> None:

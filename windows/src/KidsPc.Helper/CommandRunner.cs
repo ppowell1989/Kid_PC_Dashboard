@@ -48,6 +48,11 @@ public sealed class CommandRunner(HttpClient http, DeviceConfig cfg, StateCache 
                     return (true, "in 60 seconds");
                 case "open_signin":   // a parent's Sign in button: the store opens on the kid's screen for its sign-in
                     return deployer.OpenSignIn(c.Arg, Sessions.KidIsAtConsole(cfg.KidUser));
+                case "desktop":       // a parent's "Windows desktop for a while": arg = minutes (default 30), or "off"
+                    if (c.Arg == "off") return (true, DesktopMode.Stop() ? "the kid screen comes back: he's signed out now" : "it wasn't on");
+                    var minutes = int.TryParse(c.Arg, out var m) && m is > 0 and <= 120 ? m : 30;
+                    DesktopMode.Start(TimeSpan.FromMinutes(minutes));
+                    return (true, $"he's signed out now; his next sign-in gets the Windows desktop for {minutes} minutes");
                 case "install_app" when c.Arg == "kidspc":      // the shell and helper themselves: "Install now" on the dashboard
                     return (true, updater.InstallNow(c.CreatedBy));
                 case "hwtest":         // the overnight hardware test: arg quick / full / long

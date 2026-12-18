@@ -737,6 +737,7 @@ async function loadPcs() {
       return `<span class="chip ${cls}" title="${esc(a.detail)}"><b>${esc(sys || APP_NAME[a.app] || a.app)}</b>&nbsp;${esc(sys ? a.detail : a.state === "installed" ? "ready" : a.state)}${si === false && a.state === "installed" ? "&nbsp;· not signed in" : ""}${retry}${install}${signin}</span>`;
     }).join("");
     const hasPc = (k.apps || []).some((a) => a.app === "kidspc");
+    const desk = hasPc && k.online ? `<span class="chip">Windows desktop (to sign in to the Microsoft Store or Xbox app)<button class="ghost small" data-desktop="${p.id}" data-arg="30">30 min</button><button class="ghost small" data-desktop="${p.id}" data-arg="off">End</button></span>` : "";
     const how = hasPc ? `<span class="chip">Updates go in ${k.auto_update ? "right away" : "at the next restart"}<button class="ghost small" data-autoupdate="${p.id}" data-on="${k.auto_update ? 1 : 0}">Change</button></span>` : "";
     const pc = (k.apps || []).find((a) => a.app === "kidspc"), B = o.builds || {}, b = B.building;
     let newer = "";
@@ -752,7 +753,7 @@ async function loadPcs() {
         <div><h2>${esc(p.name)}</h2><div class="status"><span class="dot ${p.online ? "on" : ""}"></span>${esc(seen)}${p.disk_free_gb != null ? ` · ${gb(p.disk_free_gb)}` : ""}</div></div></div>
       <h3>Devices</h3>${devices ? `<ul class="list devices">${devices}</ul>` : ""}
       ${apps ? `<h3>Kept on ${dv.length > 1 ? "each" : "the"} PC by the hub</h3><p class="hint">Nothing to set up here: the hub installs these by itself and keeps them working. Retry shows if one fails.</p>` : ""}
-      ${apps || how ? `<div class="chips">${apps}${how}</div>` : ""}${newer ? `<div class="muted">${newer}</div>` : ""}
+      ${apps || how ? `<div class="chips">${apps}${how}${desk}</div>` : ""}${newer ? `<div class="muted">${newer}</div>` : ""}
       ${p.steam ? `<div class="steamline t-${p.steam.tone}">${esc(p.steam.text)}</div>` : ""}
       <div class="actions even">
         <button class="ghost small" data-setup="${p.id}">+ Add a device</button>
@@ -783,6 +784,14 @@ async function loadPcs() {
       : "A new build waits for the next restart or sign-in, so it never interrupts.";
     if (!await sheet({ title: on ? `Install updates on ${name}'s PC right away?` : `Wait for a restart on ${name}'s PC?`, text, ok: on ? "Right away" : "At the next restart" })) return;
     await api(`/api/parent/kids/${b.dataset.autoupdate}/auto-update`, { method: "PUT", body: { on } }); loadPcs();
+  }));
+  root.querySelectorAll("[data-desktop]").forEach((b) => (b.onclick = async () => {
+    const name = kidName(b.dataset.desktop), on = b.dataset.arg !== "off";
+    const text = on
+      ? `${name} is signed out now. When he signs back in he gets the ordinary Windows desktop for 30 minutes instead of his kid screen, so you can sign in to the Microsoft Store, the Xbox app and the Minecraft Launcher with the account that owns his games. Then he's signed out again and the kid screen comes back. Stay with him while it's on: the time limits don't show on the desktop.`
+      : `${name} is signed out now, and his kid screen comes back when he signs in.`;
+    if (!await sheet({ title: on ? `Windows desktop on ${name}'s PC?` : `End the Windows desktop on ${name}'s PC?`, text, ok: on ? "Sign out and switch" : "End it" })) return;
+    await api(`/api/parent/kids/${b.dataset.desktop}/commands`, { method: "POST", body: { kind: "desktop", arg: b.dataset.arg } });
   }));
   root.querySelectorAll("[data-opensignin]").forEach((b) => (b.onclick = async () => {
     const name = kidName(b.dataset.kid), store = APP_NAME[b.dataset.opensignin];

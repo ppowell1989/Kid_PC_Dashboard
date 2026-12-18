@@ -134,3 +134,9 @@ def test_gaming_services_waiting_for_sign_in_is_said_plainly():
     assert said["label"] == "Setting up Xbox Gaming Services" and "next time Adam signs in" in said["text"]
     said = plain(row, "Adam", True, {"state": "installing", "detail": ""})
     assert "is being put on" in said["text"]
+
+
+def test_desktop_mode_command(parent):
+    assert parent.post("/api/parent/kids/adam/commands", json={"kind": "desktop", "arg": "30"}).status_code == 201
+    assert parent.post("/api/parent/kids/adam/commands", json={"kind": "desktop", "arg": "off"}).status_code == 201
+    assert parent.post("/api/parent/kids/adam/commands", json={"kind": "desktop", "arg": "999"}).status_code == 422
