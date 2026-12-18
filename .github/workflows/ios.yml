@@ -1,6 +1,6 @@
 name: iphone-app
-# The parents' iPhone app (ios/). Every change is compiled for the simulator. On main (or Run workflow), once the
-# App Store Connect key is in this repo's secrets, it is also signed with the Apple developer account and sent to
+# The parents' iPhone app (ios/). Every change is compiled for the simulator. Once the App Store Connect key's
+# .p8 is in this repo's ASC_KEY_P8 secret, it is also signed with the Apple developer account and sent to
 # TestFlight, where the Kids PC app on the parents' phones updates from.
 on:
   push:
@@ -19,10 +19,10 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 40
     env:
-      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID || vars.ASC_KEY_ID || 'R2BTA5DT7F' }}   # "GitHub builds" key (Admin); not secret, its .p8 is
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID || vars.ASC_ISSUER_ID || '306efd6b-8cda-4b0f-9dfb-60194e52f2f4' }}
       ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
-      TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+      TEAM_ID: ${{ vars.APPLE_TEAM_ID || 'QMJF64T6LA' }}
       BUNDLE_ID: ${{ vars.IOS_BUNDLE_ID || 'gg.havitz.kidspc.parent' }}
     steps:
       - uses: actions/checkout@v4
@@ -40,7 +40,7 @@ jobs:
 
       - name: Bundle ID with push, and is there an App Store Connect record?
         id: asc
-        if: github.event_name != 'pull_request' && env.ASC_KEY_ID != '' && env.TEAM_ID != ''
+        if: env.ASC_KEY_P8 != '' && env.TEAM_ID != ''
         run: pip3 install --break-system-packages -q "PyJWT[crypto]" && python3 ios/ci/asc.py
       - name: Sign with the Apple developer account
         if: steps.asc.outcome == 'success'
@@ -62,5 +62,5 @@ jobs:
             -exportPath build/export $AUTH
           echo "Build ${{ github.run_number }} is on its way to TestFlight (Apple takes 5 to 15 minutes to process it)." >> "$GITHUB_STEP_SUMMARY"
       - name: Not signed
-        if: env.ASC_KEY_ID == '' || env.TEAM_ID == ''
-        run: echo "Compiled only. To sign and send to TestFlight, add the ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_P8 secrets and the APPLE_TEAM_ID variable (see ios/README.md)." >> "$GITHUB_STEP_SUMMARY"
+        if: env.ASC_KEY_P8 == ''
+        run: echo "Compiled only. To sign and send to TestFlight, add the ASC_KEY_P8 secret (see ios/README.md)." >> "$GITHUB_STEP_SUMMARY"

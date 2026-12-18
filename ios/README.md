@@ -17,10 +17,9 @@ and an alert carries only its one line; everything else stays on the hub.
 1. **App Store Connect API key** (lets GitHub sign and upload builds): appstoreconnect.apple.com, Users and Access,
    Integrations, App Store Connect API, Team Keys, +. Name "GitHub builds", Access **Admin**. Download the .p8 (only
    once), note the Key ID and the Issuer ID shown above the list.
-2. In this GitHub repo, Settings, Secrets and variables, Actions:
-   - Secrets: `ASC_KEY_ID` (Key ID), `ASC_ISSUER_ID` (Issuer ID), `ASC_KEY_P8` (the whole .p8 file's text).
-   - Variables: `APPLE_TEAM_ID` (10 characters, developer.apple.com, Membership details). Optional `IOS_BUNDLE_ID`
-     (default `gg.havitz.kidspc.parent`).
+2. In this GitHub repo, Settings, Secrets and variables, Actions, New repository secret: `ASC_KEY_P8`, the whole
+   .p8 file's text. The Key ID, Issuer ID and Team ID are not secret and sit in the workflow file (override them with
+   `ASC_KEY_ID` / `ASC_ISSUER_ID` secrets or an `APPLE_TEAM_ID` variable for another account).
 3. Run the **iphone-app** workflow (Actions, iphone-app, Run workflow). It registers the bundle ID with push turned on.
    The first time it stops before TestFlight and says so: create the app once in App Store Connect (Apps, +, New App,
    iOS, any free name, that bundle ID, SKU `kidspc-parent`) and run it again. From then on every merge to main that
