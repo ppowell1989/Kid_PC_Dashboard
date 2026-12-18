@@ -478,7 +478,7 @@ public partial class MainWindow : Window
         StatusLine.Text = $"{what} couldn't start on this PC. A parent has been told.";
         // Plain words for the parents' alert; Windows' own text ("An error occurred trying to start process ...") stays out.
         var code = ex is System.ComponentModel.Win32Exception w ? w.NativeErrorCode : ex.HResult;
-        _ = TellParentsAsync(ex is FileNotFoundException
+        _ = TellParentsAsync(ex is System.IO.FileNotFoundException
             ? $"{what} isn't on the PC."
             : $"{what} didn't open when {_state?.Rules?.Kid.Name ?? "he"} pressed it (Windows code 0x{code:X8}). Pressing it again usually works.");
     }
