@@ -55,7 +55,7 @@
 
 ## PC Game Pass
 
-514 games in the catalogue, 0 without working art.
+522 games in the catalogue, 0 without working art.
 
 
 ## Candidates
