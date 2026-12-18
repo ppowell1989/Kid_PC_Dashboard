@@ -168,7 +168,7 @@ public static class GamingServicesSetup
           while ((Get-Date) -lt $until) {
             $states = @($items | ForEach-Object { $s = $_.GetCurrentStatus(); $hr = if ($s.ErrorCode) { '0x{0:X8}' -f $s.ErrorCode.HResult } else { 'ok' }; "$($_.PackageFamilyName) $($s.InstallState) $([int]$s.PercentComplete)% $hr" })
             $now = $states -join '; '
-            if ($now -ne $last) { Write-Host "repair=$repair $now"; $last = $now }
+            if ($now -ne $last) { [Console]::Out.WriteLine("repair=$repair $now"); $last = $now }
             if (@($items | Where-Object { "$($_.GetCurrentStatus().InstallState)" -in 'Error', 'Canceled' }).Count) { return "Store error: $last" }
             if (@($items | Where-Object { "$($_.GetCurrentStatus().InstallState)" -ne 'Completed' }).Count -eq 0) { return 'done' }
             Start-Sleep -Seconds 3
@@ -177,7 +177,7 @@ public static class GamingServicesSetup
         }
         $said = ''
         foreach ($repair in $false, $true) {
-          try { $said = Try-Install $repair } catch { $said = $_.Exception.Message; Write-Host "repair=$repair failed: $said" }
+          try { $said = Try-Install $repair } catch { $said = $_.Exception.Message; [Console]::Out.WriteLine("repair=$repair failed: $said") }
           if ($said -eq 'done') { 'RESULT done'; exit 0 }
         }
         "RESULT $said"; exit 2
