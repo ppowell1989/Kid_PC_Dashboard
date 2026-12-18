@@ -389,6 +389,18 @@ Check "a game being removed is not on his home screen" (@($st.data.installedGame
 $act = Invoke-RestMethod "$hub/api/parent/kids/adam/activity" -WebSession $s
 if (-not $rm.remove) { Check "removal shows in Activity" (($act.events | Where-Object { $_.kind -eq "game_removed" }) -ne $null) }
 
+# Links go to Chrome: the Edge catcher must be watching (on the real PCs its first query was refused with
+# "Invalid parameter", which only Check the PC showed) and the default-apps policy file must be set.
+$catcher = $null
+for ($i = 0; $i -lt 30; $i++) {
+  $catcher = Get-Content "$work\helper.out.log" -ErrorAction SilentlyContinue | Select-String -Pattern "Edge catcher (on|stopped)" | Select-Object -Last 1
+  if ($catcher) { break }
+  Start-Sleep 1
+}
+Check "Edge catcher is watching" ("$catcher" -match "Edge catcher on") "$catcher"
+$assoc = (Get-ItemProperty "HKLM:\SOFTWARE\Policies\Microsoft\Windows\System" -ErrorAction SilentlyContinue).DefaultAssociationsConfiguration
+Check "default-apps policy file set" ("$assoc" -like "*default-apps.xml" -and (Test-Path "$assoc")) "$assoc"
+
 # Lock: a parent sets every day to 0 minutes in Playtimes (the hub's DB owns the rules, not config.yaml).
 Invoke-RestMethod "$hub/api/parent/playtimes/adam" -Method Put -WebSession $s -ContentType application/json `
   -Body '{"days":[0,1,2,3,4,5,6],"daily_minutes":0,"bedtime":"23:59","windows":[]}' | Out-Null
