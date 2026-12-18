@@ -7,6 +7,7 @@ any later phone app say the same thing.
 """
 from __future__ import annotations
 
+import re
 from datetime import datetime, timedelta
 
 # What the helper may report for one game on one PC.
@@ -32,6 +33,20 @@ STORE = {"steam": "Steam", "battlenet": "Battle.net", "epic": "the Epic Games ap
 def bedrock(row: dict) -> bool:
     """Minecraft for Windows, which comes from the Microsoft Store rather than the Minecraft Launcher."""
     return row.get("launcher") == "minecraft" and (row.get("launch_ref") or "").lower() == "bedrock"
+
+
+_SAID_ALREADY = re.compile(r"^.*?\bw(?:ould not|ouldn't) install by itself\.\s*", re.I)
+_OLD_TECH = re.compile(r"\s*\(installer exited (-?\d+) but (\S+) is missing\)\s*$")
+
+
+def launcher_detail(detail: str) -> str:
+    """The PC's reason a store app didn't install, without repeating the sentence the card already opens with
+    ("X wouldn't install by itself"), and with older helpers' technical tail in plainer words."""
+    detail = _SAID_ALREADY.sub("", (detail or "").strip())
+    m = _OLD_TECH.search(detail)
+    if m:
+        detail = detail[:m.start()] + f" (Its installer ended with code {m.group(1)}.)"
+    return detail.strip()
 
 
 def app_of(row: dict) -> str:
@@ -134,7 +149,7 @@ def plain(row: dict, kid_name: str, online: bool, launcher_app: dict | None) -> 
     if state in ("queued", "waiting") and launcher_state == "failed":
         first = "Xbox Gaming Services" if bedrock(row) else store
         return {"label": "Needs a hand", "text": f"{first} wouldn't install by itself on {pc}, so the game can't either. "
-                f"{(launcher_app or {}).get('detail', '')}".strip(), "tone": "bad", "fix": "retry"}
+                f"{launcher_detail((launcher_app or {}).get('detail', ''))}".strip(), "tone": "bad", "fix": "retry"}
     if state != "installing" and not online:
         return {"label": "Waiting for the PC", "text": f"Starts by itself the next time {pc} is on.", "tone": "busy", "fix": ""}
     if row.get("buying") and state not in ("installing",):

@@ -17,7 +17,7 @@ public sealed class AppInstaller(DeviceConfig cfg, EventQueue events, ILogger<Ap
 {
     // StaysOpen: the installer opens the app when it is done instead of exiting, so it is closed for it.
     private sealed record AppDef(string Name, Func<string> InstalledPath, Func<string> DownloadUrl, string FileName, Func<string, ProcessStartInfo> Installer,
-        bool StaysOpen = false, string ByHand = "");
+        bool StaysOpen = false, string ByHand = "", Func<ILogger, Task<string>>? Custom = null);
 
     private static readonly bool Arm64 = RuntimeInformation.OSArchitecture == Architecture.Arm64;
     private static readonly string Pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
@@ -62,16 +62,15 @@ public sealed class AppInstaller(DeviceConfig cfg, EventQueue events, ILogger<Ap
             "MinecraftInstaller.msi",
             f => new ProcessStartInfo("msiexec.exe", $"/i \"{f}\" /qn /norestart /L*v \"{Path.Combine(Path.GetDirectoryName(f)!, "minecraft-msi.log")}\""),
             ByHand: "The Minecraft Launcher would not install by itself. Sign in to an admin account on this PC and install it from minecraft.net/download."),
-        // Xbox Gaming Services, for Minecraft for Windows (Bedrock). Only the Store has it, so it comes through winget's
-        // Store source (nothing to download here first); winget installs it for the whole PC when run as SYSTEM.
+        // Xbox Gaming Services, for Minecraft for Windows (Bedrock). Only the Store has it, so there is nothing to download
+        // here: GamingServicesSetup asks winget's Store source, then winget repair, then the Store's install service.
         ["gamingservices"] = new("gamingservices",
             () => Minecraft.GamingServicesExe() is { Length: > 0 } exe ? exe : Path.Combine(Pf, "WindowsApps", "GamingServices-not-installed"),
             () => "",
             "",
-            _ => Minecraft.WingetExe() is { Length: > 0 } winget
-                ? new ProcessStartInfo(winget, $"install --id {Minecraft.GamingServicesStoreId} --source msstore --accept-package-agreements --accept-source-agreements --silent --disable-interactivity")
-                : throw new InvalidOperationException("Windows' App Installer (winget) isn't on this PC, so Xbox Gaming Services can't be put on by itself. Install \"Gaming Services\" from the Microsoft Store with an admin account."),
-            ByHand: "Xbox Gaming Services (which Minecraft for Windows needs) would not install by itself. Sign in to an admin account on this PC and install \"Gaming Services\" from the Microsoft Store."),
+            _ => throw new InvalidOperationException("installed by GamingServicesSetup"),
+            ByHand: "If it keeps failing, sign in to an admin account on this PC and install \"Gaming Services\" from the Microsoft Store.",
+            Custom: l => GamingServicesSetup.InstallAsync(l)),
     };
 
     private bool _epicFolderReady;
@@ -198,6 +197,13 @@ public sealed class AppInstaller(DeviceConfig cfg, EventQueue events, ILogger<Ap
         try
         {
             log.LogInformation("installing {App}", def.Name);
+            if (def.Custom is { } custom)
+            {
+                var why = await custom(log);
+                _status[def.Name] = why == "" ? new("installed") : new("failed", $"{why} {def.ByHand}".Trim());
+                events.Add(why == "" ? "app_installed" : "app_install_failed", why == "" ? def.Name : $"{def.Name}: {why}");
+                return;
+            }
             if (def.DownloadUrl() is { Length: > 0 } url)   // an app from the Store (through winget) has nothing to download first
             {
                 await using var src = await _download.GetStreamAsync(url);
@@ -217,7 +223,7 @@ public sealed class AppInstaller(DeviceConfig cfg, EventQueue events, ILogger<Ap
             _status[def.Name] = File.Exists(def.InstalledPath())
                 ? new("installed")
                 : new("failed", (def.ByHand != "" ? def.ByHand + " " : "")
-                    + $"(installer exited {(p.HasExited ? p.ExitCode : -1)} but {Path.GetFileName(def.InstalledPath())} is missing)");
+                    + $"(Its installer ended with code {(p.HasExited ? p.ExitCode : -1)}, but {Path.GetFileName(def.InstalledPath())} isn't on the PC.)");
             events.Add(_status[def.Name].State == "installed" ? "app_installed" : "app_install_failed", def.Name);
         }
         catch (Exception ex)
