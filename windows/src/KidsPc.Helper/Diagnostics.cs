@@ -10,7 +10,7 @@ namespace KidsPc.Helper;
 /// helper's recent log. It lets a parent, or whoever is fixing a stuck install, see what the PC sees without sitting at
 /// it. Read-only: building it changes nothing on the PC. Holds no passwords or tokens.
 /// </summary>
-public sealed class Diagnostics(HttpClient http, DeviceConfig cfg, StateCache cache, GameDeployer deployer, PcHealth health, DriverUpdater drivers, ILogger<Diagnostics> log)
+public sealed class Diagnostics(HttpClient http, DeviceConfig cfg, StateCache cache, GameDeployer deployer, PcHealth health, DriverUpdater drivers, DefaultApps defaults, ILogger<Diagnostics> log)
 {
     public async Task<(bool Ok, string Result)> SendAsync(CancellationToken ct)
     {
@@ -56,6 +56,7 @@ public sealed class Diagnostics(HttpClient http, DeviceConfig cfg, StateCache ca
             winget = Minecraft.WingetExe(),
         });
         Try(report, "gaming_services", GamingServicesSetup.Report);
+        Try(report, "default_apps", defaults.Report);
         // Crashes, heat and drivers: what Windows logged, what the graphics card reads now and over the last hour,
         // the readings saved to disk before the last start-up (so a crash's last minutes survive it), and drivers.
         Try(report, "clock", () => new
