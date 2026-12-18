@@ -62,7 +62,7 @@ public static class Launcher
                 break;
             case "minecraft":
                 // Java has no way in from outside the launcher: it opens on his screen and he presses Play.
-                Process.Start(new ProcessStartInfo(Minecraft.LauncherExe) { UseShellExecute = false })?.Dispose();
+                StartMinecraftLauncher();
                 break;
             case "gamepass":
                 // launch_ref is the app's AUMID, e.g. Microsoft.MinecraftUWP_8wekyb3d8bbwe!App
@@ -141,9 +141,11 @@ public static class Launcher
                     // Minecraft for Windows' own page in the Microsoft Store: one press of Install puts it on.
                     OpenUri(Minecraft.BedrockStoreUri, "the Microsoft Store");
                     break;
-                case "minecraft_start" when Minecraft.LauncherInstalled:
+                case "minecraft_start":
                     // The Minecraft Launcher on his screen: for a sign-in, or to press Play/Install once so it downloads the game.
-                    Process.Start(new ProcessStartInfo(Minecraft.LauncherExe) { UseShellExecute = false })?.Dispose();
+                    // Not on the PC yet: its Store page, where one press of Install puts it on.
+                    KidOpenedStoreAt = DateTimeOffset.Now;
+                    StartMinecraftLauncher();
                     break;
                 case "battlenet_install" when File.Exists(BattleNet) && !string.IsNullOrWhiteSpace(n.Arg):
                     Process.Start(new ProcessStartInfo(BattleNet, $"--exec=\"install {n.Arg}\"") { UseShellExecute = false })?.Dispose();   // GUESS: Battle.net CLI verb
@@ -163,9 +165,19 @@ public static class Launcher
         "steam" => File.Exists(Steam) ? Steam : null,
         "battlenet" => File.Exists(BattleNet) ? BattleNet : null,
         "epic" => Epic.LauncherInstalled ? Epic.LauncherExe : null,
-        "minecraft" => Minecraft.LauncherInstalled ? Minecraft.LauncherExe : null,
+        "minecraft" => Minecraft.StoreLauncherAppIdForMe() is not null || Minecraft.OldLauncherInstalled ? Minecraft.LauncherExe : null,
         _ => null,
     };
+
+    /// <summary>The Minecraft Launcher: the Microsoft Store one (Java and Bedrock) when it is set up for him, else its Store
+    /// page, where one press of Install puts it on. Not Mojang's old one even while it is still on the PC: that one keeps
+    /// asking for "the New Launcher" and can't play Bedrock. On Adam's PC (2026-12-18) the Store wouldn't install the
+    /// launcher as SYSTEM (0x8024001E) and winget doesn't have it, so this one press is the way it gets on.</summary>
+    private static void StartMinecraftLauncher()
+    {
+        if (Minecraft.StoreLauncherAppIdForMe() is { } appId) AppActivation.Launch(appId);
+        else Open(Minecraft.StoreLauncherStoreUri);
+    }
 
     /// <summary>A store's own app, in front, because he picked it on the bar. Counts as his own opening, so its
     /// windows are not tidied away (see <see cref="StrayWindows"/>).</summary>
@@ -175,6 +187,7 @@ public static class Launcher
         return Try(name, () =>
         {
             if (App.DemoScene is not null) return;
+            if (store == "minecraft") { StartMinecraftLauncher(); return; }
             var exe = StoreExe(store) ?? throw new FileNotFoundException($"{name} is not installed");
             Process.Start(new ProcessStartInfo(exe) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe) })?.Dispose();
         });
