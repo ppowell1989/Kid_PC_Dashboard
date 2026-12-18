@@ -20,7 +20,11 @@ includes it too.
   (`MinecraftInstaller.msi`) runs silently as SYSTEM. The kid's account then gets write rights in the launcher's own
   folder, because the launcher updates itself while running as him.
 - **Installs Xbox Gaming Services** the first time a kid has Bedrock approved. It comes from the Store through
-  winget (`winget install --id 9MWPM2CQNLHN --source msstore`), run as SYSTEM, silently.
+  winget (`winget install --id 9MWPM2CQNLHN --source msstore`), run as SYSTEM, silently. When winget thinks it is
+  already there and stops (Adam's PC, 2026-12-18: exit 0x8A15002B, "no applicable update", while nothing was installed),
+  the helper runs `winget repair` for it, and then asks the Store's install service (AppInstallManager) directly for every
+  account on the PC (`GamingServicesSetup.cs`). "Check the PC" shows what Windows says about the package, its services,
+  what winget lists, and each step's output under `gaming_services`.
 - **Opens Minecraft for Windows' Microsoft Store page on his screen** (`ms-windows-store://pdp/?ProductId=9NBLGGH2JHXJ`)
   when Bedrock isn't on the PC yet. Pressing Install there once, with the Store signed in to his Microsoft account (the
   one that has Minecraft), puts it on. The tile and the PCs page say "Press Install in the Microsoft Store". After 30

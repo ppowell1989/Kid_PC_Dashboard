@@ -69,8 +69,18 @@ public static class Minecraft
     {
         try
         {
-            return Directory.EnumerateDirectories(WindowsApps, "Microsoft.GamingServices_*_8wekyb3d8bbwe")
-                .Select(d => Path.Combine(d, "GamingServices.exe")).Where(File.Exists).OrderByDescending(f => f, StringComparer.OrdinalIgnoreCase).FirstOrDefault() ?? "";
+            var found = Directory.EnumerateDirectories(WindowsApps, "Microsoft.GamingServices_*_8wekyb3d8bbwe")
+                .Select(d => Path.Combine(d, "GamingServices.exe")).Where(File.Exists).OrderByDescending(f => f, StringComparer.OrdinalIgnoreCase).FirstOrDefault();
+            if (found is not null) return found;
+        }
+        catch { /* try the service below */ }
+        // The package can live elsewhere (another drive the Store installs to): the Gaming Services service says where.
+        try
+        {
+            using var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\GamingServices");
+            var image = (k?.GetValue("ImagePath") as string ?? "").Trim();
+            if (image.StartsWith('"')) image = image[1..].Split('"')[0];
+            return image != "" && File.Exists(image) ? image : "";
         }
         catch { return ""; }
     }

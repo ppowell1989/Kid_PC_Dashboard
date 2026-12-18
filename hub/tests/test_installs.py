@@ -264,3 +264,13 @@ def test_a_parent_can_type_in_a_steam_account(parent, monkeypatch):
     assert adam["account"]["id"] == "76561198000000002" and adam["manual"] and adam["private"]
     assert "Privacy" in adam["line"]["text"]
     assert parent.put("/api/parent/steam", json={"kid_id": "adam", "account": "not a profile!"}).status_code == 400
+
+
+def test_launcher_detail_does_not_repeat_the_opening_sentence():
+    from app.installs import launcher_detail
+    old = ('Xbox Gaming Services (which Minecraft for Windows needs) would not install by itself. Sign in to an admin account '
+           'on this PC and install "Gaming Services" from the Microsoft Store. (installer exited -1978335189 but GamingServices-not-installed is missing)')
+    said = launcher_detail(old)
+    assert "install by itself" not in said and "is missing" not in said and "-1978335189" in said
+    assert launcher_detail("Battle.net would not install by itself. Sign in to an admin account.") == "Sign in to an admin account."
+    assert launcher_detail("") == ""
