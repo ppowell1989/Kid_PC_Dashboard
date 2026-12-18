@@ -112,6 +112,29 @@ public sealed class AppInstaller(DeviceConfig cfg, EventQueue events, ILogger<Ap
         catch (Exception ex) { log.LogWarning("could not prepare the Epic games folder: {Msg}", ex.Message); }
     }
 
+    private DateTimeOffset _epicPreviewChecked = DateTimeOffset.MinValue;
+
+    /// <summary>Epic's new Preview launcher can't share the PC with the regular one (see EpicPreview). Checked once a minute.</summary>
+    private void RemoveEpicPreview()
+    {
+        if (DateTimeOffset.Now - _epicPreviewChecked < TimeSpan.FromMinutes(1)) return;
+        _epicPreviewChecked = DateTimeOffset.Now;
+        try { EpicPreview.RemoveIfPresent(cfg.KidUser, KidProfile(), events, log); }
+        catch (Exception ex) { log.LogWarning("Epic Preview check failed: {Msg}", ex.Message); }
+    }
+
+    private string KidProfile()
+    {
+        try
+        {
+            var sid = ((SecurityIdentifier)new NTAccount(cfg.KidUser).Translate(typeof(SecurityIdentifier))).Value;
+            using var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey($@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\{sid}");
+            if (k?.GetValue("ProfileImagePath") is string p) return Environment.ExpandEnvironmentVariables(p);
+        }
+        catch { }
+        return Path.Combine(Path.GetPathRoot(Environment.SystemDirectory)!, "Users", cfg.KidUser);
+    }
+
     private bool _minecraftFolderReady;
 
     /// <summary>The Minecraft Launcher installed for the whole PC updates itself (and fetches the Java runtime it plays
@@ -156,7 +179,7 @@ public sealed class AppInstaller(DeviceConfig cfg, EventQueue events, ILogger<Ap
             if (File.Exists(def.InstalledPath()))
             {
                 _status[name] = new("installed");
-                if (name == "epic") PrepareEpicFolders();   // also for a launcher a parent installed by hand
+                if (name == "epic") { PrepareEpicFolders(); RemoveEpicPreview(); }   // also for a launcher a parent installed by hand
                 if (name == "minecraft") PrepareMinecraftFolder();
                 continue;
             }

@@ -1078,6 +1078,8 @@ public sealed partial class GameDeployer(DeviceConfig cfg, GameLibrary library, 
 
     private string KidProfile() => library.KidProfile();
 
+    public string KidProfileDir() => library.KidProfile();
+
     private static long? FreeBytes(string path)
     {
         try { return new DriveInfo(Path.GetPathRoot(path)!).AvailableFreeSpace; } catch { return null; }
