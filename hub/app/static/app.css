@@ -640,4 +640,6 @@ a.button.small { flex: none; min-height: 34px; padding: 5px 12px; font-size: .82
 
 /* Hardware test on Family & Devices */
 .hwreasons { margin: 4px 0 0 18px; padding: 0; font-size: .85rem; color: var(--muted); }
+.list .hwreasons li { display: list-item; list-style: disc; padding: 0; margin: 2px 0; background: none; border: 0; box-shadow: none; min-height: 0; }
+.list .hwreasons li::before { display: none; }
 .hwgraph { margin: 6px 0; }
