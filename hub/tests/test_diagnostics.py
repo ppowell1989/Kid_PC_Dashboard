@@ -100,3 +100,14 @@ def test_older_hub_database_takes_update_drivers(tmp_path):
     con.close()
     db = DB(path)
     db.x("INSERT INTO commands(kid_id,kind,arg,created_by) VALUES(?,?,?,?)", ("adam", "update_drivers", "", "Patrick"))
+
+
+def test_an_event_from_a_pc_whose_clock_is_ahead_gets_the_hubs_time():
+    """Both real PCs ran ~15 h fast on their first night; their events sat at the top of Activity until that hour."""
+    from datetime import datetime, timedelta, timezone
+    from app.main import _hub_time
+    ahead = (datetime.now(timezone.utc) + timedelta(hours=15)).isoformat()
+    got = datetime.fromisoformat(_hub_time(ahead, "America/New_York"))
+    assert abs((got - datetime.now(timezone.utc)).total_seconds()) < 60
+    near = (datetime.now(timezone.utc) + timedelta(minutes=2)).isoformat()
+    assert abs((datetime.fromisoformat(_hub_time(near, "UTC")) - datetime.fromisoformat(near)).total_seconds()) < 1

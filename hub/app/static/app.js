@@ -65,6 +65,28 @@ function go(tab) {
 document.querySelectorAll("nav button[data-tab]").forEach((b) => (b.onclick = () => go(b.dataset.tab)));
 $("#moreBtn").onclick = () => $("#moreBtn").setAttribute("aria-expanded", document.body.classList.toggle("more-open"));
 
+// What each kid is doing right now, from the hub's "now" (his PC's last check-in): the line under his name,
+// and a strip with the game's art, how long he's been at it, the page he's on and who he's talking to.
+function nowLine(k) {
+  const n = k.now || { kind: k.online ? (k.running ? "game" : "home") : "offline", text: k.running ? `Playing ${k.running}` : k.online ? "On the home screen" : "Offline" };
+  // The full name is in the strip below the name (it doesn't fit on a phone beside the time left).
+  if (n.kind === "game") return k.now ? "<b>Playing now</b>" : `Playing <b>${esc(k.running)}</b>`;
+  if (n.kind === "web") return "<b>On the web</b>";
+  if (n.kind === "offline") return `Offline${n.detail ? ` · ${esc(n.detail)}` : ""}`;
+  return esc(n.text);
+}
+function nowCard(k) {
+  const n = k.now;
+  if (!n || !["game", "web"].includes(n.kind) && !n.voice) return "";
+  const art = n.kind === "game" && n.image_url ? `<img class="nowart" src="${esc(n.image_url)}" alt="" loading="lazy">`
+    : `<div class="nowart icon">${n.kind === "web" ? "🌐" : n.kind === "game" ? "🎮" : "🎧"}</div>`;
+  const main = n.kind === "game" ? esc(n.text.replace(/^Playing /, "")) : n.kind === "web" ? esc(n.text) : esc(n.voice);
+  const bits = [n.minutes ? `${n.kind === "game" ? "Playing" : "Browsing"} for ${fmtMin(n.minutes)}` : "",
+    n.kind === "web" && n.detail ? `“${esc(n.detail)}”` : ""].filter(Boolean);
+  const voice = n.voice && ["game", "web"].includes(n.kind) ? `<div class="nowvoice">🎧 ${esc(n.voice)}</div>` : "";
+  return `<div class="nowcard ${n.kind}">${art}<div class="nowtext"><b>${main}</b>${bits.length ? `<span class="muted">${bits.join(" · ")}</span>` : ""}${voice}</div></div>`;
+}
+
 function fmtMin(m) { return m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ""}` : `${m}m`; }
 
 async function refresh() {
@@ -80,7 +102,7 @@ async function refresh() {
       .filter(Boolean).join(" · ")}</span><span class="go">Open Requests</span></button>` : "";
   const html = o.kids.map((k) => {
     const t = k.time, total = t.allowance + t.granted, left = total ? Math.max(0, Math.min(100, (t.minutes_left / total) * 100)) : 0;
-    const status = k.online ? (k.running ? `Playing <b>${esc(k.running)}</b>` : "On the home screen") : "Offline";
+    const status = nowLine(k);
     const reason = { time: "out of time", bedtime: "bedtime", paused: "paused", outside_hours: "not play time" }[t.lock_reason] || t.lock_reason;
     const lock = t.locked ? `<span class="tagline bad">Locked: ${esc(reason)}</span>` : (t.warn ? `<span class="warn">Under 10 minutes left.</span>` : "");
     return `<div class="card kid ${k.online ? "online" : ""}">
@@ -89,6 +111,7 @@ async function refresh() {
         <div class="kidname"><h2>${esc(k.name)}</h2><div class="status"><span class="dot ${k.online ? "on" : ""}"></span>${status}</div></div>
         <div class="timeleft"><div class="big">${fmtMin(t.minutes_left)}</div><div class="muted">left today</div></div>
       </div>
+      ${nowCard(k)}
       <div class="fuel ${t.locked || left <= 12 ? "empty" : left <= 34 ? "low" : ""}"><div style="width:${left}%"></div></div>
       <div class="muted">Played ${fmtMin(t.used)} of ${fmtMin(total)} today. ${lock}${t.next_play ? ` Next play time ${esc(nextPlay(t.next_play))}.` : ""}</div>
       ${(k.consoles || []).length ? `<div class="muted">Includes ${k.consoles.map((c) => `${fmtMin(c.minutes)} on ${esc(c.device)}${c.games.length ? ` (${c.games.slice(0, 3).map((g) => esc(g.name)).join(", ")})` : ""}`).join(" and ")}.</div>` : ""}
@@ -139,7 +162,7 @@ async function loadFamily() {
   const names = (ks) => ks.map((k) => esc(k.name)).join(" and ");
   const voice = f.kids.filter((k) => k.in_family_voice);
   const together = f.playing_together ? `${names(on.filter((k) => k.running))} are playing <b>${esc(on.find((k) => k.running).running)}</b> together.`
-    : on.length ? on.map((k) => `${esc(k.name)}: ${k.locked ? "done for today" : k.running ? `playing <b>${esc(k.running)}</b>` : "home screen"}`).join(" · ")
+    : on.length ? on.map((k) => `${esc(k.name)}: ${k.locked ? "done for today" : k.running === "Chrome" ? "on the web" : k.running ? `playing <b>${esc(k.running)}</b>` : "home screen"}`).join(" · ")
     : "Nobody's PC is on.";
   const html = `<div class="card family"><h2>Together</h2><p>${together}</p>
     <div class="muted">${voice.length ? `In family voice: <b>${names(voice)}</b>` : "Nobody is in family voice."}</div></div>`;
@@ -161,6 +184,7 @@ async function loadFamilySwitches() {
 }
 function loadConnections() {
   loadPush().catch(oops);
+  loadRemote().catch(oops);
   loadConsoles();
   if (typeof loadSkylight === "function") loadSkylight();
   loadMail().catch(oops);
@@ -222,6 +246,37 @@ async function loadPush() {
         text: r.results.map((x) => `${x.name}: ${x.ok ? "sent" : x.error}`).join("\n") }); loadPush().catch(oops); }
     catch (err) { oops(err); }
   };
+}
+
+// Away from home (remote.py): the switch that lets the dashboard answer at its outside address, that address (the
+// iPhone app reads it to fill in its own "Away from home" field), and the last sign-ins from outside.
+async function loadRemote() {
+  const d = await api("/api/parent/remote"), box = $("#remoteBox");
+  const on = d.mode === "parents" || d.mode === "public";
+  const recent = d.recent.map((e) => `<li><span class="muted">${esc(when(e.at))}</span> ${e.kind === "outside_signin" ? esc(e.detail) + " signed in" : "Outside sign-in paused: " + esc(e.detail)}</li>`).join("");
+  box.innerHTML = `<div class="card remote"><h2>Away from home</h2>
+    <p class="muted">Lets you and the other parent open this dashboard, and answer alerts, when you're not on the home Wi-Fi. It's behind your password; the kids' PCs and their setup page stay home-only.</p>
+    ${d.switchable ? `<label class="switch"><input type="checkbox" id="remoteOn" ${on ? "checked" : ""}>
+      <span><b>Open the dashboard from outside</b><small class="muted">Off: only on the home Wi-Fi.</small></span></label>
+    <form id="remoteForm" class="inrow"><label>Outside address <input name="address" value="${esc(d.address)}" placeholder="kids.example.com" maxlength="200"></label>
+      <button class="ghost">Save</button></form>` : `<p class="muted">Set in the hub's config file: ${esc(d.mode)}.</p>`}
+    ${d.paused_minutes ? `<div class="alert"><span>Signing in from outside is paused for ${d.paused_minutes} more minutes after many wrong passwords.</span></div>` : ""}
+    ${on && d.address ? `<p class="muted">In the Kids PC app on your iPhone: Setup, Away from home: <b>${esc(d.address.replace("https://", ""))}</b></p>` : ""}
+    ${recent ? `<details><summary>Sign-ins from outside</summary><ul class="list">${recent}</ul></details>` : ""}
+    <p class="muted">You're ${d.here === "home" ? "on the home network" : "away from home"} right now.</p></div>`;
+  const save = async (mode) => {
+    try { await api("/api/parent/remote", { method: "PUT", body: { mode, address: $("#remoteForm").address.value } }); }
+    catch (err) { oops(err); }
+    loadRemote().catch(oops);
+  };
+  if ($("#remoteOn")) $("#remoteOn").onchange = async (e) => {
+    if (!e.target.checked && d.here === "outside" &&
+        !await sheet({ title: "Turn off outside access?", text: "You're away from home, so this page stops answering until you're back on the home Wi-Fi.", ok: "Turn off", kind: "bad" })) {
+      e.target.checked = true; return;
+    }
+    save(e.target.checked ? "parents" : "lan_only");
+  };
+  if ($("#remoteForm")) $("#remoteForm").onsubmit = (e) => { e.preventDefault(); save($("#remoteOn").checked ? "parents" : "lan_only"); };
 }
 
 function fillKidSelects() {

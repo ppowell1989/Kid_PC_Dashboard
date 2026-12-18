@@ -7,6 +7,7 @@ struct RootView: View {
 
     var body: some View {
         ZStack {
+            HubWebView.page.ignoresSafeArea()           // the dashboard's own background, up behind the clock and battery
             if let url = hub.current {
                 HubWebView(base: url)
                     .ignoresSafeArea(.container, edges: .bottom)
@@ -110,6 +111,8 @@ struct SetupView: View {
 /// outside links open in Safari.
 struct HubWebView: UIViewRepresentable {
     let base: URL
+    /// The dashboard's page colour (--bg in app.css), so the edges of the screen match the page in light and dark mode.
+    static let page = Color(red: 0xf4 / 255, green: 0xf7 / 255, blue: 0xfc / 255)
     @MainActor private var hub: HubStore { HubStore.shared }
 
     func makeCoordinator() -> Coordinator { Coordinator(hub: hub) }
@@ -124,6 +127,10 @@ struct HubWebView: UIViewRepresentable {
         wv.navigationDelegate = context.coordinator
         wv.uiDelegate = context.coordinator
         wv.allowsBackForwardNavigationGestures = false
+        wv.isOpaque = false                             // no white flash before the page paints, none when pulling past an edge
+        wv.backgroundColor = UIColor(Self.page)
+        wv.scrollView.backgroundColor = UIColor(Self.page)
+        wv.underPageBackgroundColor = UIColor(Self.page)
         wv.scrollView.contentInsetAdjustmentBehavior = .automatic
         let refresh = UIRefreshControl()
         refresh.addTarget(context.coordinator, action: #selector(Coordinator.pulled(_:)), for: .valueChanged)

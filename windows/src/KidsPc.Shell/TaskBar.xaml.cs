@@ -275,6 +275,8 @@ public partial class TaskBar : Window
         if (App.DemoScene is not null) return;
         try { OpenWindows.ReserveBottom((int)Math.Ceiling(BarHeight * VisualTreeHelper.GetDpi(this).DpiScaleY)); }
         catch { /* the bar still works; a maximised window just sits under it */ }
+        try { OpenWindows.HideMinimised(); }
+        catch { /* a minimised window just shows as a small title strip */ }
     }
 
     private void Refresh()
@@ -326,10 +328,11 @@ public partial class TaskBar : Window
         HomeButton.Tag = homeInFront ? "on" : null;
         Programs.Children.Clear();
         if (voice is not null)
-            Programs.Children.Add(Item("Voice chat", null, "", front == voiceHandle, () =>
+            Programs.Children.Add(Item("Voice chat", null, "", voiceInFront, () =>
             {
-                if (voice.WindowState == WindowState.Minimized) voice.WindowState = WindowState.Normal;
-                voice.Activate();
+                // Same as every other program button: brings it to the front, or puts it down when it is in front.
+                if (App.DemoScene is null) OpenWindows.SwitchTo(voiceHandle, minimiseIfInFront: true);
+                else voice.Activate();
             }));
         foreach (var w in shown)
         {

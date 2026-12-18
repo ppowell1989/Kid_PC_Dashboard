@@ -211,6 +211,9 @@ def _minutes(a: str, b: str) -> int:
     return max(1, round((datetime.fromisoformat(b[:19]) - datetime.fromisoformat(a[:19])).total_seconds() / 60) + 1)
 
 
+STORE_NAMES = {"steam": "Steam", "battlenet": "Battle.net", "epic": "Epic Games", "minecraft": "Minecraft"}
+
+
 @router.get("/api/parent/feed")
 def feed(kid: str = "", days: int = 7, group: str = "", parent: str = Depends(current_parent), db: DB = Depends(get_db),
          settings: Settings = Depends(get_settings)):
@@ -264,14 +267,19 @@ def feed(kid: str = "", days: int = 7, group: str = "", parent: str = Depends(cu
         for q in db.q("SELECT term, at FROM searches WHERE kid_id=? AND flagged=1 AND at>=?", (k.id, since)):
             add(k, "blocked", q["at"][:19], f"Flagged search: “{q['term']}”")
         for r in db.q("SELECT * FROM requests WHERE kid_id=? AND created_at>=?", (k.id, since_utc)):
-            what = {"time": f"{r['detail']} more minutes", "game": r["detail"], "site": r["detail"]}[r["kind"]]
-            end = {"pending": "waiting for you", "approved": f"approved by {r['decided_by']}", "declined": f"declined by {r['decided_by']}"}[r["state"]]
+            what = {"time": f"{r['detail']} more minutes"}.get(r["kind"], r["detail"])
+            end = {"pending": "waiting for you", "approved": f"approved by {r['decided_by']}", "declined": f"declined by {r['decided_by']}"}.get(r["state"], r["state"])
             add(k, "requests", _local(r["created_at"], tz), f"{k.name} asked for {what}: {end}")
         for g in db.q("SELECT minutes, by, at FROM grants WHERE kid_id=? AND at>=?", (k.id, since_utc)):
             add(k, "parents", _local(g["at"], tz), f"{g['by']} gave {k.name} {g['minutes']} more minutes")
         for c in db.q("SELECT * FROM commands WHERE kid_id=? AND created_at>=?", (k.id, since_utc)):
+            # Every command kind needs words here or falls back to plain ones: a missing one used to break the whole feed.
             verb = {"message": f"sent {k.name} a message: “{c['arg']}”", "restart": f"restarted {k.name}'s PC",
-                    "shutdown": f"shut down {k.name}'s PC", "install_app": f"asked {k.name}'s PC to install {c['arg']}"}[c["kind"]]
+                    "shutdown": f"shut down {k.name}'s PC", "install_app": f"asked {k.name}'s PC to install {c['arg']}",
+                    "open_signin": f"opened the {STORE_NAMES.get(c['arg'], c['arg'])} sign-in on {k.name}'s PC",
+                    "diagnose": f"ran Check the PC on {k.name}'s PC", "update_drivers": f"asked {k.name}'s PC to update its drivers",
+                    "hwtest": f"started a hardware test on {k.name}'s PC", "hwtest_stop": f"stopped the hardware test on {k.name}'s PC",
+                    }.get(c["kind"], f"sent {k.name}'s PC “{c['kind'].replace('_', ' ')}”")
             add(k, "parents", _local(c["created_at"], tz), f"{c['created_by']} {verb}" + (" (didn't work)" if c["state"] == "failed" else ""))
         p = db.one("SELECT until, by FROM pauses WHERE kid_id=?", (k.id,))
         if p and p["until"] > rules.local_now(tz).isoformat():

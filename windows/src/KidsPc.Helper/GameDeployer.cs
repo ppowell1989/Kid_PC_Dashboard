@@ -565,10 +565,15 @@ public sealed partial class GameDeployer(DeviceConfig cfg, GameLibrary library, 
                 "Microsoft account (the one that has Minecraft). After that, Minecraft installs from here.", Stage: "Needs Minecraft sign-in");
         }
         var java = !g.LaunchRef.Equals("bedrock", StringComparison.OrdinalIgnoreCase);
+        // The helper restarts with every update (several times a morning on a PC set to update right away), and each
+        // fresh start used to open Epic's Install box on his screen again and log the install as started again. The
+        // time the box was opened is kept on disk per attempt, so a restart carries on where it was.
+        at.KickedAt ??= EpicKicks.Get(g.Id, at.Retry);
         if (at.KickedAt is null)      // once per attempt; "Try again" on the dashboard starts a new attempt
         {
             if (gameRunning) return new("waiting", $"Starts after {_kidName} closes his game, so it doesn't interrupt him.", Stage: "After his game");
             at.KickedAt = DateTimeOffset.Now;
+            EpicKicks.Set(g.Id, at.Retry, at.KickedAt.Value);
             if (!MinecraftLauncherRunning())
                 _nudges.Add((new Nudge($"minecraft-{g.Id}-{at.Retry}-{DateTimeOffset.Now.ToUnixTimeSeconds()}", "minecraft_start", g.LaunchRef), DateTimeOffset.Now));
             events.Add("game_install_started", $"{g.Title} (Minecraft)");
@@ -591,10 +596,15 @@ public sealed partial class GameDeployer(DeviceConfig cfg, GameLibrary library, 
     {
         if (LauncherNotReady("gamingservices", "Xbox Gaming Services (which Minecraft for Windows needs)") is { } wait) return wait;
         if (!kidHere) return new("waiting", $"Starts when {_kidName} is signed in on the PC.", Stage: "Waiting for the PC");
+        // The helper restarts with every update (several times a morning on a PC set to update right away), and each
+        // fresh start used to open Epic's Install box on his screen again and log the install as started again. The
+        // time the box was opened is kept on disk per attempt, so a restart carries on where it was.
+        at.KickedAt ??= EpicKicks.Get(g.Id, at.Retry);
         if (at.KickedAt is null)      // once per attempt; "Try again" on the dashboard starts a new attempt
         {
             if (gameRunning) return new("waiting", $"Starts after {_kidName} closes his game, so it doesn't interrupt him.", Stage: "After his game");
             at.KickedAt = DateTimeOffset.Now;
+            EpicKicks.Set(g.Id, at.Retry, at.KickedAt.Value);
             _nudges.Add((new Nudge($"bedrock-{g.Id}-{at.Retry}-{DateTimeOffset.Now.ToUnixTimeSeconds()}", "minecraft_bedrock_store"), DateTimeOffset.Now));
             events.Add("game_install_started", $"{g.Title} (Microsoft Store)");
         }
@@ -681,10 +691,15 @@ public sealed partial class GameDeployer(DeviceConfig cfg, GameLibrary library, 
             }
             return new("needs_signin", $"The Epic Games app is open on {_kidName}'s screen, waiting for a sign-in. Sign in once with {_kidName}'s Epic account and tick Remember me. After that, games install from here.", Stage: "Needs Epic sign-in");
         }
+        // The helper restarts with every update (several times a morning on a PC set to update right away), and each
+        // fresh start used to open Epic's Install box on his screen again and log the install as started again. The
+        // time the box was opened is kept on disk per attempt, so a restart carries on where it was.
+        at.KickedAt ??= EpicKicks.Get(g.Id, at.Retry);
         if (at.KickedAt is null)      // once per attempt; "Try again" on the dashboard starts a new attempt
         {
             if (gameRunning) return new("waiting", $"Starts after {_kidName} closes his game, so it doesn't interrupt him.", Stage: "After his game");
             at.KickedAt = DateTimeOffset.Now;
+            EpicKicks.Set(g.Id, at.Retry, at.KickedAt.Value);
             _nudges.Add((new Nudge($"epic-{g.Id}-{at.Retry}-{DateTimeOffset.Now.ToUnixTimeSeconds()}", "epic_install", g.LaunchRef), DateTimeOffset.Now));
             events.Add("game_install_started", $"{g.Title} (Epic)");
         }
@@ -1063,6 +1078,8 @@ public sealed partial class GameDeployer(DeviceConfig cfg, GameLibrary library, 
 
     private string KidProfile() => library.KidProfile();
 
+    public string KidProfileDir() => library.KidProfile();
+
     private static long? FreeBytes(string path)
     {
         try { return new DriveInfo(Path.GetPathRoot(path)!).AvailableFreeSpace; } catch { return null; }
@@ -1079,4 +1096,42 @@ public sealed partial class GameDeployer(DeviceConfig cfg, GameLibrary library, 
     }
 
     private static string Gb(long bytes) => $"{bytes / (double)(1L << 30):0.#} GB";
+}
+
+/// <summary>When Epic's Install box was opened for each game and attempt (game id and retry number), kept in
+/// C:\ProgramData\KidsPc\epic-installs.json so a helper restart doesn't open it on the kid's screen again.</summary>
+internal static class EpicKicks
+{
+    private static readonly object Gate = new();
+    private static readonly string FilePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "KidsPc", "epic-installs.json");
+    private static Dictionary<string, DateTimeOffset>? _map;
+
+    private static Dictionary<string, DateTimeOffset> Map()
+    {
+        if (_map is not null) return _map;
+        try { _map = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, DateTimeOffset>>(File.ReadAllText(FilePath)) ?? []; }
+        catch { _map = []; }
+        return _map;
+    }
+
+    public static DateTimeOffset? Get(int gameId, int retry)
+    {
+        lock (Gate) return Map().TryGetValue($"{gameId}:{retry}", out var at) && DateTimeOffset.Now - at < TimeSpan.FromDays(7) ? at : null;
+    }
+
+    public static void Set(int gameId, int retry, DateTimeOffset at)
+    {
+        lock (Gate)
+        {
+            var m = Map();
+            foreach (var k in m.Where(kv => DateTimeOffset.Now - kv.Value > TimeSpan.FromDays(7)).Select(kv => kv.Key).ToList()) m.Remove(k);
+            m[$"{gameId}:{retry}"] = at;
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+                File.WriteAllText(FilePath, System.Text.Json.JsonSerializer.Serialize(m));
+            }
+            catch { /* best effort: at worst the box opens once more after a restart */ }
+        }
+    }
 }

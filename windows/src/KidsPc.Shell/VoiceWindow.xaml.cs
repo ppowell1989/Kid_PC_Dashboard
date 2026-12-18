@@ -8,7 +8,8 @@ namespace KidsPc.Shell;
 /// <summary>
 /// The kid's side of voice chat: a WebView2 page served from the app's own Assets folder under a
 /// virtual https host, so the browser engine treats it as a secure origin and allows the microphone.
-/// Topmost so it floats over a game.
+/// A normal program window, not a pop-up above everything: a game in front covers it (he keeps talking), and the
+/// bar along the bottom has a "Voice chat" button to bring it back or put it down, like any other program.
 /// </summary>
 public partial class VoiceWindow : Window
 {
@@ -64,6 +65,8 @@ public partial class VoiceWindow : Window
     }
 
     private void DragWindow(object s, System.Windows.Input.MouseButtonEventArgs e) => DragMove();
+
+    private void Minimise(object s, RoutedEventArgs e) => WindowState = WindowState.Minimized;
 
     private void Leave(object s, RoutedEventArgs e) => Close();
 }

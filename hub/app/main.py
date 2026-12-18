@@ -26,7 +26,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import adguard, chat, media, push, consoles, discover, gamesearch, gmailapi, mailcodes, skylight, installs, purchases, retention, rules, steamlink, updates, xbox
+from . import adguard, chat, media, push, remote, consoles, discover, gamesearch, gmailapi, mailcodes, skylight, installs, purchases, retention, rules, steamlink, updates, xbox
 from .config import Kid, Settings, get_settings
 from .db import DB
 from .security import (SESSION_COOKIE, SESSION_SECONDS, current_device, current_extension, current_parent, livekit_admin_token, livekit_token,
@@ -57,6 +57,7 @@ async def lifespan(app: FastAPI):
     app.state.chat_dir = retention.PICTURES_DIR = Path(os.environ.get("HUB_DB", "hub.db")).resolve().parent / "chat-pictures"
     app.state.media = media.LocalStore(app.state.chat_dir)   # photos and clips stay on this box; screens get signed links
     load_added_kids(app.state.db, settings)
+    remote.load(app.state.db)          # the dashboard's away-from-home switch
     seed_playtimes(app.state.db, settings)
     tasks = []
     pollers_on = os.environ.get("HUB_DISABLE_POLLERS") != "1"
@@ -83,13 +84,15 @@ app = FastAPI(title="Kids PC hub", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 app.include_router(chat.router)
 app.include_router(push.router)
+app.include_router(remote.router)
 
 
 @app.middleware("http")
 async def remote_access_gate(request: Request, call_next):
     # A request that came in through Cloudflare (the tunnel) is from outside the house, even though
     # its last hop is a container on this machine. Cloudflare always sets this header itself.
-    if not origin_allowed(get_settings(), client_ip(request), request.url.path):
+    settings = get_settings()
+    if not origin_allowed(settings, client_ip(request), request.url.path, remote.mode(settings)):
         return JSONResponse({"detail": "hub is home-network only"}, status_code=403)
     response = await call_next(request)
     # Pages and their scripts change with every hub update. Without this a browser keeps showing
@@ -481,6 +484,11 @@ def device_heartbeat(hb: Heartbeat, kid: Kid = Depends(current_device), db: DB =
     save_install_reports(db, kid, hb, now)
     if hb.steam_account:
         steamlink.seen_on_pc(db, kid.id, hb.steam_account.model_dump())
+    elif hb.signins and hb.signins.get("steam") is False:
+        # Steam on this PC has no account at all (never signed in, or a new PC under the same kid): forget the one an
+        # earlier PC reported, or the dashboard keeps saying "signed in on the PC" (Adam's account from the old test VM
+        # was still shown on his real PC, 2026-12-18).
+        steamlink.forget_seen(db, kid.id)
     if hb.epic_library is not None:
         lib = []
         for raw in hb.epic_library:
@@ -764,8 +772,15 @@ def _hub_time(at: str, tz: str) -> str:
         t = datetime.fromisoformat(at.replace("Z", "+00:00"))
     except ValueError:
         return at
+    if t.tzinfo is None:
+        return at
+    now = datetime.now(timezone.utc)
+    if t - now > timedelta(minutes=10):
+        # The PC's clock is ahead (both real PCs ran ~15 h fast on their first night, 2026-12-17): its time would sit
+        # at the top of Activity until that hour came round. Use the hub's own time instead.
+        t = now
     try:
-        return t.astimezone(ZoneInfo(tz)).isoformat() if t.tzinfo else at
+        return t.astimezone(ZoneInfo(tz)).isoformat()
     except Exception:
         return at
 
@@ -825,6 +840,69 @@ def presence(db: DB, settings: Settings, kid: Kid) -> dict:
             "game_id": s["game_id"] if online else None,
             "voice": (s["voice"] or "") if online else "",
             "locked": bool(s["locked"]) if online else False}
+
+
+NOW_WEB_WINDOW = timedelta(minutes=10)   # a page opened this recently counts as what he's on now
+
+
+def _local_dt(at: str, tz: str) -> datetime | None:
+    """A stored time as the hub's local time. PCs send their own offset; anything without one is already local."""
+    try:
+        t = datetime.fromisoformat(at.replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    return t.replace(tzinfo=ZoneInfo(tz)) if t.tzinfo is None else t.astimezone(ZoneInfo(tz))
+
+
+def now_doing(db: DB, settings: Settings, kid: Kid, s: dict | None, online: bool, locked: bool, lock_reason: str = "") -> dict:
+    """One line for the parent dashboard on what a kid is doing right now: "Playing World of Warcraft: Forever,
+    for 25 min", "On the web: youtube.com", "On the home screen", "Offline, last on 9:12 PM". Built from his PC's
+    last check-in, the current stretch of play, his newest Chrome page and the voice room his shell has open."""
+    tz = settings.timezone
+    now = rules.local_now(tz)
+    seen = _local_dt(s["seen_at"], tz) if s else None
+    out: dict = {"kind": "offline", "text": "Offline", "detail": "", "minutes": None, "image_url": "", "voice": "", "seen_at": s["seen_at"] if s else None}
+    if not online:
+        if seen:
+            day = "" if seen.date() == now.date() else "yesterday " if (now.date() - seen.date()).days == 1 else seen.strftime("%a %b %-d ")
+            out["detail"] = f"Last on {day}{seen.strftime('%-I:%M %p')}"
+        return out
+    running = (s["running"] or "").strip()
+    if locked:
+        out.update(kind="locked", text="Locked", detail={"time": "Out of time for today", "bedtime": "Bedtime", "paused": "Paused by a parent",
+                                                         "outside_hours": "Not play time"}.get(lock_reason, ""))
+    elif running and running != "Chrome":
+        out.update(kind="game", text=f"Playing {running}")
+        if s["game_id"] is not None:
+            g = db.one("SELECT image_url, launcher, launch_ref FROM games WHERE id=?", (s["game_id"],))
+            if g:
+                out["image_url"] = g["image_url"] or gamesearch.art_for(g["launcher"], g["launch_ref"])
+    elif running == "Chrome":
+        out.update(kind="web", text="On the web")
+    else:
+        out.update(kind="home", text="On the home screen")
+    if out["kind"] in ("game", "web"):
+        sess = db.one("SELECT started_at, ended_at FROM sessions WHERE kid_id=? AND kind='play' AND what=? ORDER BY id DESC LIMIT 1",
+                      (kid.id, running[:80]))
+        start, end = (_local_dt(sess["started_at"], tz), _local_dt(sess["ended_at"], tz)) if sess else (None, None)
+        if start and end and now - end <= SESSION_GAP:
+            out["minutes"] = max(1, int((now - start).total_seconds() // 60))
+    if out["kind"] == "web":
+        v = db.one("SELECT domain, title, at FROM visits WHERE kid_id=? AND source='chrome' ORDER BY at DESC, id DESC LIMIT 1", (kid.id,))
+        at = _local_dt(v["at"], tz) if v else None
+        if at and now - at <= NOW_WEB_WINDOW:
+            out["text"] = f"On {v['domain'].removeprefix('www.')}"
+            out["detail"] = (v["title"] or "")[:120]
+    room = (s["voice"] or "") if not locked else ""
+    if room == "family":
+        others = [k.name for k in settings.kids if k.id != kid.id and presence(db, settings, k)["voice"] == "family"]
+        out["voice"] = "In family voice" + (f" with {', '.join(others)}" if others else "")
+    elif room == "friends":
+        vs = db.one("SELECT started_at FROM sessions WHERE kid_id=? AND kind='voice' AND what='friends' ORDER BY id DESC LIMIT 1", (kid.id,))
+        who = sorted({r["detail"] for r in db.q("SELECT detail, at FROM events WHERE kid_id=? AND kind='friend_joined_voice' AND at>=?",
+                                                  (kid.id, ((_local_dt(vs["started_at"], tz) or now) - timedelta(minutes=2)).isoformat() if vs else now.isoformat()))})
+        out["voice"] = "In a voice call" + (f" with {', '.join(who)}" if who else "")
+    return out
 
 
 def family_for(db: DB, settings: Settings, kid: Kid) -> list[dict]:
@@ -915,10 +993,15 @@ def client_ip(request: Request) -> str:
 
 
 @app.post("/api/parent/login")
-def parent_login(body: Login, request: Request, response: Response, settings: Settings = Depends(get_settings)):
-    key = (client_ip(request), body.name.strip().lower()[:60])
+def parent_login(body: Login, request: Request, response: Response, settings: Settings = Depends(get_settings), db: DB = Depends(get_db)):
+    ip = client_ip(request)
+    key = (ip, body.name.strip().lower()[:60])
     now_ts = time.time()
     recent = [t for t in _login_failures.get(key, []) if now_ts - t < LOGIN_WINDOW_SECONDS]
+    outside = remote.came_from_outside(request, settings)
+    if outside:   # anyone on the internet can reach this page now: also count every name tried from this address
+        remote.check_outside_login(sum(1 for (a, _), ts in _login_failures.items() if a == ip
+                                       for t in ts if now_ts - t < LOGIN_WINDOW_SECONDS))
     if len(recent) >= LOGIN_TRIES:
         wait = int((LOGIN_WINDOW_SECONDS - (now_ts - recent[0])) // 60) + 1
         raise HTTPException(429, f"Too many wrong passwords. Try again in {wait} minute{'' if wait == 1 else 's'}.")
@@ -927,10 +1010,15 @@ def parent_login(body: Login, request: Request, response: Response, settings: Se
         if len(_login_failures) > 5000:
             _login_failures.clear()   # never let a flood of made-up names grow this without limit
         _login_failures[key] = recent + [now_ts]
+        if outside:
+            remote.outside_failure(db, settings)
         raise HTTPException(401, "wrong name or password")
     _login_failures.pop(key, None)
+    if outside:
+        remote.outside_signin(db, settings, request, p.name)
+    secure = os.environ.get("HUB_SECURE_COOKIE") == "1" or remote.over_https(request)
     response.set_cookie(SESSION_COOKIE, make_session(settings, p.name), max_age=SESSION_SECONDS,
-                        httponly=True, samesite="strict", secure=os.environ.get("HUB_SECURE_COOKIE") == "1")
+                        httponly=True, samesite="strict", secure=secure)
     return {"name": p.name}
 
 
@@ -953,7 +1041,8 @@ def parent_overview(parent: str = Depends(current_parent), db: DB = Depends(get_
             "id": kid.id, "name": kid.name, "online": online,
             "running": s["running"] if s and online else "",
             "seen_at": s["seen_at"] if s else None,
-            "time": today_state(db, settings, kid).__dict__,
+            "time": (st := today_state(db, settings, kid)).__dict__,
+            "now": now_doing(db, settings, kid, s, online, st.locked, st.lock_reason or ""),
             "consoles": consoles.console_today(db, kid.id, rules.day_key(rules.local_now(settings.timezone))),
             "pending": db.one("SELECT COUNT(*) n FROM requests WHERE kid_id=? AND state='pending'", (kid.id,))["n"],
             "apps": db.q("SELECT app,state,detail,at FROM device_apps WHERE kid_id=? ORDER BY app", (kid.id,)),

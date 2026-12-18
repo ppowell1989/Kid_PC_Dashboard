@@ -191,6 +191,16 @@ internal static class OpenWindows
         SystemParametersInfo(SPI_SETWORKAREA, 0, ref area, SPIF_SENDCHANGE);
     }
 
+    /// <summary>Without Windows' own taskbar, a minimised window turns into a small title strip in the bottom corner.
+    /// Tell Windows to hide minimised windows instead, as Explorer does: the bar's button brings them back.</summary>
+    public static void HideMinimised()
+    {
+        var mm = new MINIMIZEDMETRICS { cbSize = Marshal.SizeOf<MINIMIZEDMETRICS>() };
+        if (!SystemParametersInfo(SPI_GETMINIMIZEDMETRICS, mm.cbSize, ref mm, 0) || (mm.iArrange & ARW_HIDE) != 0) return;
+        mm.iArrange |= ARW_HIDE;
+        SystemParametersInfo(SPI_SETMINIMIZEDMETRICS, mm.cbSize, ref mm, SPIF_SENDCHANGE);
+    }
+
     private static string GlyphFor(string process) => process.ToLowerInvariant() switch
     {
         "chrome" => "",                                           // globe
@@ -289,6 +299,8 @@ internal static class OpenWindows
     private const int SM_CXSCREEN = 0, SM_CYSCREEN = 1, SPI_SETWORKAREA = 0x2F, SPIF_SENDCHANGE = 2;
 
     [StructLayout(LayoutKind.Sequential)] private struct RECT { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)] private struct MINIMIZEDMETRICS { public int cbSize, iWidth, iHorzGap, iVertGap, iArrange; }
+    private const int SPI_GETMINIMIZEDMETRICS = 0x2B, SPI_SETMINIMIZEDMETRICS = 0x2C, ARW_HIDE = 0x8;
     [StructLayout(LayoutKind.Sequential)] private struct MONITORINFO { public int cbSize; public RECT rcMonitor, rcWork; public uint dwFlags; }
 
     private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
@@ -316,6 +328,7 @@ internal static class OpenWindows
     [DllImport("user32.dll")] private static extern bool GetMonitorInfo(IntPtr mon, ref MONITORINFO mi);
     [DllImport("user32.dll")] private static extern int GetSystemMetrics(int i);
     [DllImport("user32.dll")] private static extern bool SystemParametersInfo(int action, int param, ref RECT rect, int flags);
+    [DllImport("user32.dll")] private static extern bool SystemParametersInfo(int action, int param, ref MINIMIZEDMETRICS mm, int flags);
     [DllImport("user32.dll")] private static extern bool DestroyIcon(IntPtr h);
     [DllImport("user32.dll")] private static extern bool IsHungAppWindow(IntPtr h);
     [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr h, int msg, IntPtr w, IntPtr l);

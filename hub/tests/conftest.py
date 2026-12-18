@@ -43,6 +43,8 @@ def client(monkeypatch):
     from app import chat
     from app.main import app
     chat._sent.clear()   # the per-sender message limit is kept in memory
+    from app import remote
+    remote.reset_for_tests()   # away-from-home switch and outside sign-in pause are kept in memory too
     with TestClient(app, client=("192.168.1.20", 5000)) as c:
         yield c
     config.get_settings.cache_clear()

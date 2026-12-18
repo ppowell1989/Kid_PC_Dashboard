@@ -186,7 +186,7 @@ class FakeAuth:
 
     async def async_complete_login(self, link):
         self.got = link
-        if "bad" in link:
+        if "session_token_code=bad" in link:   # not just "bad": the random hex state can contain it
             raise RuntimeError("HTTP 400 invalid_grant")
         self.session_token = f"TOKEN-{self.state}"
 
