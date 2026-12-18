@@ -44,6 +44,7 @@ jobs:
             if ($k -eq "gpu") { if (-not $r.error) { throw "gpu should report no NVIDIA library on CI" } }
             elseif ($r.error -or $r.errors -gt 0) { throw "$k failed: $($r.error) errors=$($r.errors)" }
           }
+          exit 0   # the gpu worker's own exit code (2, no NVIDIA library) is expected here
       - name: Bundle with setup scripts
         shell: pwsh
         run: |
