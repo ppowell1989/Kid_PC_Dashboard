@@ -949,7 +949,7 @@ public sealed partial class GameDeployer(DeviceConfig cfg, GameLibrary library, 
         if (app == "battlenet" && File.Exists(cfg.BattleNetPath) && st is null) return null;
         if (app == "epic" && Epic.LauncherInstalled && st is null) return null;
         if (app == "minecraft" && Minecraft.LauncherInstalled && st is null) return null;
-        if (app == "gamingservices" && Minecraft.GamingServicesExe() != "" && st is null) return null;
+        if (app == "gamingservices" && Minecraft.GamingServicesReady() && st is null) return null;
         return new("waiting", st?.State == "failed" ? $"{name} isn't on this PC and wouldn't install by itself." : $"{name} is being put on this PC first.");
     }
 

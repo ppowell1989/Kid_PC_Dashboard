@@ -115,3 +115,12 @@ def test_bedrock_comes_from_the_microsoft_store_not_the_old_launcher(parent):
     # Java too: then the launcher comes as well.
     parent.post("/api/parent/games/from-search", json={"ref": "minecraft:java", "approved_for": ["adam"]})
     assert {"gamingservices", "minecraft"} <= set(parent.get("/api/device/rules", headers=ADAM).json()["managed_apps"])
+
+
+def test_gaming_services_waiting_for_sign_in_is_said_plainly():
+    from app.installs import plain
+    row = {"launcher": "minecraft", "launch_ref": "bedrock", "install": True, "state": "waiting"}
+    said = plain(row, "Adam", True, {"state": "installing", "detail": "Xbox Gaming Services is on the PC. Windows switches it on the next time the kid signs in."})
+    assert said["label"] == "Setting up Xbox Gaming Services" and "next time Adam signs in" in said["text"]
+    said = plain(row, "Adam", True, {"state": "installing", "detail": ""})
+    assert "is being put on" in said["text"]

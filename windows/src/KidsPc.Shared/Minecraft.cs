@@ -85,6 +85,17 @@ public static class Minecraft
         catch { return ""; }
     }
 
+    /// <summary>Whether Gaming Services actually works here: its program is on the PC AND Windows has its service. On Adam's
+    /// PC (2026-12-18) the package was only "staged" (files on disk, not set up for any account), so it had no service and
+    /// Xbox games can't install, though GamingServices.exe was there.</summary>
+    public static bool GamingServicesReady() => GamingServicesExe() != "" && GamingServicesServiceExists();
+
+    public static bool GamingServicesServiceExists()
+    {
+        try { using var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\GamingServices"); return k is not null; }
+        catch { return false; }
+    }
+
     /// <summary>winget.exe from App Installer, for SYSTEM (which has no winget on its path). Newest version for this PC's
     /// processor first, or "" when App Installer isn't there.</summary>
     public static string WingetExe()
