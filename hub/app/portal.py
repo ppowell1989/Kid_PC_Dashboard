@@ -211,7 +211,7 @@ def _minutes(a: str, b: str) -> int:
     return max(1, round((datetime.fromisoformat(b[:19]) - datetime.fromisoformat(a[:19])).total_seconds() / 60) + 1)
 
 
-STORE_NAMES = {"steam": "Steam", "battlenet": "Battle.net", "epic": "Epic Games", "minecraft": "Minecraft"}
+STORE_NAMES = {"steam": "Steam", "battlenet": "Battle.net", "epic": "Epic Games", "minecraft": "Minecraft", "xbox": "Xbox app"}
 
 
 @router.get("/api/parent/feed")

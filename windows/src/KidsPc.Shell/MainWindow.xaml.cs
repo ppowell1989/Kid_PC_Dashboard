@@ -278,7 +278,19 @@ public partial class MainWindow : Window
         foreach (var g in notInstalled)
             CatalogueTiles.Children.Add(Tile($"{g.Title}\n{Caption(g)}", async () =>
             {
-                if (coming.TryGetValue(g.Id, out var words)) { StatusLine.Text = ComingText(g, words); return; }
+                if (coming.TryGetValue(g.Id, out var words))
+                {
+                    // Minecraft goes on only with one press at the PC (Install in the Store or the launcher). After 30 minutes
+                    // the helper calls it stuck and the tile said "needs Mom or Dad" with nothing open (Adam's and Barrett's
+                    // PCs, 2026-12-18): a tap opens the launcher (or its Store page) again, so the press can happen.
+                    if (g.Launcher == "minecraft" && Launcher.OpenStore("minecraft", "the Minecraft Launcher"))
+                    {
+                        StatusLine.Text = $"Opening Minecraft. Press {(g.LaunchRef.Equals("java", StringComparison.OrdinalIgnoreCase) ? "Play" : "Install")} there to get {g.Title}.";
+                        return;
+                    }
+                    StatusLine.Text = ComingText(g, words);
+                    return;
+                }
                 await InstallAsync(g);
             }, image: g.ImageUrl, small: true));
         ReadyPanel.Visibility = notInstalled.Count > 0 ? Visibility.Visible : Visibility.Collapsed;   // everything approved is on his PC already

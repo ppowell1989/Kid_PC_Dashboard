@@ -421,6 +421,10 @@ def device_rules(kid: Kid = Depends(current_device), db: DB = Depends(get_db), s
     for edition, app_name in (("java", "minecraft"), ("bedrock", "gamingservices")):
         if app_name not in managed and any(g["launcher"] == "minecraft" and g["launch_ref"] == edition for g in games):
             managed.append(app_name)
+    # The Xbox app, like Steam or Epic: signing in to it tells Windows which Microsoft account owns his Minecraft and
+    # Game Pass games. Without it the new Minecraft Launcher asked "Do you own this game or app?" (Barrett, 2026-12-18).
+    if "xbox" not in managed and any(g["launcher"] in ("minecraft", "gamepass") for g in games):
+        managed.append("xbox")
     # The PC's install list: approved games the hub puts there by itself, and the "Try again" round of each.
     ids = {g["id"] for g in games}
     # For Steam games, whether his Steam account owns it (None: can't tell) and whether it's free: a free game that
@@ -1428,7 +1432,7 @@ def parent_resume(kid_id: str, parent: str = Depends(current_parent), db: DB = D
 
 
 class CommandIn(BaseModel):
-    kind: Literal["message", "restart", "shutdown", "install_app", "open_signin", "diagnose", "update_drivers", "hwtest", "hwtest_stop"]   # hwtest: arg = quick/full/long; open_signin: arg = steam/battlenet/epic/minecraft
+    kind: Literal["message", "restart", "shutdown", "install_app", "open_signin", "diagnose", "update_drivers", "hwtest", "hwtest_stop"]   # hwtest: arg = quick/full/long; open_signin: arg = steam/battlenet/epic/minecraft/xbox
     arg: str = Field(default="", max_length=300)
 
 
@@ -1438,9 +1442,9 @@ def parent_command(kid_id: str, c: CommandIn, parent: str = Depends(current_pare
     if c.kind == "message" and not c.arg.strip():
         raise HTTPException(422, "message is empty")
     # "kidspc" is the kid shell and helper themselves: put the waiting build in now.
-    if c.kind == "install_app" and c.arg not in ("steam", "chrome", "battlenet", "epic", "minecraft", "gamingservices", "kidspc"):
+    if c.kind == "install_app" and c.arg not in ("steam", "chrome", "battlenet", "epic", "minecraft", "gamingservices", "xbox", "kidspc"):
         raise HTTPException(422, "unknown app")
-    if c.kind == "open_signin" and c.arg not in ("steam", "battlenet", "epic", "minecraft"):
+    if c.kind == "open_signin" and c.arg not in ("steam", "battlenet", "epic", "minecraft", "xbox"):
         raise HTTPException(422, "unknown store")
     cid = db.x("INSERT INTO commands(kid_id,kind,arg,created_by) VALUES(?,?,?,?)", (kid.id, c.kind, c.arg.strip(), parent))
     return {"id": cid}
@@ -1602,7 +1606,7 @@ def installs_for(db: DB, settings: Settings, kid: Kid, now: datetime) -> dict:
     return {"id": kid.id, "name": kid.name, "online": on, "seen_at": s["seen_at"] if s else None,
             "disk_free_gb": float(free) if free else None,
             "launchers": [{"app": k, "state": v["state"], "detail": v["detail"]} for k, v in sorted(launchers.items())
-                          if k in ("steam", "battlenet", "epic", "minecraft", "gamingservices", "chrome")],
+                          if k in ("steam", "battlenet", "epic", "minecraft", "gamingservices", "xbox", "chrome")],
             "steam": installs.steam_line(acct, steamlink.owned_info(db, kid.id), steamlink.has_key(db), kid.name),
             "games": games}
 

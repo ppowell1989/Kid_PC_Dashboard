@@ -117,6 +117,16 @@ def test_bedrock_comes_from_the_microsoft_store_not_the_old_launcher(parent):
     assert {"gamingservices", "minecraft"} <= set(parent.get("/api/device/rules", headers=ADAM).json()["managed_apps"])
 
 
+def test_xbox_app_comes_with_minecraft_and_opens_for_sign_in(parent):
+    parent.post("/api/parent/games/from-search", json={"ref": "minecraft:bedrock", "approved_for": ["adam"]})
+    assert "xbox" in parent.get("/api/device/rules", headers=ADAM).json()["managed_apps"]
+    assert parent.post("/api/parent/kids/adam/commands", json={"kind": "install_app", "arg": "xbox"}).status_code == 201
+    assert parent.post("/api/parent/kids/adam/commands", json={"kind": "open_signin", "arg": "xbox"}).status_code == 201
+    parent.post("/api/device/heartbeat", headers=ADAM, json={"apps": {"xbox": {"state": "installed", "detail": ""}}})
+    pc = next(k for k in parent.get("/api/parent/installs").json()["pcs"] if k["id"] == "adam")
+    assert "xbox" in [a["app"] for a in pc["launchers"]]
+
+
 def test_gaming_services_waiting_for_sign_in_is_said_plainly():
     from app.installs import plain
     row = {"launcher": "minecraft", "launch_ref": "bedrock", "install": True, "state": "waiting"}

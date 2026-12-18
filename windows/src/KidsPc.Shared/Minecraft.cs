@@ -51,7 +51,7 @@ public static class Minecraft
     /// <summary>Where an Xbox games install puts it (GUESS, like Minecraft for Windows in XboxGames).</summary>
     public static string StoreLauncherFolder => Path.Combine(SystemDrive, "XboxGames", "Minecraft Launcher");
 
-    private const string RepositoryPackages = @"Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages";
+    internal const string RepositoryPackages = @"Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages";
 
     /// <summary>The Store launcher's app id for starting it (shell:AppsFolder\&lt;id&gt;), read from the packages Windows has
     /// set up for one account: its Software\Classes key (the kid's own HKCU\Software\Classes, or HKU\&lt;sid&gt;_Classes for
@@ -135,7 +135,7 @@ public static class Minecraft
     /// it needs an admin, so the helper puts it on first, from the Store through winget (seen working on CI 2026-12-02).</summary>
     public const string GamingServicesStoreId = "9MWPM2CQNLHN";
 
-    private static string WindowsApps => Path.Combine(Pf, "WindowsApps");
+    internal static string WindowsApps => Path.Combine(Pf, "WindowsApps");
 
     /// <summary>GamingServices.exe of the newest Gaming Services package on the PC, or "" (run as SYSTEM: the kid's
     /// account can't list WindowsApps).</summary>

@@ -146,6 +146,12 @@ public static class Launcher
                     if (Minecraft.StoreLauncherAppIdForMe() is { } mcLauncher) Try("the Minecraft Launcher", () => AppActivation.Launch(mcLauncher));
                     else OpenUri(Minecraft.BedrockStoreUri, "the Microsoft Store");
                     break;
+                case "xbox_start":
+                    // The Xbox app on his screen, to be signed in with the Microsoft account that owns his games. Not on the
+                    // PC yet: its Store page, where one press of Install puts it on.
+                    KidOpenedStoreAt = DateTimeOffset.Now;
+                    StartXbox();
+                    break;
                 case "minecraft_start":
                     // The Minecraft Launcher on his screen: for a sign-in, or to press Play/Install once so it downloads the game.
                     // Not on the PC yet: its Store page, where one press of Install puts it on.
@@ -162,7 +168,7 @@ public static class Launcher
 
     /// <summary>The stores he can open from the bar, in the order they are listed, with their names.</summary>
     public static readonly (string Id, string Name)[] Stores =
-        [("steam", "Steam"), ("battlenet", "Battle.net"), ("epic", "Epic Games"), ("minecraft", "Minecraft Launcher")];
+        [("steam", "Steam"), ("battlenet", "Battle.net"), ("epic", "Epic Games"), ("minecraft", "Minecraft Launcher"), ("xbox", "Xbox")];
 
     /// <summary>The store's program on this PC, or null when it isn't installed.</summary>
     public static string? StoreExe(string store) => store switch
@@ -171,6 +177,7 @@ public static class Launcher
         "battlenet" => File.Exists(BattleNet) ? BattleNet : null,
         "epic" => Epic.LauncherInstalled ? Epic.LauncherExe : null,
         "minecraft" => Minecraft.StoreLauncherAppIdForMe() is not null || Minecraft.OldLauncherInstalled ? Minecraft.LauncherExe : null,
+        "xbox" => XboxApp.AppIdForMe(),
         _ => null,
     };
 
@@ -184,6 +191,13 @@ public static class Launcher
         else Open(Minecraft.StoreLauncherStoreUri);
     }
 
+    /// <summary>The Xbox app when it is set up for him, else its Store page.</summary>
+    private static void StartXbox()
+    {
+        if (XboxApp.AppIdForMe() is { } appId) AppActivation.Launch(appId);
+        else Open(XboxApp.StoreUri);
+    }
+
     /// <summary>A store's own app, in front, because he picked it on the bar. Counts as his own opening, so its
     /// windows are not tidied away (see <see cref="StrayWindows"/>).</summary>
     public static bool OpenStore(string store, string name)
@@ -193,6 +207,7 @@ public static class Launcher
         {
             if (App.DemoScene is not null) return;
             if (store == "minecraft") { StartMinecraftLauncher(); return; }
+            if (store == "xbox") { StartXbox(); return; }
             var exe = StoreExe(store) ?? throw new FileNotFoundException($"{name} is not installed");
             Process.Start(new ProcessStartInfo(exe) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe) })?.Dispose();
         });
