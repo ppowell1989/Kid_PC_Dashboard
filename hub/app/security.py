@@ -71,23 +71,32 @@ def current_extension(request: Request, settings: Settings = Depends(get_setting
 TAILSCALE = ipaddress.ip_network("100.64.0.0/10")
 
 
-def origin_allowed(settings: Settings, client_ip: str, path: str) -> bool:
-    """Enforces the remote_access decision. Friend /join pages and the voice token
-    endpoint are always reachable, because friends join from outside the house."""
-    # /media answers only to a signed link that an access-checked endpoint handed out (see media.py).
-    if path.startswith("/join") or path.startswith("/api/voice/") or path.startswith("/media/") or path == "/static/app.css" or path.startswith("/static/fonts/"):   # the join page's stylesheet and its font
-        return True
-    mode = settings.decisions.remote_access
-    if mode == "public":
-        return True
+def is_home(settings: Settings, client_ip: str, mode: str | None = None) -> bool:
+    """On the home network (or Tailscale, when that mode is on)."""
     try:
         ip = ipaddress.ip_address(client_ip)
     except ValueError:
         return False
     nets = [ipaddress.ip_network(c) for c in settings.lan_cidrs]
-    if mode == "tailscale":
+    if (mode or settings.decisions.remote_access) == "tailscale":
         nets.append(TAILSCALE)
     return any(ip in n for n in nets)
+
+
+def origin_allowed(settings: Settings, client_ip: str, path: str, mode: str | None = None) -> bool:
+    """Enforces the remote_access decision (remote.py). Friend /join pages and the voice token
+    endpoint are always reachable, because friends join from outside the house."""
+    # /media answers only to a signed link that an access-checked endpoint handed out (see media.py).
+    if path.startswith("/join") or path.startswith("/api/voice/") or path.startswith("/media/") or path == "/static/app.css" or path.startswith("/static/fonts/"):   # the join page's stylesheet and its font
+        return True
+    mode = mode or settings.decisions.remote_access
+    if mode == "public":
+        return True
+    if is_home(settings, client_ip, mode):
+        return True
+    # Away from home, parents reach their dashboard and its API (password sign-in); the PCs' own endpoints stay home-only.
+    from .remote import parent_path
+    return mode == "parents" and parent_path(path)
 
 
 def livekit_token(settings: Settings, identity: str, name: str, room: str, ttl: int = 4 * 3600) -> str:

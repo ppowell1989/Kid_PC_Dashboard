@@ -690,3 +690,72 @@ def test_activity_drops_repeated_web_filter_and_housekeeping(parent):
     ev = parent.get("/api/parent/kids/adam/activity").json()["events"]
     assert [e["kind"] for e in ev] == ["game_blocked", "web_filter", "web_filter"]
     assert ev[2]["detail"].startswith("family filter")
+
+
+OUT = {"cf-connecting-ip": "203.0.113.7", "cf-visitor": '{"scheme":"https"}', "cf-ipcountry": "US"}
+
+
+def test_away_from_home_parents_mode(parent):
+    from app import main, push, remote
+    main._login_failures.clear()
+    # Off by default: nothing but friend pages from outside.
+    assert parent.get("/", headers=OUT).status_code == 403
+    assert parent.get("/api/parent/remote").json()["mode"] == "lan_only"
+    r = parent.put("/api/parent/remote", json={"mode": "parents", "address": "Kids.Example.com/"})
+    assert r.status_code == 200 and r.json()["address"] == "https://kids.example.com"
+    assert parent.put("/api/parent/remote", json={"mode": "parents", "address": "not a host"}).status_code == 400
+    # On: the dashboard, its script and the app's health check answer from outside...
+    for path in ("/", "/static/app.js", "/healthz"):
+        assert parent.get(path, headers=OUT).status_code == 200, path
+    # ...but the PCs' own endpoints and the setup page stay home-only.
+    assert parent.post("/api/device/heartbeat", headers={**OUT, **ADAM}, json={}).status_code == 403
+    assert parent.get("/setup/abc", headers=OUT).status_code == 403
+    # Outside sign-in: secure cookie, and an alert to the phones.
+    parent.cookies.clear()
+    assert parent.get("/api/parent/overview", headers=OUT).status_code == 401
+    r = parent.post("/api/parent/login", headers=OUT, json={"name": "Patrick", "password": "pw"})
+    assert r.status_code == 200 and "secure" in r.headers["set-cookie"].lower()
+    # The test client won't send a secure cookie over plain http: carry it by hand, as the phone does over https.
+    tok = r.headers["set-cookie"].split(";")[0]
+    ev = parent.get("/api/parent/remote", headers={**OUT, "cookie": tok}).json()
+    assert ev["here"] == "outside" and ev["recent"][0]["detail"] == "Patrick (203.0.113.7, US)"
+    db = main.app.state.db
+    e = db.one("SELECT * FROM events WHERE kind='outside_signin'")
+    a = push._event_alert(main.get_settings(), e)
+    assert a["cat"] == "security" and "Patrick" in a["body"]
+    # Home sign-in: no alert, no secure flag needed.
+    r = parent.post("/api/parent/login", json={"name": "Patrick", "password": "pw"})
+    assert r.status_code == 200 and db.one("SELECT COUNT(*) n FROM events WHERE kind='outside_signin'")["n"] == 1
+
+
+def test_outside_password_guessing_is_capped(client):
+    from app import main, remote
+    main._login_failures.clear()
+    client.post("/api/parent/login", json={"name": "Patrick", "password": "pw"})
+    client.put("/api/parent/remote", json={"mode": "parents", "address": ""})
+    # One address trying many names: stopped after IP_TRIES whatever the name.
+    for i in range(remote.IP_TRIES):
+        assert client.post("/api/parent/login", headers=OUT, json={"name": f"n{i}", "password": "x"}).status_code == 401
+    assert client.post("/api/parent/login", headers=OUT, json={"name": "Patrick", "password": "pw"}).status_code == 429
+    # Many addresses together: outside sign-in pauses for an hour, home still works.
+    for i in range(remote.OUTSIDE_TRIES_PER_HOUR):
+        client.post("/api/parent/login", headers={**OUT, "cf-connecting-ip": f"198.51.100.{i}"}, json={"name": "Patrick", "password": "x"})
+    r = client.post("/api/parent/login", headers={**OUT, "cf-connecting-ip": "198.51.100.250"}, json={"name": "Patrick", "password": "pw"})
+    assert r.status_code == 429 and "paused" in r.json()["detail"]
+    assert main.app.state.db.one("SELECT COUNT(*) n FROM events WHERE kind='outside_signin_paused'")["n"] == 1
+    assert client.post("/api/parent/login", json={"name": "Patrick", "password": "pw"}).status_code == 200
+
+
+def test_every_parent_endpoint_needs_sign_in():
+    """Parents' API is reachable from outside in 'parents' mode, so each route must check the sign-in."""
+    from app.main import app
+    from app.security import current_parent
+    open_ok = {"/api/parent/login", "/api/parent/logout"}
+
+    def deps(d):
+        for x in d.dependencies:
+            yield x.call
+            yield from deps(x)
+    bad = [r.path for r in app.routes if getattr(r, "path", "").startswith("/api/parent/") and r.path not in open_ok
+           and current_parent not in set(deps(r.dependant))]
+    assert bad == []

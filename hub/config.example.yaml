@@ -50,7 +50,7 @@ decisions:
   # Hub reachability: "lan_only" = refuse requests from outside the home network.
   #                   "tailscale" = also allow the Tailscale range (100.64.0.0/10).
   #                   "public"    = allow anything (put it behind HTTPS + a reverse proxy).
-  remote_access: lan_only
+  remote_access: lan_only      # lan_only | parents | tailscale | public; the dashboard's Away from home switch overrides lan_only/parents
 
 lan_cidrs: ["192.168.0.0/16", "10.0.0.0/8", "172.16.0.0/12", "127.0.0.0/8"]
 

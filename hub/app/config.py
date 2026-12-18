@@ -38,7 +38,7 @@ class Decisions(BaseModel):
     web_mode: Literal["allowlist", "filtered"] = "filtered"
     game_pass_enabled: bool = False
     friend_verification: Literal["none", "discord_oauth"] = "none"
-    remote_access: Literal["lan_only", "tailscale", "public"] = "lan_only"
+    remote_access: Literal["lan_only", "parents", "tailscale", "public"] = "lan_only"   # see remote.py
     # Search in Chrome. google_web: Google's plain "Web" results (no AI Overview) with SafeSearch locked;
     # kiddle: a kids' search engine; google: normal Google with SafeSearch (has AI Overviews).
     search: Literal["google_web", "kiddle", "google"] = "google_web"
