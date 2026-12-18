@@ -40,5 +40,5 @@ run on your phone. Builds run from Xcode use Apple's sandbox push service; the h
 ## Away from home
 
 Alerts arrive anywhere. Opening one, or Yes / No, needs the app to reach the hub: on the home Wi-Fi that just works;
-away from home it needs the hub's outside address (Setup, "Away from home"), which needs the hub published through
-the Cloudflare tunnel first (the open "remote access" decision).
+away from home the app uses the hub's outside address, which it learns from the hub after the first sign-in at home
+(`/api/parent/remote`). Sign in once more at the outside address: its sign-in cookie is separate.

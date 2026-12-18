@@ -113,11 +113,20 @@ final class HubStore: ObservableObject {
         let js = """
         const r = await fetch('/api/parent/push/register', {method: 'POST', credentials: 'same-origin',
             headers: {'content-type': 'application/json'}, body: JSON.stringify(body)});
-        return r.ok ? (await r.json()).badge : -1;
+        if (!r.ok) return {badge: -1, away: ''};
+        const badge = (await r.json()).badge;
+        let away = '';
+        try { const x = await fetch('/api/parent/remote', {credentials: 'same-origin'}); if (x.ok) away = (await x.json()).address || ''; } catch (e) {}
+        return {badge, away};
         """
-        wv.callAsyncJavaScript(js, arguments: ["body": body], in: nil, in: .page) { result in
-            if case .success(let v) = result, let n = v as? Int, n >= 0 {
+        wv.callAsyncJavaScript(js, arguments: ["body": body], in: nil, in: .page) { [weak self] result in
+            guard case .success(let v) = result, let d = v as? [String: Any] else { return }
+            if let n = (d["badge"] as? NSNumber)?.intValue, n >= 0 {
                 UNUserNotificationCenter.current().setBadgeCount(n)
+            }
+            // The hub knows its own outside address (Cloudflare tunnel): fill in "Away from home" by itself.
+            if let away = d["away"] as? String, away.hasPrefix("https://"), let self, self.awayAddress.isEmpty {
+                self.awayAddress = away
             }
         }
     }
