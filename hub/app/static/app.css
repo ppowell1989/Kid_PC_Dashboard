@@ -643,3 +643,8 @@ a.button.small { flex: none; min-height: 34px; padding: 5px 12px; font-size: .82
 .list .hwreasons li { display: list-item; list-style: disc; padding: 0; margin: 2px 0; background: none; border: 0; box-shadow: none; min-height: 0; }
 .list .hwreasons li::before { display: none; }
 .hwgraph { margin: 6px 0; }
+
+/* Phone alerts card (Connections): what each phone hears about. */
+.push .pushcats { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.push .pushcats label.pick span { text-align: left; font-weight: 600; }
+.push .inrow label { flex: 1; }

@@ -26,7 +26,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import adguard, chat, media, consoles, discover, gamesearch, gmailapi, mailcodes, skylight, installs, purchases, retention, rules, steamlink, updates, xbox
+from . import adguard, chat, media, push, consoles, discover, gamesearch, gmailapi, mailcodes, skylight, installs, purchases, retention, rules, steamlink, updates, xbox
 from .config import Kid, Settings, get_settings
 from .db import DB
 from .security import (SESSION_COOKIE, SESSION_SECONDS, current_device, current_extension, current_parent, livekit_admin_token, livekit_token,
@@ -73,6 +73,7 @@ async def lifespan(app: FastAPI):
         tasks.append(asyncio.create_task(steamlink.keep_fresh(app.state.db, lambda: [k.id for k in settings.kids])))
         tasks.append(asyncio.create_task(purchases_forever(app.state.db)))
         tasks.append(asyncio.create_task(mailcodes.poll_forever(app.state.db)))
+        tasks.append(asyncio.create_task(push.push_forever(app.state.db, settings)))   # phone alerts (Kids PC Parent app)
     yield
     for t in tasks:
         t.cancel()
@@ -81,6 +82,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Kids PC hub", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 app.include_router(chat.router)
+app.include_router(push.router)
 
 
 @app.middleware("http")

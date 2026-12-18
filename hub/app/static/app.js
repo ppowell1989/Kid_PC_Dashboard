@@ -42,7 +42,7 @@ $("#loginForm").onsubmit = async (e) => {
   const f = new FormData(e.target);
   try {
     await api("/api/parent/login", { method: "POST", body: { name: f.get("name"), password: f.get("password") } });
-    showApp(); refresh();
+    showApp(); refresh().then(goHash).catch(() => {});
   } catch (err) { $("#loginErr").textContent = err.message; }
 };
 
@@ -160,12 +160,68 @@ async function loadFamilySwitches() {
   }));
 }
 function loadConnections() {
+  loadPush().catch(oops);
   loadConsoles();
   if (typeof loadSkylight === "function") loadSkylight();
   loadMail().catch(oops);
   loadSteamLink();
   loadChatSettings().catch(oops);
   loadFamilySwitches().catch(oops);
+}
+
+// Phone alerts: the Kids PC app on a parent's iPhone signs up here by itself; this card holds the push key and
+// lets each phone pick what it hears about (push.py).
+async function loadPush() {
+  const d = await api("/api/parent/push"), box = $("#pushBox");
+  const inApp = /KidsPCParent/.test(navigator.userAgent);
+  const keyPart = d.configured
+    ? `<p class="muted">Push key ${esc(d.key_id)} (team ${esc(d.team_id)}) <button class="ghost small" data-pushkeyoff="1">Remove</button></p>
+       ${d.error ? `<div class="alert"><span>${esc(d.error)}</span></div>` : ""}`
+    : `<details ${d.devices.length ? "open" : ""}><summary><b>Add the push key</b> <span class="muted">once, from the Apple developer account</span></summary>
+       <p class="muted">developer.apple.com, Certificates, IDs &amp; Profiles, Keys, +: name it "Kids PC push", tick Apple Push Notifications service, Continue, Register, Download. Pick that AuthKey_….p8 file here.</p>
+       <form id="pushKey"><label>Key file <input type="file" name="file" accept=".p8"></label>
+         <label>Or paste it <textarea name="p8" rows="3" placeholder="-----BEGIN PRIVATE KEY-----…"></textarea></label>
+         <div class="inrow"><label>Key ID <input name="key_id" maxlength="10" required placeholder="10 letters"></label>
+         <label>Team ID <input name="team_id" maxlength="10" required placeholder="top right on developer.apple.com"></label></div>
+         <button class="wide">Save key</button></form></details>`;
+  const phone = (p) => `<li><div class="split"><span><b>${esc(p.name)}</b> <span class="muted">${p.last_error ? `last try failed: ${esc(p.last_error)}` : p.last_ok ? `last alert ${esc(localTime(p.last_ok))}` : "no alerts yet"}${p.env === "sandbox" ? " · Xcode build" : ""}</span></span>
+      <button class="ghost small" data-pushoff="${p.id}">Remove</button></div>
+      <div class="pushcats">${d.cats.map((c) => `<label class="pick"><input type="checkbox" data-pushdev="${p.id}" value="${c.key}" ${p.cats.includes(c.key) ? "checked" : ""}><span>${esc(c.label)}</span></label>`).join("")}</div></li>`;
+  box.innerHTML = `<div class="card push"><h2>Phone alerts</h2>
+    <p class="muted">The Kids PC app on your iPhone gets an alert the moment a kid asks for something, a picture is held, a game is blocked or a PC crashes. Alerts go from this hub straight to Apple, and tapping one opens this dashboard.</p>
+    ${keyPart}
+    <ul class="list">${d.devices.map(phone).join("") || `<li class="muted">${inApp ? "This phone will show here in a few seconds. If it doesn't, allow notifications for Kids PC in the iPhone's Settings." : "No phones yet. Install the Kids PC app on your iPhone and sign in there; it shows here by itself."}</li>`}</ul>
+    ${d.configured && d.devices.length ? `<button class="ghost wide" id="pushTest">Send a test alert</button>` : ""}</div>`;
+  const kf = $("#pushKey");
+  if (kf) {
+    kf.file.onchange = async () => {
+      const f = kf.file.files[0]; if (!f) return;
+      kf.p8.value = await f.text();
+      const m = f.name.match(/AuthKey_([A-Z0-9]{10})/); if (m) kf.key_id.value = m[1];
+    };
+    kf.onsubmit = async (e) => {
+      e.preventDefault();
+      try { await api("/api/parent/push/key", { method: "PUT", body: { p8: kf.p8.value, key_id: kf.key_id.value.trim().toUpperCase(), team_id: kf.team_id.value.trim().toUpperCase() } }); loadPush().catch(oops); }
+      catch (err) { oops(err); }
+    };
+  }
+  box.querySelectorAll("[data-pushkeyoff]").forEach((b) => (b.onclick = async () => {
+    if (!await sheet({ title: "Remove the push key?", text: "Phones stop getting alerts until a key is added again.", ok: "Remove", kind: "bad" })) return;
+    try { await api("/api/parent/push/key", { method: "DELETE" }); } catch (err) { oops(err); } loadPush().catch(oops);
+  }));
+  box.querySelectorAll("[data-pushoff]").forEach((b) => (b.onclick = async () => {
+    try { await api(`/api/parent/push/devices/${b.dataset.pushoff}`, { method: "DELETE" }); } catch (err) { oops(err); } loadPush().catch(oops);
+  }));
+  box.querySelectorAll("[data-pushdev]").forEach((c) => (c.onchange = async () => {
+    const id = c.dataset.pushdev, cats = [...box.querySelectorAll(`[data-pushdev="${id}"]:checked`)].map((x) => x.value);
+    try { await api(`/api/parent/push/devices/${id}`, { method: "PUT", body: { cats } }); } catch (err) { c.checked = !c.checked; oops(err); }
+  }));
+  if ($("#pushTest")) $("#pushTest").onclick = async () => {
+    try { const r = await api("/api/parent/push/test", { method: "POST" });
+      sheet({ title: r.results.every((x) => x.ok) ? "Sent" : "Some didn't send", cancel: "",
+        text: r.results.map((x) => `${x.name}: ${x.ok ? "sent" : x.error}`).join("\n") }); loadPush().catch(oops); }
+    catch (err) { oops(err); }
+  };
 }
 
 function fillKidSelects() {
@@ -1074,7 +1130,10 @@ async function loadRetention() {
 $("#historyCard").ontoggle = () => { if ($("#historyCard").open) loadRetention().catch(oops); };
 
 $("#needs").onclick = (e) => { if (e.target.closest("[data-go]")) go("requests"); };
-refresh().catch(() => {});
+// An alert in the phone app opens the dashboard at #requests, #activity and so on.
+function goHash() { const t = location.hash.slice(1); if (t && LOADERS[t] && !$("#app").hidden) go(t); }
+window.addEventListener("hashchange", goHash);
+refresh().then(goHash).catch(() => {});
 setInterval(() => { if (!$("#app").hidden && !$('[data-panel="home"]').hidden) refresh().catch(() => {}); }, 10000);
 // Requests open on the screen: a new ask from a kid, a newly stuck install or a held picture shows up by itself,
 // without wiping a game a parent is choosing (the page only redraws when one of those changes).

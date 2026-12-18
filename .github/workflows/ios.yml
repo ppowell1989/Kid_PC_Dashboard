@@ -1,0 +1,66 @@
+name: iphone-app
+# The parents' iPhone app (ios/). Every change is compiled for the simulator. On main (or Run workflow), once the
+# App Store Connect key is in this repo's secrets, it is also signed with the Apple developer account and sent to
+# TestFlight, where the Kids PC app on the parents' phones updates from.
+on:
+  push:
+    branches: [main]
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+  pull_request:
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+      TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+      BUNDLE_ID: ${{ vars.IOS_BUNDLE_ID || 'gg.havitz.kidspc.parent' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Newest Xcode on the runner
+        run: |
+          X=$(ls -d /Applications/Xcode_*.app | grep -v -i beta | sort -V | tail -1)
+          sudo xcode-select -s "$X/Contents/Developer"
+          xcodebuild -version
+      - name: Make the Xcode project
+        run: brew install xcodegen && cd ios && xcodegen generate
+      - name: Compile for the simulator
+        run: |
+          xcodebuild -project ios/KidsPCParent.xcodeproj -scheme KidsPCParent -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO -quiet build
+
+      - name: Bundle ID with push, and is there an App Store Connect record?
+        id: asc
+        if: github.event_name != 'pull_request' && env.ASC_KEY_ID != '' && env.TEAM_ID != ''
+        run: pip3 install --break-system-packages -q "PyJWT[crypto]" && python3 ios/ci/asc.py
+      - name: Sign with the Apple developer account
+        if: steps.asc.outcome == 'success'
+        run: |
+          mkdir -p ~/.appstoreconnect/private_keys
+          KEY=~/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8
+          printf '%s\n' "$ASC_KEY_P8" > "$KEY"
+          echo "AUTH=-allowProvisioningUpdates -authenticationKeyPath $KEY -authenticationKeyID $ASC_KEY_ID -authenticationKeyIssuerID $ASC_ISSUER_ID" >> "$GITHUB_ENV"
+          xcodebuild -project ios/KidsPCParent.xcodeproj -scheme KidsPCParent -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath build/KidsPCParent.xcarchive \
+            -allowProvisioningUpdates -authenticationKeyPath "$KEY" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            DEVELOPMENT_TEAM="$TEAM_ID" PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE_ID" CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            -quiet archive
+      - name: Send to TestFlight
+        if: steps.asc.outcome == 'success' && steps.asc.outputs.app_exists == 'true'
+        run: |
+          sed "s/TEAM_ID/$TEAM_ID/" ios/ExportOptions.plist > build/ExportOptions.plist
+          xcodebuild -exportArchive -archivePath build/KidsPCParent.xcarchive -exportOptionsPlist build/ExportOptions.plist \
+            -exportPath build/export $AUTH
+          echo "Build ${{ github.run_number }} is on its way to TestFlight (Apple takes 5 to 15 minutes to process it)." >> "$GITHUB_STEP_SUMMARY"
+      - name: Not signed
+        if: env.ASC_KEY_ID == '' || env.TEAM_ID == ''
+        run: echo "Compiled only. To sign and send to TestFlight, add the ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_P8 secrets and the APPLE_TEAM_ID variable (see ios/README.md)." >> "$GITHUB_STEP_SUMMARY"
