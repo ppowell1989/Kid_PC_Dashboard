@@ -144,8 +144,9 @@ def plain(row: dict, kid_name: str, online: bool, launcher_app: dict | None) -> 
     launcher_state = (launcher_app or {}).get("state")
     if state in ("queued", "waiting") and launcher_state == "installing":
         first = "Xbox Gaming Services" if bedrock(row) else store
-        return {"label": f"Setting up {first}", "text": f"{first} is being put on {pc} first. The game follows by itself.",
-                "tone": "busy", "fix": ""}
+        said = (launcher_app or {}).get("detail", "")
+        return {"label": f"Setting up {first}", "text": said.replace("the kid", kid_name) if said else
+                f"{first} is being put on {pc} first. The game follows by itself.", "tone": "busy", "fix": ""}
     if state in ("queued", "waiting") and launcher_state == "failed":
         first = "Xbox Gaming Services" if bedrock(row) else store
         return {"label": "Needs a hand", "text": f"{first} wouldn't install by itself on {pc}, so the game can't either. "

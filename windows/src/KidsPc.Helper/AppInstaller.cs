@@ -19,6 +19,10 @@ public sealed class AppInstaller(DeviceConfig cfg, EventQueue events, ILogger<Ap
     private sealed record AppDef(string Name, Func<string> InstalledPath, Func<string> DownloadUrl, string FileName, Func<string, ProcessStartInfo> Installer,
         bool StaysOpen = false, string ByHand = "", Func<ILogger, Task<string>>? Custom = null);
 
+    /// <summary>What a Custom installer returns when the app is on the PC and Windows finishes it at the kid's next
+    /// sign-in: shown as "installing" with this detail, not retried, and "installed" as soon as the app is there.</summary>
+    public const string FinishesAtSignIn = "finishes-at-sign-in:";
+
     private static readonly bool Arm64 = RuntimeInformation.OSArchitecture == Architecture.Arm64;
     private static readonly string Pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
     private static readonly string Pf86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
@@ -65,7 +69,7 @@ public sealed class AppInstaller(DeviceConfig cfg, EventQueue events, ILogger<Ap
         // Xbox Gaming Services, for Minecraft for Windows (Bedrock). Only the Store has it, so there is nothing to download
         // here: GamingServicesSetup asks winget's Store source, then winget repair, then the Store's install service.
         ["gamingservices"] = new("gamingservices",
-            () => Minecraft.GamingServicesExe() is { Length: > 0 } exe ? exe : Path.Combine(Pf, "WindowsApps", "GamingServices-not-installed"),
+            () => Minecraft.GamingServicesReady() ? Minecraft.GamingServicesExe() : Path.Combine(Pf, "WindowsApps", "GamingServices-not-ready"),
             () => "",
             "",
             _ => throw new InvalidOperationException("installed by GamingServicesSetup"),
@@ -135,6 +139,7 @@ public sealed class AppInstaller(DeviceConfig cfg, EventQueue events, ILogger<Ap
 
     private readonly ConcurrentDictionary<string, AppStatus> _status = new();
     private readonly ConcurrentDictionary<string, DateTimeOffset> _lastAttempt = new();
+    private readonly ConcurrentDictionary<string, bool> _inFlight = new();
     private readonly HttpClient _download = new() { Timeout = TimeSpan.FromMinutes(20) };
 
     public IReadOnlyDictionary<string, AppStatus> Status => _status;
@@ -147,7 +152,7 @@ public sealed class AppInstaller(DeviceConfig cfg, EventQueue events, ILogger<Ap
             if (!_defs.TryGetValue(name, out var def)) continue;
             // An install in flight is not done when the app's program appears: the installer is still writing,
             // and may have a window to close. InstallAsync sets the result when it is.
-            if (_status.TryGetValue(name, out var cur) && cur.State == "installing") continue;
+            if (_inFlight.ContainsKey(name)) continue;
             if (File.Exists(def.InstalledPath()))
             {
                 _status[name] = new("installed");
@@ -156,10 +161,12 @@ public sealed class AppInstaller(DeviceConfig cfg, EventQueue events, ILogger<Ap
                 continue;
             }
             if (_lastAttempt.TryGetValue(name, out var last) && DateTimeOffset.Now - last < TimeSpan.FromMinutes(30)) continue;
+            if (_status.TryGetValue(name, out var cur) && cur.State == "installing") continue;   // waiting for the next sign-in to finish it
 
             _lastAttempt[name] = DateTimeOffset.Now;
             _status[name] = new("installing");
-            _ = Task.Run(() => InstallAsync(def));
+            _inFlight[name] = true;
+            _ = Task.Run(async () => { try { await InstallAsync(def); } finally { _inFlight.TryRemove(name, out _); } });
         }
     }
 
@@ -168,8 +175,8 @@ public sealed class AppInstaller(DeviceConfig cfg, EventQueue events, ILogger<Ap
     public AppStatus Want(string name)
     {
         if (!_defs.TryGetValue(name, out var def)) return new("failed", "unknown app");
+        if (File.Exists(def.InstalledPath()) && !_inFlight.ContainsKey(name)) return _status[name] = new("installed");
         if (_status.TryGetValue(name, out var cur) && cur.State == "installing") return cur;
-        if (File.Exists(def.InstalledPath())) return _status[name] = new("installed");
         var failedBefore = cur?.State == "failed";
         if (!_lastAttempt.TryGetValue(name, out var last) || DateTimeOffset.Now - last > TimeSpan.FromMinutes(5))
         {
@@ -185,7 +192,7 @@ public sealed class AppInstaller(DeviceConfig cfg, EventQueue events, ILogger<Ap
     public void InstallNow(string name)
     {
         _lastAttempt.TryRemove(name, out _);
-        if (_status.TryGetValue(name, out var cur) && cur.State == "failed") _status.TryRemove(name, out _);
+        if (_status.TryGetValue(name, out var cur) && cur.State != "installed" && !_inFlight.ContainsKey(name)) _status.TryRemove(name, out _);
         Ensure([name]);
     }
 
@@ -200,6 +207,11 @@ public sealed class AppInstaller(DeviceConfig cfg, EventQueue events, ILogger<Ap
             if (def.Custom is { } custom)
             {
                 var why = await custom(log);
+                if (why.StartsWith(FinishesAtSignIn))
+                {
+                    _status[def.Name] = new("installing", why[FinishesAtSignIn.Length..].Trim());
+                    return;
+                }
                 _status[def.Name] = why == "" ? new("installed") : new("failed", $"{why} {def.ByHand}".Trim());
                 events.Add(why == "" ? "app_installed" : "app_install_failed", why == "" ? def.Name : $"{def.Name}: {why}");
                 return;

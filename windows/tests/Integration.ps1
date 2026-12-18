@@ -345,16 +345,28 @@ if ($LauncherInstall) {
   for ($i = 0; $i -lt 180; $i++) {
     try { $ov = Invoke-RestMethod "$hub/api/parent/overview" -WebSession $s } catch { Start-Sleep 5; continue }
     $gsApp = @($ov.kids[0].apps) | Where-Object { $_.app -eq "gamingservices" }
-    if ($gsApp.state -in "installed", "failed") { break }
+    if ($gsApp.state -in "installed", "failed" -or ($gsApp.state -eq "installing" -and $gsApp.detail -like "*next time*")) { break }
     Start-Sleep 5
   }
   Write-Host "INFO  Gaming Services: state=$($gsApp.state) detail=$($gsApp.detail) after $([int]((Get-Date) - $began).TotalSeconds)s"
   Get-AppxPackage -AllUsers -Name Microsoft.GamingServices -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "INFO    package: $($_.PackageFullName)" }
   Get-Service GamingServices, GamingServicesNet -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "INFO    service: $($_.Name) $($_.Status)" }
   Get-Content "$work\helper.out.log" -ErrorAction SilentlyContinue | Select-String -Pattern "gamingservices" | Select-Object -Last 10 | ForEach-Object { Write-Host "INFO    helper: $_" }
-  Check "helper installed Xbox Gaming Services by itself (winget, as SYSTEM) and reported it" ($gsApp.state -eq "installed") ($gsApp | ConvertTo-Json)
+  Get-AppxProvisionedPackage -Online | Where-Object DisplayName -eq Microsoft.GamingServices | ForEach-Object { Write-Host "INFO    provisioned: $($_.PackageName)" }
+  # Installed means Windows has the Gaming Services service, not just its files (Adam's PC, 2026-12-18: files there, package
+  # only staged, no service). A package set up for every account but not switched on yet waits for the next sign-in, and
+  # says so; the CI machine's account never signs in again, so that also passes here.
+  $gsWaits = $gsApp.state -eq "installing" -and $gsApp.detail -like "*next time*"
+  Check "helper put Xbox Gaming Services on by itself (as SYSTEM): working, or set up for every account until the next sign-in" ($gsApp.state -eq "installed" -or $gsWaits) ($gsApp | ConvertTo-Json)
+  if ($gsApp.state -eq "installed") {
+    Check "installed Gaming Services has its Windows service" ($null -ne (Get-Service GamingServices -ErrorAction SilentlyContinue)) "no GamingServices service"
+  }
   $bi = Pipe @{ op = "install"; gameId = $mb.id }
-  Check "install Minecraft for Windows -> its Microsoft Store page, not the launcher" ($bi.data.action -eq "uri" -and $bi.data.uri -eq "ms-windows-store://pdp/?ProductId=9NBLGGH2JHXJ") ($bi | ConvertTo-Json)
+  if ($gsWaits) {
+    Check "install Minecraft for Windows while Gaming Services waits -> asks him to try again shortly" ($bi.data.action -eq "wait") ($bi | ConvertTo-Json)
+  } else {
+    Check "install Minecraft for Windows -> its Microsoft Store page, not the launcher" ($bi.data.action -eq "uri" -and $bi.data.uri -eq "ms-windows-store://pdp/?ProductId=9NBLGGH2JHXJ") ($bi | ConvertTo-Json)
+  }
 }
 
 # Remove from PC: a parent takes Portal 2 back off. With Steam closed the helper deletes Steam's record of it
