@@ -29,6 +29,7 @@ public partial class MainWindow : Window
             if (App.DemoScene is { } scene) await ShowDemoSceneAsync(scene);
         };
         SizeChanged += (_, _) => DrawBackdrop();
+        Closed += (_, _) => _voice?.Close();   // the voice window has no owner any more, so it would outlive the shell
         Theme.Changed += OnThemeChanged;
         Launcher.Failed += (what, ex) => Dispatcher.Invoke(() => CouldNotStart(what, ex));
     }
@@ -620,13 +621,19 @@ public partial class MainWindow : Window
         var room = family ? "family" : "friends";
         if (_voice is { IsLoaded: true })
         {
-            if (_voiceRoom == room) { _voice.Activate(); return; }
+            if (_voiceRoom == room)
+            {
+                if (_voice.WindowState == WindowState.Minimized) _voice.WindowState = WindowState.Normal;
+                _voice.Activate();
+                return;
+            }
             _voice.Close();
         }
         try
         {
             var vt = await _helper.GetAsync<VoiceToken>(new PipeRequest(family ? "family_voice_token" : "voice_token"));
-            var w = new VoiceWindow(vt!, _state!.Rules!.Kid.Name, Theme.Current, family) { Owner = this };
+            // No Owner: an owned window always sits above the home screen, so it would float over everything again.
+            var w = new VoiceWindow(vt!, _state!.Rules!.Kid.Name, Theme.Current, family);
             w.Closed += async (_, _) =>
             {
                 if (_voice != w) return;

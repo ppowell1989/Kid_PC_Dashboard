@@ -2,16 +2,20 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
-        Title="Chat with a friend" Width="470" Height="640" WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False"
-        WindowStartupLocation="CenterOwner" Topmost="True" Background="{DynamicResource Bg}"
+        Title="Chat with a friend" Width="470" Height="640" MinWidth="380" MinHeight="420" WindowStyle="None" ResizeMode="CanResizeWithGrip" ShowInTaskbar="True"
+        WindowStartupLocation="CenterScreen" Background="{DynamicResource Bg}"
         FontFamily="{DynamicResource Body}" Foreground="{DynamicResource Text}">
-  <!-- Our own frame instead of the grey Windows one: drag it by the header, Leave closes it (and leaves the room). -->
+  <!-- Our own frame instead of the grey Windows one: drag it by the header, resize it from the corner, put it down
+       with the minimise button (the bar's "Voice chat" button brings it back), Leave closes it (and leaves the room).
+       A normal window like any other program: a game or the home screen in front covers it; he keeps talking. -->
   <Border BorderBrush="{DynamicResource Thumb}" BorderThickness="3">
     <DockPanel>
       <Border DockPanel.Dock="Top" Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,2"
               Padding="22,12,14,12" Cursor="SizeAll" MouseLeftButtonDown="DragWindow">
         <DockPanel>
           <Button DockPanel.Dock="Right" Style="{DynamicResource Pill}" Margin="0" FontSize="15" Padding="18,8,18,9" Background="{DynamicResource Bad}" Foreground="White" Cursor="Hand" Content="Leave" Click="Leave"/>
+          <Button DockPanel.Dock="Right" Style="{DynamicResource Pill}" Margin="0,0,10,0" FontSize="15" Padding="14,8,14,9" Cursor="Hand"
+                  FontFamily="{DynamicResource Icons}" Content="&#xE921;" ToolTip="Put it down (you stay in the chat)" Click="Minimise"/>
           <TextBlock x:Name="VoiceTitle" Text="Chat with a friend" FontSize="22" FontFamily="{DynamicResource Display}" VerticalAlignment="Center"/>
         </DockPanel>
       </Border>
