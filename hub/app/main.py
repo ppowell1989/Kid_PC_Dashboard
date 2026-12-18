@@ -842,6 +842,69 @@ def presence(db: DB, settings: Settings, kid: Kid) -> dict:
             "locked": bool(s["locked"]) if online else False}
 
 
+NOW_WEB_WINDOW = timedelta(minutes=10)   # a page opened this recently counts as what he's on now
+
+
+def _local_dt(at: str, tz: str) -> datetime | None:
+    """A stored time as the hub's local time. PCs send their own offset; anything without one is already local."""
+    try:
+        t = datetime.fromisoformat(at.replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    return t.replace(tzinfo=ZoneInfo(tz)) if t.tzinfo is None else t.astimezone(ZoneInfo(tz))
+
+
+def now_doing(db: DB, settings: Settings, kid: Kid, s: dict | None, online: bool, locked: bool, lock_reason: str = "") -> dict:
+    """One line for the parent dashboard on what a kid is doing right now: "Playing World of Warcraft: Forever,
+    for 25 min", "On the web: youtube.com", "On the home screen", "Offline, last on 9:12 PM". Built from his PC's
+    last check-in, the current stretch of play, his newest Chrome page and the voice room his shell has open."""
+    tz = settings.timezone
+    now = rules.local_now(tz)
+    seen = _local_dt(s["seen_at"], tz) if s else None
+    out: dict = {"kind": "offline", "text": "Offline", "detail": "", "minutes": None, "image_url": "", "voice": "", "seen_at": s["seen_at"] if s else None}
+    if not online:
+        if seen:
+            day = "" if seen.date() == now.date() else "yesterday " if (now.date() - seen.date()).days == 1 else seen.strftime("%a %b %-d ")
+            out["detail"] = f"Last on {day}{seen.strftime('%-I:%M %p')}"
+        return out
+    running = (s["running"] or "").strip()
+    if locked:
+        out.update(kind="locked", text="Locked", detail={"time": "Out of time for today", "bedtime": "Bedtime", "paused": "Paused by a parent",
+                                                         "outside_hours": "Not play time"}.get(lock_reason, ""))
+    elif running and running != "Chrome":
+        out.update(kind="game", text=f"Playing {running}")
+        if s["game_id"] is not None:
+            g = db.one("SELECT image_url, launcher, launch_ref FROM games WHERE id=?", (s["game_id"],))
+            if g:
+                out["image_url"] = g["image_url"] or gamesearch.art_for(g["launcher"], g["launch_ref"])
+    elif running == "Chrome":
+        out.update(kind="web", text="On the web")
+    else:
+        out.update(kind="home", text="On the home screen")
+    if out["kind"] in ("game", "web"):
+        sess = db.one("SELECT started_at, ended_at FROM sessions WHERE kid_id=? AND kind='play' AND what=? ORDER BY id DESC LIMIT 1",
+                      (kid.id, running[:80]))
+        start, end = (_local_dt(sess["started_at"], tz), _local_dt(sess["ended_at"], tz)) if sess else (None, None)
+        if start and end and now - end <= SESSION_GAP:
+            out["minutes"] = max(1, int((now - start).total_seconds() // 60))
+    if out["kind"] == "web":
+        v = db.one("SELECT domain, title, at FROM visits WHERE kid_id=? AND source='chrome' ORDER BY at DESC, id DESC LIMIT 1", (kid.id,))
+        at = _local_dt(v["at"], tz) if v else None
+        if at and now - at <= NOW_WEB_WINDOW:
+            out["text"] = f"On {v['domain'].removeprefix('www.')}"
+            out["detail"] = (v["title"] or "")[:120]
+    room = (s["voice"] or "") if not locked else ""
+    if room == "family":
+        others = [k.name for k in settings.kids if k.id != kid.id and presence(db, settings, k)["voice"] == "family"]
+        out["voice"] = "In family voice" + (f" with {', '.join(others)}" if others else "")
+    elif room == "friends":
+        vs = db.one("SELECT started_at FROM sessions WHERE kid_id=? AND kind='voice' AND what='friends' ORDER BY id DESC LIMIT 1", (kid.id,))
+        who = sorted({r["detail"] for r in db.q("SELECT detail, at FROM events WHERE kid_id=? AND kind='friend_joined_voice' AND at>=?",
+                                                  (kid.id, ((_local_dt(vs["started_at"], tz) or now) - timedelta(minutes=2)).isoformat() if vs else now.isoformat()))})
+        out["voice"] = "In a voice call" + (f" with {', '.join(who)}" if who else "")
+    return out
+
+
 def family_for(db: DB, settings: Settings, kid: Kid) -> list[dict]:
     """The other kids, as this kid's shell shows them. join_game is set only when the game his brother
     is playing is approved for him too (the same check the helper makes before installing)."""
@@ -978,7 +1041,8 @@ def parent_overview(parent: str = Depends(current_parent), db: DB = Depends(get_
             "id": kid.id, "name": kid.name, "online": online,
             "running": s["running"] if s and online else "",
             "seen_at": s["seen_at"] if s else None,
-            "time": today_state(db, settings, kid).__dict__,
+            "time": (st := today_state(db, settings, kid)).__dict__,
+            "now": now_doing(db, settings, kid, s, online, st.locked, st.lock_reason or ""),
             "consoles": consoles.console_today(db, kid.id, rules.day_key(rules.local_now(settings.timezone))),
             "pending": db.one("SELECT COUNT(*) n FROM requests WHERE kid_id=? AND state='pending'", (kid.id,))["n"],
             "apps": db.q("SELECT app,state,detail,at FROM device_apps WHERE kid_id=? ORDER BY app", (kid.id,)),
