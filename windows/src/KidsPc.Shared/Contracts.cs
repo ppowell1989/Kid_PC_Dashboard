@@ -74,7 +74,20 @@ public sealed record Rules(
     // Games a parent asked to take off this PC (they stay approved). Retry is the round, as for installs.
     List<InstallItem>? Uninstalls = null,
     // Driver updates: on by default; a parent can pin the NVIDIA driver to hold (or roll back to) a known-good version.
-    DriverRules? Drivers = null);
+    DriverRules? Drivers = null,
+    // What may run in his account and whether the Steam store is shut on this PC. Null from an older hub: all on.
+    Lockdown? Lockdown = null);
+
+/// <summary>
+/// The parents' lockdown switches for one kid. AppControl: only programs in folders an administrator installed to
+/// may start in his account (Windows' own software restriction rules), and anything else that turns up is closed.
+/// Allowed: programs or folders a parent let through anyway (full paths). SteamStore false: the Steam store and
+/// community pages don't load on this PC (the library, installs and games still work).
+/// </summary>
+public sealed record Lockdown(
+    [property: JsonPropertyName("app_control")] bool AppControl = true,
+    List<string>? Allowed = null,
+    [property: JsonPropertyName("steam_store")] bool SteamStore = false);
 
 /// <summary>How the helper keeps drivers current. NvidiaPin "" = newest WHQL driver that has been out a week.</summary>
 public sealed record DriverRules(bool Auto = true, [property: JsonPropertyName("nvidia_pin")] string NvidiaPin = "");
