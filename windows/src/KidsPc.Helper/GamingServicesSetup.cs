@@ -30,6 +30,20 @@ public static class GamingServicesSetup
     /// <summary>Returns "" when Gaming Services is on the PC afterwards, otherwise a short plain reason.</summary>
     public static async Task<string> InstallAsync(ILogger log, CancellationToken ct = default)
     {
+        // Both the Gaming Services app and the Minecraft Launcher (which needs it) may ask at once: one run at a time.
+        await Gate.WaitAsync(ct);
+        try
+        {
+            if (Minecraft.GamingServicesReady()) return "";
+            return await InstallOnceAsync(log, ct);
+        }
+        finally { Gate.Release(); }
+    }
+
+    private static readonly SemaphoreSlim Gate = new(1, 1);
+
+    private static async Task<string> InstallOnceAsync(ILogger log, CancellationToken ct)
+    {
         var t = new StringBuilder();
         void Note(string s) { t.AppendLine($"{DateTimeOffset.Now:HH:mm:ss} {s}"); log.LogInformation("gamingservices: {Msg}", s); }
         string reason = "";
@@ -64,7 +78,7 @@ public static class GamingServicesSetup
                 if (await AppearedAsync(ct)) return "";
             }
 
-            var (psCode, psOut) = await PowerShellAsync(StoreScript, TimeSpan.FromMinutes(25), ct);
+            var (psCode, psOut) = await StoreInstallAsync(Minecraft.GamingServicesStoreId, ct);
             Note($"Store install service exited {psCode}: {Last(psOut, 1200)}");
             if (await AppearedAsync(ct)) return "";
             if (Minecraft.GamingServicesExe() != "" && Provisioned())
@@ -101,7 +115,15 @@ public static class GamingServicesSetup
         return int.TryParse(o.Trim(), out var n) && n > 0;
     }
 
-    private static Task<(int Code, string Output)> PowerShellAsync(string script, TimeSpan timeout, CancellationToken ct) =>
+    /// <summary>The Store's own install service, for every account on the PC, for one Store product. Ends with a
+    /// "RESULT ..." line.</summary>
+    public static Task<(int Code, string Output)> StoreInstallAsync(string productId, CancellationToken ct) =>
+        PowerShellAsync(StoreScript.Replace("__PRODUCT__", productId), TimeSpan.FromMinutes(25), ct);
+
+    public static string StoreResult(string output) =>
+        output.Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.StartsWith("RESULT "))?[7..] ?? "";
+
+    internal static Task<(int Code, string Output)> PowerShellAsync(string script, TimeSpan timeout, CancellationToken ct) =>
         RunAsync("powershell.exe", $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand {Convert.ToBase64String(Encoding.Unicode.GetBytes(script))}", timeout, ct);
 
     /// <summary>Sets the Gaming Services package that is on the PC up for every account (what winget does after a
@@ -162,7 +184,7 @@ public static class GamingServicesSetup
           $o.Repair = $repair
           $o.InstallInProgressToastNotificationMode = 'NoToast'
           $o.CompletedInstallToastNotificationMode = 'NoToast'
-          $items = Await ($m.StartProductInstallAsync('9MWPM2CQNLHN', '', 'KidsPc', '', $o)) $listType
+          $items = Await ($m.StartProductInstallAsync('__PRODUCT__', '', 'KidsPc', '', $o)) $listType
           if (-not $items -or $items.Count -eq 0) { return 'the Store had nothing to install' }
           $until = (Get-Date).AddMinutes(20); $last = ''
           while ((Get-Date) -lt $until) {
@@ -183,9 +205,9 @@ public static class GamingServicesSetup
         "RESULT $said"; exit 2
         """;
 
-    private static string Hex(int code) => code is >= 0 and < 0x10000 ? code.ToString() : $"0x{code:X8}";
+    internal static string Hex(int code) => code is >= 0 and < 0x10000 ? code.ToString() : $"0x{code:X8}";
 
-    private static string Last(string output, int max = 400)
+    internal static string Last(string output, int max = 400)
     {
         // winget draws progress bars with \r and block characters; keep only the readable lines.
         var lines = output.Replace("\r", "\n").Split('\n').Select(l => l.Trim())
@@ -194,7 +216,7 @@ public static class GamingServicesSetup
         return s.Length <= max ? s : "..." + s[^max..];
     }
 
-    private static async Task<(int Code, string Output)> RunAsync(string exe, string args, TimeSpan timeout, CancellationToken ct)
+    internal static async Task<(int Code, string Output)> RunAsync(string exe, string args, TimeSpan timeout, CancellationToken ct)
     {
         using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe, args)
         {

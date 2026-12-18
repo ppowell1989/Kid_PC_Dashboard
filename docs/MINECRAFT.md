@@ -70,3 +70,17 @@ Each one is marked `GUESS` in `windows/src/KidsPc.Shared/Minecraft.cs` and `Game
 - the account list's file names and its `accounts` key;
 - where Bedrock installs now (`C:\XboxGames\Minecraft for Windows`, or the older Store package in WindowsApps);
 - the paths of the launcher's Java runtime.
+
+## The Microsoft Store launcher replaces Mojang's old one (2026-12-18)
+
+On the real PCs the old launcher (`MinecraftInstaller.msi`) opened for Java and its Bedrock tab said "Incompatible with
+launcher" / "Download the New Launcher". Patrick: "there should be a launcher that works for both." So:
+
+- The helper's `minecraft` app is now the **Microsoft Store Minecraft Launcher** (product `9PGW18NPBZV5`, an Xbox games
+  package): Xbox Gaming Services first, then the Store's install service for every account, then winget
+  (`MinecraftLauncherSetup.cs`). It is free, so no one's purchase is needed.
+- The shell starts it by its app id (`shell:AppsFolder\<family>!<app>`, read from the kid's registered packages), for the
+  Java tile, the bar's Stores menu and sign-in. While it isn't set up for him, the old launcher (if on the PC) still plays
+  Java; with neither, his screen shows the Store launcher's page, where one press of Install puts it on.
+- Once the Store launcher is set up for the kid, the old launcher is uninstalled (msiexec /x). Worlds stay in `.minecraft`.
+- "Check the PC" has a `minecraft_launcher` section: where Windows has it, the app id for the kid, and each install step.

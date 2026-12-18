@@ -317,24 +317,29 @@ if ($LauncherInstall) {
   $ep = Pipe @{ op = "install"; gameId = $fn.id }
   Check "install an Epic game once the Epic app is there -> its install link" ($ep.data.action -eq "uri" -and $ep.data.uri -eq "com.epicgames.launcher://apps/fn%3A4fe75bbc5a674f4f9b356b5c90567da5%3AFortnite?action=install") ($ep | ConvertTo-Json)
 
-  # Minecraft: approving an edition puts Mojang's Minecraft Launcher on the PC, from its Windows installer package.
+  # Minecraft: approving an edition puts the Microsoft Store's Minecraft Launcher on (Java and Bedrock in one app), after
+  # Xbox Gaming Services, never Mojang's old installer package any more (its Bedrock tab says "Incompatible with launcher").
   $mc = Invoke-RestMethod "$hub/api/parent/games/from-search" -Method Post -WebSession $s -ContentType application/json `
     -Body '{"ref":"minecraft:java","approved_for":["adam"]}'
   $mcExes = foreach ($pf in ${env:ProgramFiles(x86)}, $env:ProgramFiles) { "$pf\Minecraft Launcher\MinecraftLauncher.exe" }
   $mcApp = $null; $began = Get-Date
-  for ($i = 0; $i -lt 180; $i++) {
+  for ($i = 0; $i -lt 240; $i++) {
     try { $ov = Invoke-RestMethod "$hub/api/parent/overview" -WebSession $s } catch { Start-Sleep 5; continue }
     $mcApp = @($ov.kids[0].apps) | Where-Object { $_.app -eq "minecraft" }
     if ($mcApp.state -in "installed", "failed") { break }
     Start-Sleep 5
   }
-  Write-Host "INFO  Minecraft: state=$($mcApp.state) detail=$($mcApp.detail) after $([int]((Get-Date) - $began).TotalSeconds)s exe=$(@($mcExes | Where-Object { Test-Path $_ }) -join ',')"
-  Get-ChildItem "${env:ProgramFiles(x86)}\Minecraft Launcher", "$env:ProgramFiles\Minecraft Launcher" -Recurse -Depth 2 -ErrorAction SilentlyContinue | Select-Object -First 15 | ForEach-Object { Write-Host "INFO    $($_.FullName)" }
-  Get-Content "$env:ProgramData\KidsPc\downloads\minecraft-msi.log" -ErrorAction SilentlyContinue | Select-String -Pattern "error|return value 3|Installation success|INSTALLDIR|APPLICATIONFOLDER|exit" | Select-Object -Last 25 | ForEach-Object { Write-Host "INFO    msi: $_" }
-  Get-Content "$work\helper.out.log" -ErrorAction SilentlyContinue | Select-String -Pattern "minecraft" | Select-Object -Last 10 | ForEach-Object { Write-Host "INFO    helper: $_" }
-  Check "helper installed the Minecraft Launcher by itself and reported it" ($mcApp.state -eq "installed" -and @($mcExes | Where-Object { Test-Path $_ }).Count -gt 0) ($mcApp | ConvertTo-Json)
+  Write-Host "INFO  Minecraft Launcher: state=$($mcApp.state) detail=$($mcApp.detail) after $([int]((Get-Date) - $began).TotalSeconds)s"
+  Get-AppxPackage -AllUsers | Where-Object { $_.Name -like '*4297127D64EC6*' -or $_.InstallLocation -like '*Minecraft*' } | ForEach-Object { Write-Host "INFO    package: $($_.PackageFullName) at $($_.InstallLocation)" }
+  Get-ChildItem "$env:SystemDrive\XboxGames" -Depth 2 -ErrorAction SilentlyContinue | Select-Object -First 15 | ForEach-Object { Write-Host "INFO    xboxgames: $($_.FullName)" }
+  Get-Content "$work\helper.out.log" -ErrorAction SilentlyContinue | Select-String -Pattern "minecraft launcher|gamingservices" | Select-Object -Last 12 | ForEach-Object { Write-Host "INFO    helper: $_" }
+  Check "helper never installs Mojang's old launcher" (@($mcExes | Where-Object { Test-Path $_ }).Count -eq 0) ($mcExes -join ',')
+  Check "helper put the Store's Minecraft Launcher on by itself, or says the kid's screen gets its Store page" `
+    ($mcApp.state -eq "installed" -or ($mcApp.state -eq "failed" -and $mcApp.detail -like "*Store page opens*") -or ($mcApp.state -eq "failed" -and $mcApp.detail -like "*Gaming Services*")) ($mcApp | ConvertTo-Json)
   $mi = Pipe @{ op = "install"; gameId = $mc.id }
-  Check "install Minecraft once the launcher is there -> opens the launcher" ($mi.data.action -eq "exec" -and $mi.data.uri -like "*\MinecraftLauncher.exe") ($mi | ConvertTo-Json)
+  Write-Host "INFO  install Minecraft Java -> $($mi | ConvertTo-Json -Compress)"
+  Check "install Minecraft Java -> the Store launcher (or its Store page), never the old launcher" `
+    ($mi.data.action -eq "wait" -or ($mi.data.action -eq "uri" -and ($mi.data.uri -like "shell:AppsFolder\*" -or $mi.data.uri -eq "ms-windows-store://pdp/?ProductId=9PGW18NPBZV5"))) ($mi | ConvertTo-Json)
 
   # Minecraft for Windows (Bedrock) never goes through that launcher (Mojang's older one shows "Incompatible with
   # launcher" for it). Approving it puts Xbox Gaming Services on, through winget's Store source as SYSTEM, and

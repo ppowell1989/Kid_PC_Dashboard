@@ -17,7 +17,9 @@ public sealed class AppInstaller(DeviceConfig cfg, EventQueue events, ILogger<Ap
 {
     // StaysOpen: the installer opens the app when it is done instead of exiting, so it is closed for it.
     private sealed record AppDef(string Name, Func<string> InstalledPath, Func<string> DownloadUrl, string FileName, Func<string, ProcessStartInfo> Installer,
-        bool StaysOpen = false, string ByHand = "", Func<ILogger, Task<string>>? Custom = null);
+        bool StaysOpen = false, string ByHand = "", Func<ILogger, Task<string>>? Custom = null, Func<bool>? IsInstalled = null);
+
+    private static bool Installed(AppDef def) => def.IsInstalled?.Invoke() ?? File.Exists(def.InstalledPath());
 
     /// <summary>What a Custom installer returns when the app is on the PC and Windows finishes it at the kid's next
     /// sign-in: shown as "installing" with this detail, not retried, and "installed" as soon as the app is there.</summary>
@@ -60,12 +62,17 @@ public sealed class AppInstaller(DeviceConfig cfg, EventQueue events, ILogger<Ap
             ByHand: "The Epic Games app would not install by itself. Sign in to an admin account on this PC and install it from store.epicgames.com."),
         // Mojang's Windows installer package for the Minecraft Launcher, silent for the whole PC like Epic's. The launcher
         // then runs as the kid and keeps games in his own folders (.minecraft), so nothing else needs opening up for him.
+        // The Microsoft Store's Minecraft Launcher: Java Edition and Minecraft for Windows in one app. Mojang's old installer
+        // package (MinecraftInstaller.msi) only plays Java and keeps asking for "the New Launcher", so it no longer counts:
+        // MinecraftLauncherSetup puts the Store one on (Gaming Services first) and the old one is taken off after.
         ["minecraft"] = new("minecraft",
             () => Minecraft.LauncherExe,
-            () => Minecraft.InstallerUrl,
-            "MinecraftInstaller.msi",
-            f => new ProcessStartInfo("msiexec.exe", $"/i \"{f}\" /qn /norestart /L*v \"{Path.Combine(Path.GetDirectoryName(f)!, "minecraft-msi.log")}\""),
-            ByHand: "The Minecraft Launcher would not install by itself. Sign in to an admin account on this PC and install it from minecraft.net/download."),
+            () => "",
+            "",
+            _ => throw new InvalidOperationException("installed by MinecraftLauncherSetup"),
+            ByHand: "",
+            Custom: l => MinecraftLauncherSetup.InstallAsync(l),
+            IsInstalled: Minecraft.StoreLauncherOnPc),
         // Xbox Gaming Services, for Minecraft for Windows (Bedrock). Only the Store has it, so there is nothing to download
         // here: GamingServicesSetup asks winget's Store source, then winget repair, then the Store's install service.
         ["gamingservices"] = new("gamingservices",
@@ -135,29 +142,23 @@ public sealed class AppInstaller(DeviceConfig cfg, EventQueue events, ILogger<Ap
         return Path.Combine(Path.GetPathRoot(Environment.SystemDirectory)!, "Users", cfg.KidUser);
     }
 
-    private bool _minecraftFolderReady;
+    private DateTimeOffset _oldMinecraftChecked = DateTimeOffset.MinValue;
 
-    /// <summary>The Minecraft Launcher installed for the whole PC updates itself (and fetches the Java runtime it plays
-    /// Java Edition with) inside its own folder, while running as the kid, a standard account. GUESS: without write rights
-    /// there it asks for an admin password on its first update. So the kid gets Modify on that folder only, once per start.
-    /// The helper never runs anything from it, and an edition a parent hasn't approved is still closed on sight.</summary>
-    private void PrepareMinecraftFolder()
+    /// <summary>The Store's Minecraft Launcher is on: take Mojang's old one off once the new one is set up for the kid
+    /// (which needs him signed in at least once). Checked every 10 minutes until it is gone.</summary>
+    private void RetireOldMinecraftLauncher()
     {
-        if (_minecraftFolderReady) return;
-        _minecraftFolderReady = true;
-        try
+        if (!Minecraft.OldLauncherInstalled || DateTimeOffset.Now - _oldMinecraftChecked < TimeSpan.FromMinutes(10)) return;
+        _oldMinecraftChecked = DateTimeOffset.Now;
+        _ = Task.Run(() =>
         {
-            if (string.IsNullOrEmpty(cfg.KidUser)) return;
-            var dir = new DirectoryInfo(Path.GetDirectoryName(Minecraft.LauncherExe)!);
-            if (!dir.Exists) return;
-            var sid = (SecurityIdentifier)new NTAccount(cfg.KidUser).Translate(typeof(SecurityIdentifier));
-            var acl = dir.GetAccessControl();
-            acl.AddAccessRule(new FileSystemAccessRule(sid, FileSystemRights.Modify,
-                InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
-            dir.SetAccessControl(acl);
-            log.LogInformation("Minecraft Launcher folder ready for {Kid}", cfg.KidUser);
-        }
-        catch (Exception ex) { log.LogWarning("could not prepare the Minecraft Launcher folder: {Msg}", ex.Message); }
+            try
+            {
+                var sid = ((SecurityIdentifier)new NTAccount(cfg.KidUser).Translate(typeof(SecurityIdentifier))).Value;
+                if (MinecraftLauncherSetup.RetireOldLauncher(sid, log) is { Length: > 0 } did) events.Add("app_installed", $"minecraft: {did}");
+            }
+            catch (Exception ex) { log.LogWarning("old Minecraft Launcher check failed: {Msg}", ex.Message); }
+        });
     }
 
     private readonly ConcurrentDictionary<string, AppStatus> _status = new();
@@ -176,11 +177,11 @@ public sealed class AppInstaller(DeviceConfig cfg, EventQueue events, ILogger<Ap
             // An install in flight is not done when the app's program appears: the installer is still writing,
             // and may have a window to close. InstallAsync sets the result when it is.
             if (_inFlight.ContainsKey(name)) continue;
-            if (File.Exists(def.InstalledPath()))
+            if (Installed(def))
             {
                 _status[name] = new("installed");
                 if (name == "epic") { PrepareEpicFolders(); RemoveEpicPreview(); }   // also for a launcher a parent installed by hand
-                if (name == "minecraft") PrepareMinecraftFolder();
+                if (name == "minecraft") RetireOldMinecraftLauncher();
                 continue;
             }
             if (_lastAttempt.TryGetValue(name, out var last) && DateTimeOffset.Now - last < TimeSpan.FromMinutes(30)) continue;
@@ -198,7 +199,7 @@ public sealed class AppInstaller(DeviceConfig cfg, EventQueue events, ILogger<Ap
     public AppStatus Want(string name)
     {
         if (!_defs.TryGetValue(name, out var def)) return new("failed", "unknown app");
-        if (File.Exists(def.InstalledPath()) && !_inFlight.ContainsKey(name)) return _status[name] = new("installed");
+        if (Installed(def) && !_inFlight.ContainsKey(name)) return _status[name] = new("installed");
         if (_status.TryGetValue(name, out var cur) && cur.State == "installing") return cur;
         var failedBefore = cur?.State == "failed";
         if (!_lastAttempt.TryGetValue(name, out var last) || DateTimeOffset.Now - last > TimeSpan.FromMinutes(5))
