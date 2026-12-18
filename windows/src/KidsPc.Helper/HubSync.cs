@@ -145,6 +145,9 @@ public sealed class HubSync(HttpClient http, DeviceConfig cfg, StateCache cache,
             lastLoop = DateTimeOffset.UtcNow;
             var kidHere = Sessions.KidIsAtConsole(cfg.KidUser);
             var activity = kidHere ? library.CurrentActivity(cache.Rules, Sessions.ConsoleSessionId) : new Activity("", false, []);
+            var storeGame = activity.Processes.Any(p => p.Kind is "steam" or "battlenet" or "epic" or "minecraft" or "direct");
+            PcHealth.CurrentGame = activity.Title;
+            PcHealth.GameRunning = storeGame;
             try
             {
                 await events.FlushAsync(http, ct);
@@ -154,9 +157,11 @@ public sealed class HubSync(HttpClient http, DeviceConfig cfg, StateCache cache,
                 var owed = (int)(_offlineSeconds / 60);
                 var games = deployer.Status.ToDictionary(kv => kv.Key.ToString(), kv => new { state = kv.Value.State, detail = kv.Value.Detail, done_bytes = kv.Value.DoneBytes, total_bytes = kv.Value.TotalBytes, retry = kv.Value.Retry, stage = kv.Value.Stage, store_log = kv.Value.StoreLog });
                 var (epicLib, epicKey) = EpicLibraryToSend();
+                var sent = DateTimeOffset.UtcNow;
                 var hb = await http.PostAsJsonAsync("/api/device/heartbeat", new { running = activity.Title, active = activity.Active, apps = appStates, game_id = activity.GameId, voice = kidHere ? cache.Voice : "", offline_minutes = owed, games, disk_free_gb = deployer.FreeGb(), computer = Environment.MachineName,
                     steam_account = deployer.SteamAccountHere() is { } sa ? new { id = sa.Id, name = sa.Name, login = sa.Login } : null,
                     epic_library = epicLib, signins = deployer.SignedIn() }, ct);
+                clock.CheckClock(hb.Headers.Date, DateTimeOffset.UtcNow - sent);
                 if (epicLib is not null && hb.IsSuccessStatusCode) _epicSent = (epicKey, DateTimeOffset.Now);
                 if (owed > 0 && hb.IsSuccessStatusCode)
                 {
@@ -173,7 +178,7 @@ public sealed class HubSync(HttpClient http, DeviceConfig cfg, StateCache cache,
                     clock.Apply(rules.Timezone);
                     apps.Ensure(rules.ManagedApps ?? ["steam", "chrome"]);
                     // Approved games go on by themselves. A game the kid is playing is never interrupted for it.
-                    try { deployer.Tick(rules, kidHere, activity.Processes.Any(p => p.Kind is "steam" or "battlenet" or "epic" or "minecraft" or "direct")); }
+                    try { deployer.Tick(rules, kidHere, storeGame); }
                     catch (Exception ex) { log.LogWarning("game installs: {Msg}", ex.Message); }
                     await commands.RunAsync(rules.Commands ?? [], ct);
                 }

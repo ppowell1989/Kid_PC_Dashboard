@@ -374,6 +374,13 @@ class Visit(BaseModel):
     at: str                      # ISO time from the extension
 
 
+def drivers_for(db: DB, kid_id: str) -> dict:
+    """How the PC keeps its drivers current: on by default; nvidia_pin holds the NVIDIA driver at one version."""
+    row = db.one("SELECT value FROM kv WHERE key=?", (f"drivers:{kid_id}",))
+    d = json.loads(row["value"]) if row else {}
+    return {"auto": bool(d.get("auto", True)), "nvidia_pin": str(d.get("nvidia_pin", ""))}
+
+
 def auto_update(db: DB, kid_id: str) -> bool:
     """A parent chose "install updates as soon as they arrive" for this kid's PC. Off unless switched on."""
     return (db.one("SELECT value FROM kv WHERE key=?", (f"auto_update:{kid_id}",)) or {}).get("value") == "1"
@@ -435,6 +442,7 @@ def device_rules(kid: Kid = Depends(current_device), db: DB = Depends(get_db), s
         "family_voice": family_settings(db)["voice"],
         "timezone": settings.timezone,   # the PC's clock follows the hub, which decides "today" and bedtime
         "grace_minutes": settings.grace_minutes,   # a few minutes to finish the match when time runs out mid-game
+        "drivers": drivers_for(db, kid.id),   # NVIDIA and Windows Update drivers kept current by the helper
         # Skylight chore points he can spend on extra time (None when Skylight isn't linked for him)
         "points": skylight.offer(db, kid.id, rules.day_key(rules.local_now(settings.timezone)), st.lock_reason, st.minutes_to_stop),
     }
@@ -699,7 +707,7 @@ def device_command_done(cid: int, r: CommandResult, kid: Kid = Depends(current_d
     return {}
 
 
-DIAG_MAX = 200_000   # bytes of one PC check-up report
+DIAG_MAX = 800_000   # bytes of one PC check-up report (crash logs, temperatures and drivers make it bigger)
 
 
 @app.post("/api/device/diagnostics")
@@ -1314,7 +1322,7 @@ def parent_resume(kid_id: str, parent: str = Depends(current_parent), db: DB = D
 
 
 class CommandIn(BaseModel):
-    kind: Literal["message", "restart", "shutdown", "install_app", "open_signin", "diagnose"]   # open_signin: arg = steam/battlenet/epic/minecraft
+    kind: Literal["message", "restart", "shutdown", "install_app", "open_signin", "diagnose", "update_drivers"]   # open_signin: arg = steam/battlenet/epic/minecraft
     arg: str = Field(default="", max_length=300)
 
 
@@ -1345,6 +1353,27 @@ def parent_diagnostics(kid_id: str, parent: str = Depends(current_parent), db: D
     kid = kid_or_404(settings, kid_id)
     row = db.one("SELECT value FROM kv WHERE key=?", (f"diag:{kid.id}",))
     return json.loads(row["value"]) if row else {"at": None, "report": None}
+
+
+class DriversIn(BaseModel):
+    auto: bool = True
+    nvidia_pin: str = Field(default="", pattern=r"^(\d{3}\.\d{2})?$")
+
+
+@app.get("/api/parent/kids/{kid_id}/drivers")
+def parent_drivers(kid_id: str, parent: str = Depends(current_parent), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
+    kid = kid_or_404(settings, kid_id)
+    return drivers_for(db, kid.id)
+
+
+@app.put("/api/parent/kids/{kid_id}/drivers")
+def parent_set_drivers(kid_id: str, body: DriversIn, parent: str = Depends(current_parent), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
+    """auto: the PC updates its drivers by itself (default on). nvidia_pin "576.80": hold or roll back the NVIDIA
+    graphics driver at that version (it must be one of NVIDIA's recent releases); "" follows NVIDIA's releases a week behind."""
+    kid = kid_or_404(settings, kid_id)
+    value = {"auto": body.auto, "nvidia_pin": body.nvidia_pin}
+    db.x("INSERT INTO kv(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (f"drivers:{kid.id}", json.dumps(value)))
+    return value
 
 
 class AutoUpdateIn(BaseModel):
