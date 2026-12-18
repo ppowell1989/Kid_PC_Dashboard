@@ -24,6 +24,11 @@ The shell never talks to the hub directly, so the kid's account never sees the d
   (store and library restrictions) for each kid's Steam account.
 - **Offline.** If the hub is unreachable for 15+ minutes, the helper keeps counting down from the last
   known time and locks at zero. If it has never reached the hub since boot, it stays locked. (GUESS: fail closed.)
+- **Links open in Chrome.** Edge is closed on sight, so links from launchers, games and sign-in pop-ups
+  go to the managed Chrome (`DefaultApps.cs`): a default-associations policy file, the kid's own http/https/.html/.pdf
+  classes pointing at Chrome, and an Edge catcher that reads Edge's command line the moment it starts, closes it
+  and opens the same link in Chrome on the kid's screen. Windows guards the real default-browser setting (UCPD), so
+  the catcher is the layer that always holds. "Check the PC" shows all three under `default_apps`.
 - **Parents are left alone.** Enforcement only applies when the kid's account is the one at the console.
 
 ## Installing games (what the helper actually does)

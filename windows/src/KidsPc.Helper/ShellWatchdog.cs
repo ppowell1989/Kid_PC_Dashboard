@@ -74,7 +74,7 @@ public sealed class ShellWatchdog(DeviceConfig cfg, EventQueue events, Updater u
         {
             try
             {
-                KidLockdown.StartInSession(session, KidLockdown.ShellExe);
+                Sessions.StartAs(session, KidLockdown.ShellExe);
                 log.LogWarning("the kid screen was not running; started it again");
                 events.Add("shell_restarted", "");
                 return;

@@ -23,6 +23,8 @@ builder.Services.AddSingleton<Enforcer>();
 builder.Services.AddSingleton<KidLockdown>();
 builder.Services.AddSingleton<AppControl>();
 builder.Services.AddSingleton<SteamLock>();
+builder.Services.AddSingleton<DefaultApps>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<DefaultApps>());
 builder.Services.AddSingleton<ChromePolicy>();
 builder.Services.AddSingleton<AppInstaller>();
 builder.Services.AddSingleton<GameDeployer>();

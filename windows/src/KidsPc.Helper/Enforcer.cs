@@ -6,15 +6,22 @@ namespace KidsPc.Helper;
 /// The hard edge of the time limit. The shell shows the lock screen; this makes sure games
 /// actually stop, even if a game is running full-screen over the shell.
 /// </summary>
-public sealed class Enforcer(EventQueue events, AppControl apps, ILogger<Enforcer> log)
+public sealed class Enforcer(EventQueue events, AppControl apps, DefaultApps defaults, ILogger<Enforcer> log)
 {
     private readonly HashSet<int> _logged = [];
     private readonly Dictionary<string, DateTimeOffset> _toolTold = new(StringComparer.OrdinalIgnoreCase);   // one report per tool per 10 minutes
 
     public void Enforce(bool locked, Activity activity)
     {
+        defaults.Locked = locked;
         foreach (var p in activity.Processes)
         {
+            // Edge: whatever it was opening goes to Chrome instead (usually already done the moment it started).
+            if (p.Kind == "browser" && Path.GetFileName(p.Path).Equals("msedge.exe", StringComparison.OrdinalIgnoreCase))
+            {
+                defaults.Catch(p.Pid);
+                continue;
+            }
             var reason = locked ? "time is up"
                 : p.Kind is "steam" or "battlenet" or "epic" or "minecraft" && p.Approved is null ? "game not approved"
                 : p.Kind == "browser" ? "only Chrome is allowed"
