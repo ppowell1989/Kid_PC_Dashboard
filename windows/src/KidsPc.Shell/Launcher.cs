@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using KidsPc.Shared;
 
 namespace KidsPc.Shell;
@@ -257,8 +258,17 @@ public static class Launcher
             // Store pages straight to the Store app. Through the shell's link handling they failed on both kid PCs with
             // 0x80040900 (2026-12-18: Bedrock's page, the Minecraft Launcher's page, and the launcher's own "See in Xbox
             // App" did nothing): with no explorer.exe running, nothing hands the link on. Falls back to the old way.
-            try { AppActivation.LaunchProtocol(StoreAumid, uri); }
-            catch { Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true })?.Dispose(); }
+            // Off the screen's thread: the activation waits for the Store, which can hang for minutes under the kid shell,
+            // and on Adam's PC (2026-12-18 4:52 PM) that froze the home screen at a bare "Hi!" before it ever drew.
+            _ = Task.Run(() =>
+            {
+                try { AppActivation.LaunchProtocol(StoreAumid, uri); }
+                catch
+                {
+                    try { Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true })?.Dispose(); }
+                    catch (Exception ex) { Failed?.Invoke("the Microsoft Store", ex); }
+                }
+            });
         }
         else
             Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true });

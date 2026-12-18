@@ -63,7 +63,13 @@ public partial class MainWindow : Window
         {
             _state = await _helper.GetAsync<ShellState>(new PipeRequest("state"));
             foreach (var n in _state?.Nudges ?? [])
-                if (_nudged.Add(n.Id)) { Launcher.RunNudge(n); _tidyUntil = DateTimeOffset.Now.AddMinutes(10); }   // Steam or Battle.net, started as him, so a game a parent approved installs by itself
+                if (_nudged.Add(n.Id))
+                {
+                    // Steam or Battle.net, started as him, so a game a parent approved installs by itself. Off the screen's
+                    // thread: starting a Store app can wait minutes, and the home screen must draw meanwhile.
+                    _ = Task.Run(() => Launcher.RunNudge(n));
+                    _tidyUntil = DateTimeOffset.Now.AddMinutes(10);
+                }
             TidyStoreWindows();
         }
         catch (Exception)
