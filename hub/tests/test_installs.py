@@ -274,3 +274,14 @@ def test_launcher_detail_does_not_repeat_the_opening_sentence():
     assert "install by itself" not in said and "is missing" not in said and "-1978335189" in said
     assert launcher_detail("Battle.net would not install by itself. Sign in to an admin account.") == "Sign in to an admin account."
     assert launcher_detail("") == ""
+
+
+def test_a_new_pc_with_steam_never_signed_in_forgets_the_old_steam_account(parent, client):
+    """Adam's real PC (2026-12-18) still showed the Steam account his old test VM had signed in, though Steam on the
+    new PC had never been signed in. A heartbeat saying Steam has no account clears it."""
+    beat(client, {}, steam_account={"id": "76561198000000001", "name": "AdamPlays", "login": "adam_p"})
+    assert "AdamPlays" in pc(parent)["steam"]["text"]
+    beat(client, {}, signins={"steam": None})       # can't tell: keep what we knew
+    assert "AdamPlays" in pc(parent)["steam"]["text"]
+    beat(client, {}, signins={"steam": False})
+    assert "AdamPlays" not in pc(parent)["steam"]["text"]

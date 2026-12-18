@@ -77,6 +77,12 @@ def seen_on_pc(db: DB, kid_id: str, acct: dict) -> None:
         _put(db, f"steam_seen:{kid_id}", acct)
 
 
+def forget_seen(db: DB, kid_id: str) -> None:
+    """The PC says Steam there has no account: drop the one seen before."""
+    if _kv(db, f"steam_seen:{kid_id}"):
+        _put(db, f"steam_seen:{kid_id}", None)
+
+
 def account(db: DB, kid_id: str) -> dict | None:
     """The Steam account the hub goes by for this kid: one a parent typed in wins over the one seen on the PC."""
     manual = settings(db).get("ids", {}).get(kid_id)
