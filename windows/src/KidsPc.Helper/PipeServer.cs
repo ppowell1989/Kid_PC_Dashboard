@@ -237,13 +237,11 @@ public sealed class PipeServer(HttpClient http, DeviceConfig cfg, StateCache cac
                 return new("uri", Minecraft.BedrockStoreUri, "The Microsoft Store will download it. Press Install there.");
             case "minecraft":
                 // The launcher downloads Java Edition itself when he presses Play in it.
-                if (Minecraft.OldLauncherInstalled) _ = apps.Want("minecraft");   // the Store launcher comes; the old one plays Java meanwhile
-                else if (LauncherMissing("minecraft", "The Minecraft Launcher", game) is { } noMinecraft) return noMinecraft;
+                // The Store launcher: put on by the helper if the Store lets it, else its Store page below (one press).
+                if (apps.Want("minecraft") is { State: "installing" } && !Minecraft.OldLauncherInstalled && LauncherMissing("minecraft", "The Minecraft Launcher", game) is { } noMinecraft) return noMinecraft;
                 if (KidSid() is { } sid && Minecraft.StoreLauncherAppIdFor(sid) is { } appId)
                     return new("uri", $"shell:AppsFolder\\{appId}", "The Minecraft Launcher will download it. Press Play there.");
-                if (Minecraft.OldLauncherInstalled)
-                    return new("exec", Minecraft.LauncherExe, "The Minecraft Launcher will download it. Press Play there.");
-                return new("uri", Minecraft.StoreLauncherStoreUri, "Press Install to put the Minecraft Launcher on, then Play in it.");
+                return new("uri", Minecraft.StoreLauncherStoreUri, "Press Install to put the new Minecraft Launcher on, then Play in it.");
             case "gamepass":
                 return new("uri", $"ms-windows-store://pdp/?ProductId={game.LaunchRef}", "The Xbox app will download it.");
             case "direct":
