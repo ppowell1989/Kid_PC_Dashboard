@@ -122,6 +122,7 @@ public sealed class HubSync(HttpClient http, DeviceConfig cfg, StateCache cache,
     }
 
     private (string Key, DateTimeOffset At) _epicSent = ("", DateTimeOffset.MinValue);
+    private DateTimeOffset _hbRefusedLogged = DateTimeOffset.MinValue;   // a refused heartbeat is logged once per 10 minutes
 
     /// <summary>The games on the Epic account signed in on this PC, so the hub's game search can offer them. Sent only
     /// when the list changed or every half hour (it can be a few hundred games), otherwise null.</summary>
@@ -162,6 +163,13 @@ public sealed class HubSync(HttpClient http, DeviceConfig cfg, StateCache cache,
                     steam_account = deployer.SteamAccountHere() is { } sa ? new { id = sa.Id, name = sa.Name, login = sa.Login } : null,
                     epic_library = epicLib, signins = deployer.SignedIn() }, ct);
                 clock.CheckClock(hb.Headers.Date, DateTimeOffset.UtcNow - sent);
+                if (!hb.IsSuccessStatusCode && DateTimeOffset.Now - _hbRefusedLogged > TimeSpan.FromMinutes(10))
+                {
+                    // The hub answered but refused the check-in: it shows this PC as off until one gets through. Say why.
+                    _hbRefusedLogged = DateTimeOffset.Now;
+                    var why = await hb.Content.ReadAsStringAsync(ct);
+                    log.LogWarning("hub refused the heartbeat: {Code} {Why}", (int)hb.StatusCode, why.Length > 500 ? why[..500] : why);
+                }
                 if (epicLib is not null && hb.IsSuccessStatusCode) _epicSent = (epicKey, DateTimeOffset.Now);
                 if (owed > 0 && hb.IsSuccessStatusCode)
                 {

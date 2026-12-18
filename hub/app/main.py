@@ -16,7 +16,7 @@ import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 
@@ -24,7 +24,7 @@ import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, BeforeValidator, Field
 
 from . import adguard, chat, media, push, remote, consoles, discover, gamesearch, gmailapi, mailcodes, skylight, installs, purchases, retention, rules, steamlink, updates, xbox
 from .config import Kid, Settings, get_settings
@@ -325,19 +325,25 @@ def kid_or_404(settings: Settings, kid_id: str) -> Kid:
 
 # --------------------------------------------------------------------------- device API
 
+def clipped(n: int):
+    """A string the PC reports that is cut to n characters instead of refused. A refused field fails the PC's whole
+    heartbeat, so one long installer message made the hub think the PC was off (Adam's PC, 2026-12-18)."""
+    return Annotated[str, BeforeValidator(lambda v: v[:n] if isinstance(v, str) else v)]
+
+
 class AppState(BaseModel):
     state: Literal["installed", "installing", "failed", "manual"]
-    detail: str = Field(default="", max_length=300)
+    detail: clipped(300) = ""
 
 
 class GameInstallState(BaseModel):
     state: Literal[installs.REPORTABLE]  # type: ignore[valid-type]
-    detail: str = Field(default="", max_length=300)
+    detail: clipped(300) = ""
     done_bytes: int = Field(default=0, ge=0)
     total_bytes: int = Field(default=0, ge=0)
     retry: int = 0               # the "Try again" round this report belongs to; an older round's report is ignored
-    stage: str = Field(default="", max_length=60)   # what the store is doing right now, e.g. "Waiting for Steam", "Checking files"
-    store_log: str = Field(default="", max_length=300)   # the store's own last log lines about this game, as it wrote them
+    stage: clipped(60) = ""   # what the store is doing right now, e.g. "Waiting for Steam", "Checking files"
+    store_log: clipped(300) = ""   # the store's own last log lines about this game, as it wrote them
 
 
 class EpicGameIn(BaseModel):
@@ -367,7 +373,7 @@ class Heartbeat(BaseModel):
     offline_minutes: int = Field(default=0, ge=0, le=24 * 60)
     games: dict[int, GameInstallState] = Field(default_factory=dict)   # approved games by catalogue id: where each stands on this PC
     disk_free_gb: float | None = Field(default=None, ge=0)              # free space on the drive games go to
-    computer: str = Field(default="", max_length=64)                    # Windows' computer name, for Family & Devices
+    computer: clipped(64) = ""                                          # Windows' computer name, for Family & Devices
     steam_account: SteamAccountIn | None = None                         # who Steam on the PC is signed in as
     # Games on the PC's Epic account, sent when the list changes. Checked one by one (EpicGameIn) in the heartbeat,
     # so one odd entry from Epic's files never makes the PC's whole check-in fail.

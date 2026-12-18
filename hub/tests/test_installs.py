@@ -285,3 +285,13 @@ def test_a_new_pc_with_steam_never_signed_in_forgets_the_old_steam_account(paren
     assert "AdamPlays" in pc(parent)["steam"]["text"]
     beat(client, {}, signins={"steam": False})
     assert "AdamPlays" not in pc(parent)["steam"]["text"]
+
+
+def test_long_messages_from_the_pc_are_cut_not_refused(parent, client):
+    """One over-long installer message used to fail the whole heartbeat, so the PC looked switched off."""
+    long = "Store install service exited 2: " + "0x8024001E " * 100
+    beat(client, {}, apps={"minecraft": {"state": "failed", "detail": long}}, computer="X" * 100)
+    p = pc(parent)
+    assert p["online"]
+    app = next(a for a in p["launchers"] if a["app"] == "minecraft")
+    assert app["state"] == "failed" and len(app["detail"]) <= 300
