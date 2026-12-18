@@ -14,24 +14,50 @@ public static class Epic
     private static readonly string Pf86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
     private static readonly string CommonData = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
 
-    /// <summary>Where the launcher may live. Today's installer puts it in C:\Program Files\Epic Games\Launcher
+    /// <summary>Where the regular (v1) launcher may live. Its installer puts it in C:\Program Files\Epic Games\Launcher
     /// (seen on CI, launcher 1.3.210); older ones used Program Files (x86). Nothing in these folders is a game.</summary>
     public static readonly string[] LauncherFolders = [Path.Combine(Pf, "Epic Games", "Launcher"), Path.Combine(Pf86, "Epic Games", "Launcher")];
 
     /// <summary>Folders beside the games that Epic's installer fills with its own tools (never a game).</summary>
     public static readonly string[] ToolFolders = ["Launcher", "DirectXRedist", "Epic Online Services"];
 
+    /// <summary>Download for Epic's new launcher (from launcher.epicgames.com, 2026-12-18). It installs per account.</summary>
+    public const string NewSetupUrl = "https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/installer/download/EpicGamesLauncherSetup-x86_64.exe";
+
+    /// <summary>The kid's profile folder (C:\Users\adam). The shell runs as the kid, so its own profile is right; the
+    /// helper runs as SYSTEM and sets this to the kid's before it looks.</summary>
+    public static string Profile { get; set; } = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+
+    /// <summary>Epic's new launcher (v2, "EGL Preview", late 2026), which Patrick chose for the kids' PCs on 2026-12-18.
+    /// It installs into the account's own folder, %LOCALAPPDATA%\Epic Games\Launcher, with the exe at the top (Playnite
+    /// issue 4448), and replaces the regular one, which it removes when it can.</summary>
+    public static string NewFolder => Path.Combine(Profile, "AppData", "Local", "Epic Games", "Launcher");
+
+    public static string NewExe => Path.Combine(NewFolder, "EpicGamesLauncher.exe");
+
+    public static bool NewInstalled => File.Exists(NewExe);
+
+    /// <summary>The new launcher's data: installations.jsonl (its install records), auth\ (the signed-in account), cache\.</summary>
+    public static string V2Data => Path.Combine(Profile, "AppData", "Local", "com.epicgames.eglv2");
+
+    public static string V2Installs => Path.Combine(V2Data, "installations.jsonl");
+
     private static IEnumerable<string> Candidates() =>
         LauncherFolders.SelectMany(f => new[] { "Win64", "Win32" }.Select(arch => Path.Combine(f, "Portal", "Binaries", arch, "EpicGamesLauncher.exe")));
 
-    /// <summary>EpicGamesLauncher.exe, wherever this PC's installer put it.</summary>
-    public static string LauncherExe => Candidates().FirstOrDefault(File.Exists) ?? Candidates().First();
+    /// <summary>The regular launcher's EpicGamesLauncher.exe, wherever this PC's installer put it.</summary>
+    public static string LegacyExe => Candidates().FirstOrDefault(File.Exists) ?? Candidates().First();
 
-    public static bool LauncherInstalled => Candidates().Any(File.Exists);
+    public static bool LegacyInstalled => Candidates().Any(File.Exists);
 
-    /// <summary>A path inside the launcher's own folders.</summary>
+    /// <summary>The launcher to use: the new one when it is there, else the regular one.</summary>
+    public static string LauncherExe => NewInstalled ? NewExe : LegacyExe;
+
+    public static bool LauncherInstalled => NewInstalled || LegacyInstalled;
+
+    /// <summary>A path inside either launcher's own folders.</summary>
     public static bool IsLauncherPath(string path) =>
-        LauncherFolders.Any(f => path.StartsWith(f + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
+        LauncherFolders.Append(NewFolder).Any(f => path.StartsWith(f + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>C:\ProgramData\Epic\EpicGamesLauncher\Data: install records and the account's library cache.</summary>
     public static string DataDir => Path.Combine(CommonData, "Epic", "EpicGamesLauncher", "Data");
@@ -85,12 +111,75 @@ public static class Epic
         catch { return _cache.Map; }
     }
 
+    /// <summary>One install in the new launcher's records. The file is an append-only log: a header line, then one full
+    /// record per change, the last one for an installationId winning, {"installationId", "deleted": true} removing it.
+    /// artifactId is the app name the regular launcher used (Lbk launcher PR 349, Heroic PR 5981).</summary>
+    public sealed record V2Install(string InstallationId, string AppName, string Namespace, string ItemId, string Dir, bool Complete, string LaunchExe);
+
+    public static List<V2Install> V2Records()
+    {
+        var byId = new Dictionary<string, V2Install?>();
+        try
+        {
+            if (!File.Exists(V2Installs)) return [];
+            using var fs = new FileStream(V2Installs, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var sr = new StreamReader(fs);
+            while (sr.ReadLine() is { } line)
+            {
+                try
+                {
+                    using var doc = System.Text.Json.JsonDocument.Parse(line);
+                    var r = doc.RootElement;
+                    if (r.ValueKind != System.Text.Json.JsonValueKind.Object) continue;
+                    string S(string k) => r.TryGetProperty(k, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.String ? v.GetString() ?? "" : "";
+                    var id = S("installationId");
+                    if (id == "") continue;   // the header line
+                    if (r.TryGetProperty("deleted", out var del) && del.ValueKind == System.Text.Json.JsonValueKind.True) { byId[id] = null; continue; }
+                    if (S("parentInstallationId") != "") continue;   // add-ons
+                    var complete = r.TryGetProperty("complete", out var c) && c.ValueKind == System.Text.Json.JsonValueKind.True;
+                    byId[id] = new(id, S("artifactId"), S("namespace"), S("itemId"), S("dir").Replace('/', '\\').TrimEnd('\\'), complete, S("launchExecutable"));
+                }
+                catch (System.Text.Json.JsonException) { }
+            }
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        return byId.Values.Where(v => v is not null && v.AppName != "" && v.Dir != "").Select(v => v!).ToList();
+    }
+
+    /// <summary>Marks an install as gone in the new launcher's records (the same line it writes itself).</summary>
+    public static void V2Forget(string installationId)
+    {
+        File.AppendAllText(V2Installs, System.Text.Json.JsonSerializer.Serialize(new { installationId, deleted = true }) + "\n");
+    }
+
+    private static Dictionary<string, (string Ns, string Item)> V2Ids()
+    {
+        var map = new Dictionary<string, (string Ns, string Item)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var r in V2Records())
+            if (IsAppName(r.Namespace) && IsAppName(r.ItemId)) map.TryAdd(r.AppName, (r.Namespace, r.ItemId));
+        return map;
+    }
+
+    /// <summary>The new launcher keeps the signed-in account under com.epicgames.eglv2\auth (TcNo account switcher
+    /// issue 552). GUESS: files there = signed in. Null when it can't tell.</summary>
+    public static bool? V2SignedIn()
+    {
+        try
+        {
+            var auth = Path.Combine(V2Data, "auth");
+            if (!Directory.Exists(V2Data)) return false;
+            return Directory.Exists(auth) && Directory.EnumerateFiles(auth, "*", SearchOption.AllDirectories).Any();
+        }
+        catch { return null; }
+    }
+
     /// <summary>The game's part of a launcher link. Epic's own desktop shortcuts name a game as namespace:catalogue
     /// id:app name, and that is the form its Install box answers to for games named by a 32-character id (Fall Guys
     /// opened only the launcher's home with its bare app name, on Adam's PC 2026-12-02). Bare name when unknown.</summary>
     private static string App(string appName)
     {
-        var ids = CachedIds().TryGetValue(appName, out var c) ? c : Known.TryGetValue(appName, out var k) ? k : default;
+        var ids = CachedIds().TryGetValue(appName, out var c) ? c : V2Ids().TryGetValue(appName, out var v) ? v : Known.TryGetValue(appName, out var k) ? k : default;
         return ids.Ns is { Length: > 0 }
             ? $"{Uri.EscapeDataString(ids.Ns)}%3A{Uri.EscapeDataString(ids.Item)}%3A{Uri.EscapeDataString(appName)}"
             : Uri.EscapeDataString(appName);

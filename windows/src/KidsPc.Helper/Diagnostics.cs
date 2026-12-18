@@ -62,7 +62,7 @@ public sealed class Diagnostics(HttpClient http, DeviceConfig cfg, StateCache ca
             try { sid = ((System.Security.Principal.SecurityIdentifier)new System.Security.Principal.NTAccount(cfg.KidUser).Translate(typeof(System.Security.Principal.SecurityIdentifier))).Value; } catch { }
             return MinecraftLauncherSetup.Report(sid);
         });
-        Try(report, "epic", () => EpicPreview.Report(cfg.KidUser, deployer.KidProfileDir()));
+        Try(report, "epic", () => { Epic.Profile = deployer.KidProfileDir(); return EpicSwitch.Report(cfg.KidUser); });
         // Crashes, heat and drivers: what Windows logged, what the graphics card reads now and over the last hour,
         // the readings saved to disk before the last start-up (so a crash's last minutes survive it), and drivers.
         Try(report, "clock", () => new

@@ -154,7 +154,10 @@ public sealed class KidLockdown(DeviceConfig cfg, EventQueue events, ILogger<Kid
 
     private const uint CREATE_UNICODE_ENVIRONMENT = 0x00000400;
 
-    private static void StartInSession(uint session, string exe)
+    private static void StartInSession(uint session, string exe) => StartAs(session, exe, "");
+
+    /// <summary>Starts a program as whoever is signed in to that session (the kid), on his screen. Returns its process id.</summary>
+    internal static int StartAs(uint session, string exe, string args)
     {
         if (!WTSQueryUserToken(session, out var token)) throw new Win32Exception(Marshal.GetLastWin32Error());
         var env = IntPtr.Zero;
@@ -162,12 +165,13 @@ public sealed class KidLockdown(DeviceConfig cfg, EventQueue events, ILogger<Kid
         {
             if (!CreateEnvironmentBlock(out env, token, false)) env = IntPtr.Zero;
             var si = new STARTUPINFO { cb = Marshal.SizeOf<STARTUPINFO>(), lpDesktop = @"winsta0\default" };
-            var cmd = new System.Text.StringBuilder($"\"{exe}\"");
+            var cmd = new System.Text.StringBuilder(args == "" ? $"\"{exe}\"" : $"\"{exe}\" {args}");
             if (!CreateProcessAsUser(token, exe, cmd, IntPtr.Zero, IntPtr.Zero, false,
                     env == IntPtr.Zero ? 0 : CREATE_UNICODE_ENVIRONMENT, env, Path.GetDirectoryName(exe), ref si, out var pi))
                 throw new Win32Exception(Marshal.GetLastWin32Error());
             CloseHandle(pi.hThread);
             CloseHandle(pi.hProcess);
+            return pi.dwProcessId;
         }
         finally
         {
