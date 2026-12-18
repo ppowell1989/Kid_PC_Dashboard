@@ -57,7 +57,9 @@ public static class Launcher
             case "minecraft" when g.LaunchRef.Equals("bedrock", StringComparison.OrdinalIgnoreCase):
                 // Bedrock starts straight from its own link, never through the Minecraft Launcher on the PC (Mojang's older
                 // one, which shows "Incompatible with launcher" for it). Not there: the Store page to install it instead.
+                // With the Store's Minecraft Launcher set up for him, Bedrock installs from its Minecraft for Windows tab.
                 if (HasHandler("minecraft")) Process.Start(new ProcessStartInfo(Minecraft.BedrockUri) { UseShellExecute = true })?.Dispose();
+                else if (Minecraft.StoreLauncherAppIdForMe() is { } launcher) AppActivation.Launch(launcher);
                 else Open(Minecraft.BedrockStoreUri);
                 break;
             case "minecraft":
@@ -138,8 +140,11 @@ public static class Launcher
                     StartEpic(Epic.InstallUri(n.Arg));
                     break;
                 case "minecraft_bedrock_store":
-                    // Minecraft for Windows' own page in the Microsoft Store: one press of Install puts it on.
-                    OpenUri(Minecraft.BedrockStoreUri, "the Microsoft Store");
+                    // Minecraft for Windows' own page in the Microsoft Store: one press of Install puts it on. With the Store's
+                    // Minecraft Launcher set up for him, its Minecraft for Windows tab instead (Install there).
+                    KidOpenedStoreAt = DateTimeOffset.Now;
+                    if (Minecraft.StoreLauncherAppIdForMe() is { } mcLauncher) Try("the Minecraft Launcher", () => AppActivation.Launch(mcLauncher));
+                    else OpenUri(Minecraft.BedrockStoreUri, "the Microsoft Store");
                     break;
                 case "minecraft_start":
                     // The Minecraft Launcher on his screen: for a sign-in, or to press Play/Install once so it downloads the game.
