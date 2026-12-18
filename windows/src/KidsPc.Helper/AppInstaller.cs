@@ -54,13 +54,16 @@ public sealed class AppInstaller(DeviceConfig cfg, EventQueue events, ILogger<Ap
             ByHand: "Battle.net would not install by itself. Sign in to an admin account on this PC and install it from battle.net."),
         // Epic's NEW launcher (Patrick's choice, 2026-12-18), which installs per account: EpicSwitch downloads Epic's setup
         // and starts it as the kid, then takes the regular (whole-PC) launcher off once the new one is there.
+        // A PC that already has a working Epic launcher (either one) keeps it: the setup only runs where there is none.
+        // Patrick, 2026-12-18: Adam's regular launcher worked, yet Epic's setup kept popping up on his screen.
         ["epic"] = new("epic",
-            () => Epic.NewInstalled ? Epic.NewExe : Path.Combine(Epic.NewFolder, "not-installed"),
+            () => Epic.LauncherInstalled ? Epic.LauncherExe : Path.Combine(Epic.NewFolder, "not-installed"),
             () => "",
             "",
             _ => throw new InvalidOperationException("installed by EpicSwitch"),
             ByHand: "Or install it by hand on the PC while the kid is signed in: launcher.epicgames.com.",
-            Custom: l => EpicSwitch.InstallNewAsync(cfg, l)),
+            Custom: l => EpicSwitch.InstallNewAsync(cfg, l),
+            IsInstalled: () => Epic.LauncherInstalled),
         // Mojang's Windows installer package for the Minecraft Launcher, silent for the whole PC like Epic's. The launcher
         // then runs as the kid and keeps games in his own folders (.minecraft), so nothing else needs opening up for him.
         // The Microsoft Store's Minecraft Launcher: Java Edition and Minecraft for Windows in one app. Mojang's old installer
