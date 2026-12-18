@@ -81,13 +81,14 @@ public sealed partial class DefaultApps(DeviceConfig cfg, ILogger<DefaultApps> l
                     watcher.Start();
                     _watcher = "on (new-process watch)";
                 }
+                log.LogInformation("default apps: Edge catcher {State}", _watcher);
                 using (watcher) await Task.Delay(Timeout.Infinite, ct);
             }
             catch (OperationCanceledException) { return; }
             catch (Exception ex)
             {
                 _watcher = $"failed: {ex.Message}";
-                log.LogWarning("default apps: the Edge catcher stopped ({Msg}); trying again in a minute", ex.Message);
+                log.LogWarning("default apps: Edge catcher stopped ({Msg}); trying again in a minute", ex.Message);
                 await Task.Delay(TimeSpan.FromMinutes(1), ct);
             }
         }

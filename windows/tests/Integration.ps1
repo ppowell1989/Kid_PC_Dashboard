@@ -389,18 +389,17 @@ Check "a game being removed is not on his home screen" (@($st.data.installedGame
 $act = Invoke-RestMethod "$hub/api/parent/kids/adam/activity" -WebSession $s
 if (-not $rm.remove) { Check "removal shows in Activity" (($act.events | Where-Object { $_.kind -eq "game_removed" }) -ne $null) }
 
-# Check the PC: links go to Chrome. The Edge catcher must be watching (on the real PCs its first query was refused
-# with "Invalid parameter", which only this report showed).
-Invoke-RestMethod "$hub/api/parent/kids/adam/diagnostics" -Method Post -WebSession $s | Out-Null
-$diag = $null
-for ($i = 0; $i -lt 60; $i++) {
+# Links go to Chrome: the Edge catcher must be watching (on the real PCs its first query was refused with
+# "Invalid parameter", which only Check the PC showed) and the default-apps policy file must be set.
+$catcher = $null
+for ($i = 0; $i -lt 30; $i++) {
+  $catcher = Get-Content "$work\helper.out.log" -ErrorAction SilentlyContinue | Select-String -Pattern "Edge catcher (on|stopped)" | Select-Object -Last 1
+  if ($catcher) { break }
   Start-Sleep 1
-  $diag = Invoke-RestMethod "$hub/api/parent/kids/adam/diagnostics" -WebSession $s
-  if ($diag.report -and $diag.report.default_apps -and "$($diag.report.default_apps.edge_catcher)" -ne "not started") { break }
 }
-$da = $diag.report.default_apps
-Check "Check the PC: Edge catcher is watching" ("$($da.edge_catcher)" -like "on*") ($da | ConvertTo-Json -Depth 5)
-Check "Check the PC: default-apps policy file set" ("$($da.policy_file)" -like "*default-apps.xml") ($da | ConvertTo-Json -Depth 5)
+Check "Edge catcher is watching" ("$catcher" -match "Edge catcher on") "$catcher"
+$assoc = (Get-ItemProperty "HKLM:\SOFTWARE\Policies\Microsoft\Windows\System" -ErrorAction SilentlyContinue).DefaultAssociationsConfiguration
+Check "default-apps policy file set" ("$assoc" -like "*default-apps.xml" -and (Test-Path "$assoc")) "$assoc"
 
 # Lock: a parent sets every day to 0 minutes in Playtimes (the hub's DB owns the rules, not config.yaml).
 Invoke-RestMethod "$hub/api/parent/playtimes/adam" -Method Put -WebSession $s -ContentType application/json `
