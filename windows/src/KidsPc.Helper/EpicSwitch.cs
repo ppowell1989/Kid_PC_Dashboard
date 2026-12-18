@@ -40,7 +40,7 @@ public static class EpicSwitch
             File.Delete(setup);
             return "The Epic Games download wasn't signed by Epic, so it wasn't run.";
         }
-        var pid = KidLockdown.StartAs(Sessions.ConsoleSessionId, setup, "");
+        var pid = Sessions.StartAs(Sessions.ConsoleSessionId, setup, "");
         log.LogInformation("started Epic's launcher setup as {Kid} (pid {Pid})", cfg.KidUser, pid);
         for (var i = 0; i < 120 && !Epic.NewInstalled; i++) await Task.Delay(5000);   // up to 10 minutes
         if (Epic.NewInstalled) return "";
