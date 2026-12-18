@@ -40,7 +40,7 @@ public sealed class DriverUpdater(StateCache cache, EventQueue events, ILogger<D
 
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
-        await Task.WhenAny(Task.Delay(TimeSpan.FromMinutes(3), ct), _kick.WaitAsync(ct));
+        await _kick.WaitAsync(TimeSpan.FromMinutes(3), ct);   // a timed wait: a WhenAny with WaitAsync left a waiter behind that swallowed the next "update now"
         while (!ct.IsCancellationRequested)
         {
             // Wait (up to the next round) for the kid to finish his game.
@@ -61,7 +61,7 @@ public sealed class DriverUpdater(StateCache cache, EventQueue events, ILogger<D
                 catch (Exception ex) { Set("windows_update_error", ex.Message); log.LogWarning("Windows Update driver check: {Msg}", ex.Message); }
                 Set("state", "done");
             }
-            await Task.WhenAny(Task.Delay(TimeSpan.FromHours(6), ct), _kick.WaitAsync(ct));
+            await _kick.WaitAsync(TimeSpan.FromHours(6), ct);
         }
     }
 
@@ -274,8 +274,16 @@ public sealed class DriverUpdater(StateCache cache, EventQueue events, ILogger<D
         log.LogInformation("installing AMD chipset software {Version} (was {Was})", newest, installed);
         var (code, output) = await Task.Run(() => PcHealth.Run(file, "/S", (int)TimeSpan.FromMinutes(20).TotalMilliseconds), ct);
         var now = InstalledAmdChipset();
+        // Seen on both kid PCs: over an older package, the first run only removes it (exit 2, nothing installed) and a
+        // second run puts the new one on (exit 2 again, which here just means "restart to finish").
+        if (now == "" && installed != "")
+        {
+            log.LogInformation("AMD chipset: first run removed {Was}; running the installer again", installed);
+            (code, output) = await Task.Run(() => PcHealth.Run(file, "/S", (int)TimeSpan.FromMinutes(20).TotalMilliseconds), ct);
+            now = InstalledAmdChipset();
+        }
         Set("amd_chipset_install", new { version = newest, exit_code = code, now_installed = now, at = DateTimeOffset.Now.ToString("o"), output = output.Length > 300 ? output[..300] : output });
-        if (now == newest || (code == 0 && now != installed))
+        if (now == newest || (code is 0 or 2 && now != "" && now != installed))
         {
             events.Add("driver_updated", $"AMD chipset drivers updated to {newest}{(installed == "" ? "" : $" (was {installed})")}. A restart finishes it.");
             try { File.Delete(file); } catch { }
