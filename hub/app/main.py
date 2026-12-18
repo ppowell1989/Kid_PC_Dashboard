@@ -175,6 +175,14 @@ def with_art(g: dict) -> dict:
 
 STEAM_CACHE_SECONDS = 24 * 3600
 ADULT_DESCRIPTORS = {3, 4}   # Steam content descriptors: adult-only sexual content, frequent nudity/sexual content
+# Steam store category ids (appdetails "categories"): how players can play together.
+STEAM_ONLINE_TOGETHER = {38, 36}        # Online Co-op, Online PvP: each from his own PC
+STEAM_SAME_SCREEN = {39, 24, 37}        # Shared/Split Screen Co-op, Shared/Split Screen, Shared/Split Screen PvP
+
+
+def together_from_categories(ids: set[int]) -> str:
+    """'online' if two PCs can play it together, else 'same_screen' if two can play on one PC, else ''."""
+    return "online" if ids & STEAM_ONLINE_TOGETHER else "same_screen" if ids & STEAM_SAME_SCREEN else ""
 
 
 async def steam_app(appid: str, db: DB | None = None) -> dict:
@@ -185,7 +193,7 @@ async def steam_app(appid: str, db: DB | None = None) -> dict:
         row = db.one("SELECT value FROM kv WHERE key=?", (key,))
         if row:
             cached = json.loads(row["value"])
-            if time.time() - cached.get("_at", 0) < STEAM_CACHE_SECONDS:
+            if time.time() - cached.get("_at", 0) < STEAM_CACHE_SECONDS and "together" in cached["app"]:
                 return cached["app"]
     try:
         async with httpx.AsyncClient(timeout=6) as c:
@@ -209,6 +217,7 @@ async def steam_app(appid: str, db: DB | None = None) -> dict:
         "age": age, "adult": age >= 18 or bool(desc_ids & ADULT_DESCRIPTORS),
         "free": bool(data.get("is_free")),
         "price": ((data.get("price_overview") or {}).get("final_formatted") or ""),
+        "together": together_from_categories({c.get("id") for c in data.get("categories") or [] if isinstance(c, dict)}),
     }
     if db:
         db.x("INSERT INTO kv(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
@@ -226,9 +235,9 @@ def steam_app_cached(db: DB, appid: str) -> dict:
 
 
 async def steam_lookup(appid: str) -> dict:
-    """Name and header image (kept for add_game)."""
+    """Name, header image and how it plays together (for add_game)."""
     a = await steam_app(appid)
-    return {"name": a.get("name", ""), "header_image": a.get("image_url", "")} if a else {}
+    return {"name": a.get("name", ""), "header_image": a.get("image_url", ""), "together": a.get("together", "")} if a else {}
 
 
 async def steam_store_search(q: str) -> list[dict]:
@@ -1637,6 +1646,11 @@ class Game(BaseModel):
     rating: str = ""
     image_url: str = ""
     approved_for: list[str] = Field(default_factory=list)
+    together: Literal["", "online", "same_screen"] | None = None   # None: read it from the store (Steam), else none
+
+
+class GameEdit(BaseModel):
+    together: Literal["", "online", "same_screen"]
 
 
 @app.get("/api/parent/games")
@@ -1814,14 +1828,15 @@ async def add_game(db: DB, g: Game) -> int:
     if existing:
         return existing["id"]
     if g.launcher == "steam":
-        if not g.title.strip() or not g.image_url:
+        if not g.title.strip() or not g.image_url or g.together is None:
             info = await steam_lookup(g.launch_ref)
             g.title = g.title.strip() or info.get("name", "")
             g.image_url = g.image_url or info.get("header_image", "")
+            g.together = info.get("together", "") if g.together is None else g.together
     if not g.title.strip():
         raise HTTPException(400, "Give the game a title")
-    return db.x("INSERT INTO games(title,launcher,launch_ref,rating,image_url) VALUES(?,?,?,?,?)",
-                (g.title.strip(), g.launcher, g.launch_ref, g.rating, g.image_url))
+    return db.x("INSERT INTO games(title,launcher,launch_ref,rating,image_url,together) VALUES(?,?,?,?,?,?)",
+                (g.title.strip(), g.launcher, g.launch_ref, g.rating, g.image_url, g.together or ""))
 
 
 async def add_game_from_ref(db: DB, settings: Settings, ref: str) -> int:
@@ -1923,6 +1938,15 @@ def approve(db: DB, kid_id: str, gid: int) -> None:
     db.x("""INSERT INTO game_installs(kid_id,game_id,state) VALUES(?,?,'queued') ON CONFLICT(kid_id,game_id)
             DO UPDATE SET state=CASE WHEN state='installed' THEN state ELSE 'queued' END,
             retry=CASE WHEN remove=1 THEN retry+1 ELSE retry END, remove=0""", (kid_id, gid))
+
+
+@app.patch("/api/parent/games/{gid}")
+def parent_edit_game(gid: int, e: GameEdit, parent: str = Depends(current_parent), db: DB = Depends(get_db)):
+    """Change how a game plays together (the label on its tile: "Play together online" or "Same screen")."""
+    if not db.one("SELECT 1 FROM games WHERE id=?", (gid,)):
+        raise HTTPException(404, "no such game")
+    db.x("UPDATE games SET together=? WHERE id=?", (e.together, gid))
+    return {}
 
 
 @app.delete("/api/parent/games/{gid}")

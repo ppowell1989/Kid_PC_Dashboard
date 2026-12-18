@@ -506,6 +506,9 @@ document.querySelectorAll("[data-clearweb]").forEach((b) => (b.onclick = async (
 }));
 $("#siteForm").onsubmit = async (e) => { e.preventDefault(); await api("/api/parent/sites", { method: "POST", body: { domain: new FormData(e.target).get("domain") } }); e.target.reset(); loadWeb(); };
 
+// The label on the kid's tile for how the brothers can play a game together.
+const TOGETHER = [["", "One player"], ["online", "Play together online"], ["same_screen", "Same screen"]];
+
 // What a parent needs to decide on a game: rating, where it's on, and how to get it.
 function gameFacts(h, p) {
   const d = h.details || {};
@@ -877,11 +880,15 @@ function renderGames() {
   };
   $("#games").innerHTML = list.map((g) => `<li class="game">${cover(g)}
       <div class="gbody"><b class="gtitle">${esc(g.title)}</b>
-        <div class="meta">${g.rating ? `<span class="tagline rating">${esc(g.rating)}</span>` : ""} ${esc(STORE[g.launcher] || g.launcher)}</div>
+        <div class="meta">${g.rating ? `<span class="tagline rating">${esc(g.rating)}</span>` : ""} ${esc(STORE[g.launcher] || g.launcher)}
+          <select class="small" data-together="${g.id}" aria-label="Play together">${TOGETHER.map(([v, w]) => `<option value="${v}" ${(g.together || "") === v ? "selected" : ""}>${w}</option>`).join("")}</select></div>
         <ul class="perkid">${state.kids.map((k) => kidRow(g, k)).join("")}</ul>
         <button class="ghost small" data-delgame="${g.id}" data-title="${esc(g.title)}">Remove from catalogue</button></div></li>`).join("")
     || `<li class="muted">${games.all.length ? "No games match." : "No games yet. Search for one, or pick from the ideas below."}</li>`;
   document.querySelectorAll("[data-gbuy]").forEach((b) => (b.onclick = () => buy({ kid_id: b.dataset.kid, game_id: +b.dataset.gbuy }, b).then(loadGames)));
+  document.querySelectorAll("[data-together]").forEach((s) => (s.onchange = async () => {
+    try { await api(`/api/parent/games/${s.dataset.together}`, { method: "PATCH", body: { together: s.value } }); } catch (err) { oops(err); }
+  }));
   document.querySelectorAll("[data-appr]").forEach((c) => (c.onchange = async () => {
     try { await api(`/api/parent/games/${c.dataset.appr}/kids/${c.dataset.kid}`, { method: "PUT", body: { approved: c.checked } }); } catch (err) { oops(err); }
     loadGames();

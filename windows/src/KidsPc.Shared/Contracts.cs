@@ -23,7 +23,8 @@ public sealed record Game(
     string Rating,
     [property: JsonPropertyName("image_url")] string ImageUrl,
     [property: JsonPropertyName("last_played")] string? LastPlayed = null,   // ISO time he last played it, "" = never
-    bool New = false);                                                     // approved lately and not played yet
+    bool New = false,                                                      // approved lately and not played yet
+    string Together = "");                                                 // "online" (each from his own PC), "same_screen", or ""
 
 public sealed record WebRules(string Mode, [property: JsonPropertyName("allowed_sites")] List<string> AllowedSites, DnsRules? Dns = null, SearchRules? Search = null);
 
