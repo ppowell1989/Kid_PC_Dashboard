@@ -169,12 +169,13 @@ public static class Launcher
         _ => null,
     };
 
-    /// <summary>The Minecraft Launcher: the Microsoft Store one (Java and Bedrock) when it is set up for him, else Mojang's
-    /// old one (Java only) while the new one is still coming, else the Store launcher's page so it can be put on.</summary>
+    /// <summary>The Minecraft Launcher: the Microsoft Store one (Java and Bedrock) when it is set up for him, else its Store
+    /// page, where one press of Install puts it on. Not Mojang's old one even while it is still on the PC: that one keeps
+    /// asking for "the New Launcher" and can't play Bedrock. On Adam's PC (2026-12-18) the Store wouldn't install the
+    /// launcher as SYSTEM (0x8024001E) and winget doesn't have it, so this one press is the way it gets on.</summary>
     private static void StartMinecraftLauncher()
     {
         if (Minecraft.StoreLauncherAppIdForMe() is { } appId) AppActivation.Launch(appId);
-        else if (Minecraft.OldLauncherInstalled) Process.Start(new ProcessStartInfo(Minecraft.LauncherExe) { UseShellExecute = false })?.Dispose();
         else Open(Minecraft.StoreLauncherStoreUri);
     }
 
