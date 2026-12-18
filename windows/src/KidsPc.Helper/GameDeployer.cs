@@ -150,7 +150,9 @@ public sealed partial class GameDeployer(DeviceConfig cfg, GameLibrary library, 
     }
 
     /// <summary>Whether each store app on the PC is signed in, for the PCs page (null = can't tell or not on the PC).</summary>
-    public Dictionary<string, bool?> SignedIn() => new()
+    public Dictionary<string, bool?> SignedIn() => SignedInFor(Epic.Profile = KidProfile());
+
+    private Dictionary<string, bool?> SignedInFor(string _) => new()
     {
         ["steam"] = File.Exists(Path.Combine(cfg.SteamPath, "steam.exe")) ? SteamSignedInNow() ?? (SteamEverSignedIn() ? null : false) : null,
         ["battlenet"] = File.Exists(cfg.BattleNetPath) ? BattleNetSignedIn() : null,
@@ -168,6 +170,7 @@ public sealed partial class GameDeployer(DeviceConfig cfg, GameLibrary library, 
     public void Tick(Rules rules, bool kidHere, bool gameRunning)
     {
         _kidName = rules.Kid.Name;
+        Epic.Profile = KidProfile();   // the new Epic launcher lives in the kid's own folder
         _launcherOf = rules.Games.ToDictionary(g => g.Id, g => g.Launcher);
         ReportBattleNetProducts();
         var items = (rules.Installs ?? []).GroupBy(i => i.GameId).ToDictionary(g => g.Key, g => g.First());
@@ -726,6 +729,7 @@ public sealed partial class GameDeployer(DeviceConfig cfg, GameLibrary library, 
     {
         // The account's library is cached only after someone signed in, so a library means signed in (whatever the
         // ini file says).
+        if (Epic.NewInstalled) return Epic.V2SignedIn() ?? true;
         if (library.EpicLibrary().Count > 0) return true;
         try
         {
@@ -789,8 +793,12 @@ public sealed partial class GameDeployer(DeviceConfig cfg, GameLibrary library, 
         try
         {
             if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
-            File.Delete(rec.File);
-            ForgetEpicInstall(rec.AppName);
+            if (rec.V2Id != "") Epic.V2Forget(rec.V2Id);   // the new launcher's records are one shared log: never delete it
+            else
+            {
+                File.Delete(rec.File);
+                ForgetEpicInstall(rec.AppName);
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

@@ -52,14 +52,15 @@ public sealed class AppInstaller(DeviceConfig cfg, EventQueue events, ILogger<Ap
             f => new ProcessStartInfo(f, $"--lang=enUS --installpath=\"{Path.GetDirectoryName(cfg.BattleNetPath)}\""),
             StaysOpen: true,
             ByHand: "Battle.net would not install by itself. Sign in to an admin account on this PC and install it from battle.net."),
-        // Epic ships a normal Windows installer package, which installs silently for the whole PC. The launcher runs
-        // under x64 emulation on Windows on Arm. Its games then need a folder the kid's account may write to.
+        // Epic's NEW launcher (Patrick's choice, 2026-12-18), which installs per account: EpicSwitch downloads Epic's setup
+        // and starts it as the kid, then takes the regular (whole-PC) launcher off once the new one is there.
         ["epic"] = new("epic",
-            () => Epic.LauncherExe,
-            () => "https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/installer/download/EpicGamesLauncherInstaller.msi",
-            "EpicGamesLauncherInstaller.msi",
-            f => new ProcessStartInfo("msiexec.exe", $"/i \"{f}\" /qn /norestart /L*v \"{Path.Combine(Path.GetDirectoryName(f)!, "epic-msi.log")}\""),
-            ByHand: "The Epic Games app would not install by itself. Sign in to an admin account on this PC and install it from store.epicgames.com."),
+            () => Epic.NewInstalled ? Epic.NewExe : Path.Combine(Epic.NewFolder, "not-installed"),
+            () => "",
+            "",
+            _ => throw new InvalidOperationException("installed by EpicSwitch"),
+            ByHand: "Or install it by hand on the PC while the kid is signed in: launcher.epicgames.com.",
+            Custom: l => EpicSwitch.InstallNewAsync(cfg, l)),
         // Mojang's Windows installer package for the Minecraft Launcher, silent for the whole PC like Epic's. The launcher
         // then runs as the kid and keeps games in his own folders (.minecraft), so nothing else needs opening up for him.
         // The Microsoft Store's Minecraft Launcher: Java Edition and Minecraft for Windows in one app. Mojang's old installer
@@ -119,17 +120,6 @@ public sealed class AppInstaller(DeviceConfig cfg, EventQueue events, ILogger<Ap
         catch (Exception ex) { log.LogWarning("could not prepare the Epic games folder: {Msg}", ex.Message); }
     }
 
-    private DateTimeOffset _epicPreviewChecked = DateTimeOffset.MinValue;
-
-    /// <summary>Epic's new Preview launcher can't share the PC with the regular one (see EpicPreview). Checked once a minute.</summary>
-    private void RemoveEpicPreview()
-    {
-        if (DateTimeOffset.Now - _epicPreviewChecked < TimeSpan.FromMinutes(1)) return;
-        _epicPreviewChecked = DateTimeOffset.Now;
-        try { EpicPreview.RemoveIfPresent(cfg.KidUser, KidProfile(), events, log); }
-        catch (Exception ex) { log.LogWarning("Epic Preview check failed: {Msg}", ex.Message); }
-    }
-
     private string KidProfile()
     {
         try
@@ -171,6 +161,7 @@ public sealed class AppInstaller(DeviceConfig cfg, EventQueue events, ILogger<Ap
     /// <summary>Called every poll. Starts at most one background install per app, retrying failures every 30 minutes.</summary>
     public void Ensure(IEnumerable<string> apps)
     {
+        Epic.Profile = KidProfile();   // the new Epic launcher lives in the kid's own folder
         foreach (var name in apps)
         {
             if (!_defs.TryGetValue(name, out var def)) continue;
@@ -180,7 +171,7 @@ public sealed class AppInstaller(DeviceConfig cfg, EventQueue events, ILogger<Ap
             if (Installed(def))
             {
                 _status[name] = new("installed");
-                if (name == "epic") { PrepareEpicFolders(); RemoveEpicPreview(); }   // also for a launcher a parent installed by hand
+                if (name == "epic") { PrepareEpicFolders(); EpicSwitch.RemoveLegacyIfNewPresent(events, log); }   // also for a launcher a parent installed by hand
                 if (name == "minecraft") RetireOldMinecraftLauncher();
                 continue;
             }
