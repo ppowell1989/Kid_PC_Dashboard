@@ -301,21 +301,19 @@ if ($LauncherInstall) {
   $bn = Pipe @{ op = "install"; gameId = $wow.id }
   Check "install a Battle.net game once Battle.net is there -> starts Battle.net" ($bn.data.action -eq "exec" -and $bn.data.uri -eq $bnExe) ($bn | ConvertTo-Json)
 
-  # Epic ships a Windows installer package, so the helper installs it silently as SYSTEM.
+  # Epic: the PCs use Epic's new launcher (2026-12-18), which installs for the kid's own account, so the helper starts
+  # Epic's setup as the kid. CI has nobody signed in at the screen, so it must wait for him, in plain words, and must
+  # not put the old whole-PC launcher on instead.
   $epApp = $null; $began = Get-Date
-  for ($i = 0; $i -lt 180; $i++) {
+  for ($i = 0; $i -lt 60; $i++) {
     try { $ov = Invoke-RestMethod "$hub/api/parent/overview" -WebSession $s } catch { Start-Sleep 5; continue }
     $epApp = @($ov.kids[0].apps) | Where-Object { $_.app -eq "epic" }
     if ($epApp.state -in "installed", "failed") { break }
     Start-Sleep 5
   }
-  Write-Host "INFO  Epic: state=$($epApp.state) detail=$($epApp.detail) after $([int]((Get-Date) - $began).TotalSeconds)s exe=$(@($epicExes | Where-Object { Test-Path $_ }) -join ',')"
-  Get-ChildItem "${env:ProgramFiles(x86)}\Epic Games", "$env:ProgramFiles\Epic Games" -Recurse -Depth 4 -Filter *.exe -ErrorAction SilentlyContinue | Select-Object -First 10 | ForEach-Object { Write-Host "INFO    $($_.FullName)" }
-  Get-Content "$env:ProgramData\KidsPc\downloads\epic-msi.log" -ErrorAction SilentlyContinue | Select-String -Pattern "error|return value 3|Installation success|INSTALLDIR|exit" | Select-Object -Last 25 | ForEach-Object { Write-Host "INFO    msi: $_" }
-  Check "helper installed the Epic Games app by itself and reported it" ($epApp.state -eq "installed" -and @($epicExes | Where-Object { Test-Path $_ }).Count -gt 0) ($epApp | ConvertTo-Json)
-  Check "the Epic games folder is there for the kid's games" (Test-Path "$env:ProgramFiles\Epic Games") ""
-  $ep = Pipe @{ op = "install"; gameId = $fn.id }
-  Check "install an Epic game once the Epic app is there -> its install link" ($ep.data.action -eq "uri" -and $ep.data.uri -eq "com.epicgames.launcher://apps/fn%3A4fe75bbc5a674f4f9b356b5c90567da5%3AFortnite?action=install") ($ep | ConvertTo-Json)
+  Write-Host "INFO  Epic: state=$($epApp.state) detail=$($epApp.detail) after $([int]((Get-Date) - $began).TotalSeconds)s"
+  Check "Epic's new launcher waits for the kid to be signed in (it installs per account)" ($epApp.state -eq "failed" -and $epApp.detail -match "signed in") ($epApp | ConvertTo-Json)
+  Check "the old whole-PC Epic launcher is not installed" (@($epicExes | Where-Object { Test-Path $_ }).Count -eq 0) (@($epicExes | Where-Object { Test-Path $_ }) -join ",")
 
   # Minecraft: approving an edition puts the Microsoft Store's Minecraft Launcher on (Java and Bedrock in one app), after
   # Xbox Gaming Services, never Mojang's old installer package any more (its Bedrock tab says "Incompatible with launcher").

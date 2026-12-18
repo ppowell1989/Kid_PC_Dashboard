@@ -80,9 +80,9 @@ public static class Sessions
 
     private const uint CREATE_UNICODE_ENVIRONMENT = 0x00000400;
 
-    /// <summary>Starts a program as whoever is signed in to <paramref name="session"/>, on their screen, from this service.
+    /// <summary>Starts a program as whoever is signed in to <paramref name="session"/>, on their screen, from this service. Returns its process id.
     /// <paramref name="args"/> is the rest of the command line, already quoted.</summary>
-    public static void StartAs(uint session, string exe, string? args = null)
+    public static int StartAs(uint session, string exe, string? args = null)
     {
         if (!WTSQueryUserToken(session, out var token)) throw new Win32Exception(Marshal.GetLastWin32Error());
         var env = IntPtr.Zero;
@@ -96,6 +96,7 @@ public static class Sessions
                 throw new Win32Exception(Marshal.GetLastWin32Error());
             CloseHandle(pi.hThread);
             CloseHandle(pi.hProcess);
+            return pi.dwProcessId;
         }
         finally
         {

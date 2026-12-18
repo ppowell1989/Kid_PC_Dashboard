@@ -19,7 +19,7 @@ public sealed record SteamManifest(string AppId, long Flags, long BytesToDownloa
 public sealed record GameProcess(int Pid, string Path, string Kind, string? SteamAppId, Game? Approved, string? Name = null);
 
 /// <summary>One game in the Epic launcher's install records. Complete is false while it is still downloading.</summary>
-public sealed record EpicInstall(string AppName, string Title, string Folder, bool Complete, long Size, string File);
+public sealed record EpicInstall(string AppName, string Title, string Folder, bool Complete, long Size, string File, string V2Id = "");
 
 /// <summary>A game on the Epic account signed in on this PC, from the launcher's library cache.</summary>
 public sealed record EpicOwned(string AppName, string Title, string ImageUrl);
@@ -128,6 +128,14 @@ public sealed partial class GameLibrary(DeviceConfig cfg, ILogger<GameLibrary> l
     public List<EpicInstall> EpicInstalls()
     {
         var found = new Dictionary<string, EpicInstall>(StringComparer.OrdinalIgnoreCase);
+        Epic.Profile = KidProfile();
+        // The new launcher (the one the PCs use from 2026-12-18) keeps its records in the kid's own folder, and removes the
+        // regular launcher's .item files on its first start. Its records win when both name a game.
+        foreach (var r in Epic.V2Records())
+        {
+            var size = 0L;
+            found[r.AppName] = new(r.AppName, r.AppName, r.Dir, r.Complete && Directory.Exists(r.Dir), size, Epic.V2Installs, r.InstallationId);
+        }
         foreach (var (dir, pending) in new[] { (Epic.Manifests, false), (Path.Combine(Epic.Manifests, "Pending"), true) })
         {
             if (!Directory.Exists(dir)) continue;
