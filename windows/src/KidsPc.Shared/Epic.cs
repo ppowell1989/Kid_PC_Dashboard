@@ -156,6 +156,7 @@ public static class Epic
     private static Dictionary<string, (string Ns, string Item)> V2Ids()
     {
         var map = new Dictionary<string, (string Ns, string Item)>(StringComparer.OrdinalIgnoreCase);
+        if (!NewInstalled) return map;   // the regular launcher uses plain app names
         foreach (var r in V2Records())
             if (IsAppName(r.Namespace) && IsAppName(r.ItemId)) map.TryAdd(r.AppName, (r.Namespace, r.ItemId));
         return map;

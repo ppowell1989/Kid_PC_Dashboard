@@ -132,7 +132,9 @@ public sealed partial class GameLibrary(DeviceConfig cfg, ILogger<GameLibrary> l
         Epic.Profile = KidProfile();
         // The new launcher (the one the PCs use from 2026-12-18) keeps its records in the kid's own folder, and removes the
         // regular launcher's .item files on its first start. Its records win when both name a game.
-        foreach (var r in Epic.V2Records())
+        // Only while the new launcher is on the PC: records left behind by one that was removed (or never finished
+        // installing) would hide the regular launcher's games.
+        foreach (var r in Epic.NewInstalled ? Epic.V2Records() : [])
         {
             var size = 0L;
             found[r.AppName] = new(r.AppName, r.AppName, r.Dir, r.Complete && Directory.Exists(r.Dir), size, Epic.V2Installs, r.InstallationId);
