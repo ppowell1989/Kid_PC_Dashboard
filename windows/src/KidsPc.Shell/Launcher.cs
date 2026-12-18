@@ -232,9 +232,19 @@ public static class Launcher
             Process.Start(new ProcessStartInfo(Steam, uri) { UseShellExecute = false });
         else if (uri.StartsWith("com.epicgames.launcher://", StringComparison.OrdinalIgnoreCase) && Epic.LauncherInstalled)
             StartEpic(uri);
+        else if (uri.StartsWith("ms-windows-store:", StringComparison.OrdinalIgnoreCase))
+        {
+            // Store pages straight to the Store app. Through the shell's link handling they failed on both kid PCs with
+            // 0x80040900 (2026-12-18: Bedrock's page, the Minecraft Launcher's page, and the launcher's own "See in Xbox
+            // App" did nothing): with no explorer.exe running, nothing hands the link on. Falls back to the old way.
+            try { AppActivation.LaunchProtocol(StoreAumid, uri); }
+            catch { Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true })?.Dispose(); }
+        }
         else
             Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true });
     }
+
+    private const string StoreAumid = "Microsoft.WindowsStore_8wekyb3d8bbwe!App";
 }
 
 /// <summary>Launches a packaged (Store / Game Pass) app without explorer.exe.</summary>
@@ -244,8 +254,8 @@ internal static class AppActivation
     private interface IApplicationActivationManager
     {
         int ActivateApplication([MarshalAs(UnmanagedType.LPWStr)] string appUserModelId, [MarshalAs(UnmanagedType.LPWStr)] string? arguments, int options, out uint processId);
-        int ActivateForFile(string appUserModelId, IntPtr itemArray, string verb, out uint processId);
-        int ActivateForProtocol(string appUserModelId, IntPtr itemArray, out uint processId);
+        int ActivateForFile([MarshalAs(UnmanagedType.LPWStr)] string appUserModelId, IntPtr itemArray, [MarshalAs(UnmanagedType.LPWStr)] string verb, out uint processId);
+        int ActivateForProtocol([MarshalAs(UnmanagedType.LPWStr)] string appUserModelId, IntPtr itemArray, out uint processId);
     }
 
     [ComImport, Guid("45BA127D-10A8-46EA-8AB7-56EA9078943C")]
@@ -256,4 +266,35 @@ internal static class AppActivation
         var mgr = (IApplicationActivationManager)new ApplicationActivationManager();
         Marshal.ThrowExceptionForHR(mgr.ActivateApplication(aumid, null, 0, out _));
     }
+
+    /// <summary>Opens a link (ms-windows-store://..., xbox://...) in that packaged app directly, without the shell's
+    /// link handling (which needs explorer.exe).</summary>
+    public static void LaunchProtocol(string aumid, string uri)
+    {
+        var iid = typeof(IShellItem).GUID;
+        Marshal.ThrowExceptionForHR(SHCreateItemFromParsingName(uri, IntPtr.Zero, ref iid, out var item));
+        try
+        {
+            Marshal.ThrowExceptionForHR(SHCreateShellItemArrayFromShellItem(item, typeof(IShellItemArray).GUID, out var array));
+            try
+            {
+                var mgr = (IApplicationActivationManager)new ApplicationActivationManager();
+                Marshal.ThrowExceptionForHR(mgr.ActivateForProtocol(aumid, array, out _));
+            }
+            finally { Marshal.Release(array); }
+        }
+        finally { Marshal.Release(item); }
+    }
+
+    [ComImport, Guid("43826d1e-e718-42ee-bc55-a1e261c37bfe"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IShellItem { }
+
+    [ComImport, Guid("b63ea76d-1f85-456f-a19c-48159efa858b"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IShellItemArray { }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = true)]
+    private static extern int SHCreateItemFromParsingName(string path, IntPtr bindCtx, ref Guid riid, out IntPtr item);
+
+    [DllImport("shell32.dll", PreserveSig = true)]
+    private static extern int SHCreateShellItemArrayFromShellItem(IntPtr item, [MarshalAs(UnmanagedType.LPStruct)] Guid riid, out IntPtr array);
 }
