@@ -16,7 +16,8 @@ concurrency:
 
 jobs:
   app:
-    runs-on: macos-latest
+    # Xcode 27.1's SDK makes the app fill the unfolded iPhone Duo screen (older SDKs show it centered with empty space).
+    runs-on: xcode-27
     timeout-minutes: 40
     env:
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID || vars.ASC_KEY_ID || 'R2BTA5DT7F' }}   # "GitHub builds" key (Admin); not secret, its .p8 is
@@ -31,6 +32,10 @@ jobs:
           X=$(ls -d /Applications/Xcode_*.app | grep -v -i beta | sort -V | tail -1)
           sudo xcode-select -s "$X/Contents/Developer"
           xcodebuild -version
+          V=$(xcodebuild -version | awk 'NR==1{print $2}')
+          if [ "$(printf '%s\n27.1\n' "$V" | sort -V | head -1)" != "27.1" ]; then
+            echo "::warning::Xcode $V is older than 27.1, so on iPhone Duo the app opens centered instead of filling the screen."
+          fi
       - name: Make the Xcode project
         run: brew install xcodegen && cd ios && xcodegen generate
       - name: Compile for the simulator
