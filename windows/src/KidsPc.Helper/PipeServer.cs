@@ -237,8 +237,13 @@ public sealed class PipeServer(HttpClient http, DeviceConfig cfg, StateCache cac
                 return new("uri", Minecraft.BedrockStoreUri, "The Microsoft Store will download it. Press Install there.");
             case "minecraft":
                 // The launcher downloads Java Edition itself when he presses Play in it.
-                if (LauncherMissing("minecraft", "The Minecraft Launcher", game) is { } noMinecraft) return noMinecraft;
-                return new("exec", Minecraft.LauncherExe, "The Minecraft Launcher will download it. Press Play there.");
+                if (Minecraft.OldLauncherInstalled) _ = apps.Want("minecraft");   // the Store launcher comes; the old one plays Java meanwhile
+                else if (LauncherMissing("minecraft", "The Minecraft Launcher", game) is { } noMinecraft) return noMinecraft;
+                if (KidSid() is { } sid && Minecraft.StoreLauncherAppIdFor(sid) is { } appId)
+                    return new("uri", $"shell:AppsFolder\\{appId}", "The Minecraft Launcher will download it. Press Play there.");
+                if (Minecraft.OldLauncherInstalled)
+                    return new("exec", Minecraft.LauncherExe, "The Minecraft Launcher will download it. Press Play there.");
+                return new("uri", Minecraft.StoreLauncherStoreUri, "Press Install to put the Minecraft Launcher on, then Play in it.");
             case "gamepass":
                 return new("uri", $"ms-windows-store://pdp/?ProductId={game.LaunchRef}", "The Xbox app will download it.");
             case "direct":
@@ -253,6 +258,12 @@ public sealed class PipeServer(HttpClient http, DeviceConfig cfg, StateCache cac
             default:
                 return new("refused", null, "Unknown launcher.");
         }
+    }
+
+    private string? KidSid()
+    {
+        try { return ((System.Security.Principal.SecurityIdentifier)new System.Security.Principal.NTAccount(cfg.KidUser).Translate(typeof(System.Security.Principal.SecurityIdentifier))).Value; }
+        catch { return null; }
     }
 
     /// <summary>The program a game installs through (Steam, Battle.net) is not on this PC. Instead of handing the

@@ -963,7 +963,8 @@ public sealed partial class GameDeployer(DeviceConfig cfg, GameLibrary library, 
         if (app == "steam" && File.Exists(Path.Combine(cfg.SteamPath, "steam.exe")) && st is null) return null;
         if (app == "battlenet" && File.Exists(cfg.BattleNetPath) && st is null) return null;
         if (app == "epic" && Epic.LauncherInstalled && st is null) return null;
-        if (app == "minecraft" && Minecraft.LauncherInstalled && st is null) return null;
+        // The old launcher still plays Java while the Store one is coming (or if it won't come by itself).
+        if (app == "minecraft" && Minecraft.LauncherInstalled && (st is null || Minecraft.OldLauncherInstalled)) return null;
         if (app == "gamingservices" && Minecraft.GamingServicesReady() && st is null) return null;
         return new("waiting", st?.State == "failed" ? $"{name} isn't on this PC and wouldn't install by itself." : $"{name} is being put on this PC first.");
     }

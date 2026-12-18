@@ -27,10 +27,84 @@ public static class Minecraft
 
     private static IEnumerable<string> Candidates() => LauncherFolders.Select(f => Path.Combine(f, "MinecraftLauncher.exe"));
 
-    /// <summary>MinecraftLauncher.exe, wherever this PC's installer put it.</summary>
+    /// <summary>MinecraftLauncher.exe of Mojang's OLD launcher (the installer package), wherever it was put.</summary>
     public static string LauncherExe => Candidates().FirstOrDefault(File.Exists) ?? Candidates().First();
 
-    public static bool LauncherInstalled => Candidates().Any(File.Exists);
+    /// <summary>Mojang's old launcher (the installer package): Java Edition only, its Bedrock tab says "Incompatible
+    /// with launcher". Replaced by the Microsoft Store launcher when that one is on the PC.</summary>
+    public static bool OldLauncherInstalled => Candidates().Any(File.Exists);
+
+    /// <summary>A Minecraft Launcher that can play Java Edition: the Store one or, until it is on, the old one.</summary>
+    public static bool LauncherInstalled => StoreLauncherOnPc() || OldLauncherInstalled;
+
+    // ------------------------------------------------------------------ the Microsoft Store launcher (Java + Bedrock)
+
+    /// <summary>The Minecraft Launcher in the Microsoft Store, the one Mojang ships now: Java and Bedrock (Minecraft for
+    /// Windows) in one app, through Xbox Gaming Services. Free.</summary>
+    public const string StoreLauncherProductId = "9PGW18NPBZV5";
+    public const string StoreLauncherStoreUri = "ms-windows-store://pdp/?ProductId=" + StoreLauncherProductId;
+
+    /// <summary>Its package name (GUESS from the Store launcher's 2022 package, Microsoft.4297127D64EC6_8wekyb3d8bbwe; the
+    /// folder name below covers a renamed package).</summary>
+    public const string StoreLauncherPackageName = "Microsoft.4297127D64EC6";
+
+    /// <summary>Where an Xbox games install puts it (GUESS, like Minecraft for Windows in XboxGames).</summary>
+    public static string StoreLauncherFolder => Path.Combine(SystemDrive, "XboxGames", "Minecraft Launcher");
+
+    private const string RepositoryPackages = @"Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages";
+
+    /// <summary>The Store launcher's app id for starting it (shell:AppsFolder\&lt;id&gt;), read from the packages Windows has
+    /// set up for one account: its Software\Classes key (the kid's own HKCU\Software\Classes, or HKU\&lt;sid&gt;_Classes for
+    /// the helper). Null when it isn't set up for that account.</summary>
+    public static string? StoreLauncherAppId(Microsoft.Win32.RegistryKey? classes)
+    {
+        try
+        {
+            using var packages = classes?.OpenSubKey(RepositoryPackages);
+            if (packages is null) return null;
+            foreach (var full in packages.GetSubKeyNames())
+            {
+                using var pkg = packages.OpenSubKey(full);
+                var root = pkg?.GetValue("PackageRootFolder") as string ?? "";
+                if (!full.StartsWith(StoreLauncherPackageName + "_", StringComparison.OrdinalIgnoreCase)
+                    && !root.Contains(@"\Minecraft Launcher", StringComparison.OrdinalIgnoreCase)) continue;
+                // Full name: Name_Version_Arch_Resource_PublisherId. Its apps are the subkeys (each has Capabilities etc.).
+                var parts = full.Split('_');
+                if (parts.Length < 5) continue;
+                var app = pkg!.GetSubKeyNames().FirstOrDefault(k => !k.Equals("Capabilities", StringComparison.OrdinalIgnoreCase)) ?? "Minecraft";
+                return $"{parts[0]}_{parts[^1]}!{app}";
+            }
+        }
+        catch { /* not readable: not set up as far as we can tell */ }
+        return null;
+    }
+
+    /// <summary>For the shell, running as the kid.</summary>
+    public static string? StoreLauncherAppIdForMe()
+    {
+        using var classes = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Classes");
+        return StoreLauncherAppId(classes);
+    }
+
+    /// <summary>For the helper (SYSTEM): the kid's registered packages, readable while he is signed in.</summary>
+    public static string? StoreLauncherAppIdFor(string sid)
+    {
+        using var classes = Microsoft.Win32.Registry.Users.OpenSubKey(sid + "_Classes");
+        return StoreLauncherAppId(classes);
+    }
+
+    /// <summary>Whether the Store launcher is on the PC at all (for anyone): its Xbox games folder, its package folder
+    /// (only SYSTEM can list WindowsApps), or set up for whoever runs this.</summary>
+    public static bool StoreLauncherOnPc()
+    {
+        try
+        {
+            if (Directory.Exists(Path.Combine(StoreLauncherFolder, "Content"))) return true;
+            if (Directory.Exists(WindowsApps) && Directory.EnumerateDirectories(WindowsApps, StoreLauncherPackageName + "_*").Any()) return true;
+        }
+        catch { /* the kid can't list WindowsApps */ }
+        return StoreLauncherAppIdForMe() is not null;
+    }
 
     public static bool IsLauncherPath(string path) =>
         LauncherFolders.Any(f => path.StartsWith(f + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
@@ -138,6 +212,7 @@ public static class Minecraft
         if (file.Equals("javaw.exe", StringComparison.OrdinalIgnoreCase) || file.Equals("java.exe", StringComparison.OrdinalIgnoreCase))
         {
             if (IsLauncherPath(path)
+                || path.StartsWith(StoreLauncherFolder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
                 || path.Contains(@"\.minecraft\", StringComparison.OrdinalIgnoreCase)
                 || path.Contains(@"\Microsoft.4297127D64EC6_", StringComparison.OrdinalIgnoreCase))   // the Store launcher's package
                 return "java";
