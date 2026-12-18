@@ -339,7 +339,7 @@ public sealed class PcHealth(EventQueue events, ILogger<PcHealth> log) : Backgro
                 newest = Math.Max(newest, ev.RecordId ?? 0);
                 if (ev.ProviderName == "Microsoft-Windows-Kernel-Power" && ev.Id == 41 && ev.Properties.Count > 0)
                     try { code ??= Convert.ToUInt64(ev.Properties[0].Value); } catch { }
-                if (ev.ProviderName == "EventLog" && ev.Id == 6008 && ev.Properties.Count >= 2)
+                if (ev.ProviderName == "EventLog" && ev.Id == 6008 && ev.Properties.Count >= 2 && lastUp is null)   // newest first: keep the newest
                     try
                     {
                         // "The previous system shutdown at <time> on <date> was unexpected." Strip the direction marks Windows puts in.
@@ -347,7 +347,7 @@ public sealed class PcHealth(EventQueue events, ILogger<PcHealth> log) : Backgro
                         if (DateTime.TryParse(raw, CultureInfo.CurrentCulture, DateTimeStyles.AssumeLocal, out var dt)) lastUp = new DateTimeOffset(dt);
                     }
                     catch { }
-                if (ev.ProviderName == "Microsoft-Windows-WER-SystemErrorReporting")
+                if (ev.ProviderName == "Microsoft-Windows-WER-SystemErrorReporting" && bsod == "")
                     try { bsod = (ev.FormatDescription() ?? "").Split('\n')[0].Trim(); } catch { }
             }
         if (!any) return;
