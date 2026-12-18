@@ -481,6 +481,11 @@ def device_heartbeat(hb: Heartbeat, kid: Kid = Depends(current_device), db: DB =
     save_install_reports(db, kid, hb, now)
     if hb.steam_account:
         steamlink.seen_on_pc(db, kid.id, hb.steam_account.model_dump())
+    elif hb.signins and hb.signins.get("steam") is False:
+        # Steam on this PC has no account at all (never signed in, or a new PC under the same kid): forget the one an
+        # earlier PC reported, or the dashboard keeps saying "signed in on the PC" (Adam's account from the old test VM
+        # was still shown on his real PC, 2026-12-18).
+        steamlink.forget_seen(db, kid.id)
     if hb.epic_library is not None:
         lib = []
         for raw in hb.epic_library:
@@ -764,8 +769,15 @@ def _hub_time(at: str, tz: str) -> str:
         t = datetime.fromisoformat(at.replace("Z", "+00:00"))
     except ValueError:
         return at
+    if t.tzinfo is None:
+        return at
+    now = datetime.now(timezone.utc)
+    if t - now > timedelta(minutes=10):
+        # The PC's clock is ahead (both real PCs ran ~15 h fast on their first night, 2026-12-17): its time would sit
+        # at the top of Activity until that hour came round. Use the hub's own time instead.
+        t = now
     try:
-        return t.astimezone(ZoneInfo(tz)).isoformat() if t.tzinfo else at
+        return t.astimezone(ZoneInfo(tz)).isoformat()
     except Exception:
         return at
 

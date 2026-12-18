@@ -56,6 +56,7 @@ public sealed class Diagnostics(HttpClient http, DeviceConfig cfg, StateCache ca
             winget = Minecraft.WingetExe(),
         });
         Try(report, "gaming_services", GamingServicesSetup.Report);
+        Try(report, "epic", () => EpicPreview.Report(cfg.KidUser, deployer.KidProfileDir()));
         // Crashes, heat and drivers: what Windows logged, what the graphics card reads now and over the last hour,
         // the readings saved to disk before the last start-up (so a crash's last minutes survive it), and drivers.
         Try(report, "clock", () => new
