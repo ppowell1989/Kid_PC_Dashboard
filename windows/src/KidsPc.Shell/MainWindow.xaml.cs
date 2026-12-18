@@ -226,13 +226,13 @@ public partial class MainWindow : Window
         var percent = _state.InstallPercent ?? [];
         var onTheWay = rules.Games.Where(g => coming.ContainsKey(g.Id) && !_state.InstalledGameIds.Contains(g.Id)).ToList();
         // Only rebuild when something changed, so a tile doesn't lose its hover glow every time the shell polls.
-        var sig = string.Join("|", installed.Select(g => $"{g.Id}:{g.Title}:{g.ImageUrl}:{PlayedCaption(g)}")) + $"|friends:{rules.Friends.Count}|"
+        var sig = string.Join("|", installed.Select(g => $"{g.Id}:{g.Title}:{g.ImageUrl}:{PlayedCaption(g)}:{g.Together}")) + $"|friends:{rules.Friends.Count}|"
             + string.Join("|", onTheWay.Select(g => $"{g.Id}:{coming[g.Id]}:{percent.GetValueOrDefault(g.Id, -1)}"));
         if (sig == _homeSig && HomeTiles.Children.Count > 0) return;
         _homeSig = sig;
         HomeTiles.Children.Clear();
         foreach (var g in installed)
-            HomeTiles.Children.Add(Tile($"{g.Title}\n{PlayedCaption(g)}", () => Launcher.LaunchGame(g), image: g.ImageUrl, accentCaption: g.New && string.IsNullOrEmpty(g.LastPlayed)));
+            HomeTiles.Children.Add(Tile($"{g.Title}\n{PlayedCaption(g)}{TogetherCaption(g)}", () => Launcher.LaunchGame(g), image: g.ImageUrl, accentCaption: g.New && string.IsNullOrEmpty(g.LastPlayed)));
         foreach (var g in onTheWay)
         {
             var words = coming[g.Id];
@@ -254,6 +254,14 @@ public partial class MainWindow : Window
         var days = (DateTime.Today - at.LocalDateTime.Date).Days;   // the hub and the PC share the family's time zone
         return days <= 0 ? "Played today" : days == 1 ? "Played yesterday" : days < 7 ? $"Played {at.LocalDateTime:dddd}" : "Play";
     }
+
+    /// <summary>How he can play it with his brother or a friend, added to the tile's small line ("" when it's one player).</summary>
+    private static string TogetherCaption(Game g) => g.Together switch
+    {
+        "online" => "\nPlay together online",
+        "same_screen" => "\nSame screen",
+        _ => "",
+    };
 
     private void BuildCatalogue(Rules rules)
     {

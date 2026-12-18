@@ -352,6 +352,9 @@ MIGRATIONS = [
     ("purchases", "points", "INTEGER NOT NULL DEFAULT 0"),        # points taken in Skylight when the parent pressed Buy
     ("purchases", "points_member", "TEXT DEFAULT ''"),            # whose Skylight points (so they can go back)
     ("purchases", "points_back", "INTEGER NOT NULL DEFAULT 0"),   # 1 = given back (the purchase was cancelled)
+    # How the brothers can play a game with each other: 'online' (each from his own PC), 'same_screen' (one PC, two
+    # controllers) or '' (one player, or not known). Read from Steam's store categories; a parent can change it.
+    ("games", "together", "TEXT NOT NULL DEFAULT ''"),
 ]
 
 
