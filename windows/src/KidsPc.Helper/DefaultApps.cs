@@ -58,21 +58,30 @@ public sealed partial class DefaultApps(DeviceConfig cfg, ILogger<DefaultApps> l
         {
             try
             {
-                using var watcher = new ManagementEventWatcher(new WqlEventQuery(
-                    "SELECT ProcessID, SessionID FROM Win32_ProcessStartTrace WHERE ProcessName = 'msedge.exe'"));
-                watcher.EventArrived += (_, e) =>
+                // Process start traces are instant; if Windows refuses them, a one-second poll of new processes works too.
+                // Both are SELECT *: a property list in an event query is refused with "Invalid parameter" (seen on both PCs).
+                ManagementEventWatcher watcher;
+                try
                 {
-                    try
+                    watcher = new ManagementEventWatcher(new ManagementScope(@"\\.\root\CIMV2"),
+                        new WqlEventQuery("SELECT * FROM Win32_ProcessStartTrace WHERE ProcessName = 'msedge.exe'"));
+                    watcher.EventArrived += (_, e) => OnStarted(e.NewEvent["ProcessID"], e.NewEvent["SessionID"]);
+                    watcher.Start();
+                    _watcher = "on (start trace)";
+                }
+                catch (Exception traceEx)
+                {
+                    log.LogInformation("default apps: start trace refused ({Msg}); watching new processes instead", traceEx.Message);
+                    watcher = new ManagementEventWatcher(new ManagementScope(@"\\.\root\CIMV2"), new WqlEventQuery(
+                        "SELECT * FROM __InstanceCreationEvent WITHIN 1 WHERE TargetInstance ISA 'Win32_Process' AND TargetInstance.Name = 'msedge.exe'"));
+                    watcher.EventArrived += (_, e) =>
                     {
-                        var pid = Convert.ToInt32(e.NewEvent["ProcessID"]);
-                        var session = Convert.ToUInt32(e.NewEvent["SessionID"]);
-                        if (session == Sessions.ConsoleSessionId && Sessions.KidIsAtConsole(cfg.KidUser)) Catch(pid);
-                    }
-                    catch (Exception ex) { log.LogDebug("edge event: {Msg}", ex.Message); }
-                };
-                watcher.Start();
-                _watcher = "on";
-                await Task.Delay(Timeout.Infinite, ct);
+                        if (e.NewEvent["TargetInstance"] is ManagementBaseObject t) OnStarted(t["ProcessId"], t["SessionId"]);
+                    };
+                    watcher.Start();
+                    _watcher = "on (new-process watch)";
+                }
+                using (watcher) await Task.Delay(Timeout.Infinite, ct);
             }
             catch (OperationCanceledException) { return; }
             catch (Exception ex)
@@ -82,6 +91,17 @@ public sealed partial class DefaultApps(DeviceConfig cfg, ILogger<DefaultApps> l
                 await Task.Delay(TimeSpan.FromMinutes(1), ct);
             }
         }
+    }
+
+    private void OnStarted(object? pidValue, object? sessionValue)
+    {
+        try
+        {
+            var pid = Convert.ToInt32(pidValue);
+            var session = Convert.ToUInt32(sessionValue);
+            if (session == Sessions.ConsoleSessionId && Sessions.KidIsAtConsole(cfg.KidUser)) Catch(pid);
+        }
+        catch (Exception ex) { log.LogDebug("edge event: {Msg}", ex.Message); }
     }
 
     // ------------------------------------------------------------------------------------------------ layer 1
