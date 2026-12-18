@@ -44,6 +44,7 @@ CATS: dict[str, tuple[str, bool]] = {
     "rules": ("Blocked games, browsers and Windows tools", True),
     "health": ("PC crashes and overheating", True),
     "installs": ("Installs that need you (sign-in, full disk, failed)", True),
+    "security": ("Sign-ins to this hub from outside the house", True),
     "installed": ("Games finished installing", False),
     "time": ("Time ran out", False),
     "chat": ("Every chat message", False),
@@ -57,6 +58,7 @@ EVENT_CATS = {
     "launch_failed": "installs",
     "game_installed": "installed",
     "stopped_time_up": "time",
+    "outside_signin": "security", "outside_signin_paused": "security",   # hub events (remote.py), no kid
 }
 # Tables read for new rows: (mark name, table). Each needs an INTEGER id that only grows.
 TABLES = ("requests", "events", "chat", "searches", "chat_group_asks", "visits")
@@ -102,6 +104,12 @@ def _event_alert(settings: Settings, e: dict) -> dict | None:
     cat = EVENT_CATS.get(e["kind"])
     if not cat:
         return None
+    if cat == "security":
+        if e["kind"] == "outside_signin":
+            title, body = "Signed in from outside the house", f"{e.get('detail')}. If that wasn't you, change your password."
+        else:
+            title, body = "Outside sign-in paused for an hour", "Lots of wrong passwords from outside. Home Wi-Fi still works."
+        return {"cat": cat, "kid": "", "title": title, "body": body, "link": "#connections", "category": "OPEN", "group": "security"}
     from .portal import EVENT_WORDS    # imported here: portal imports main, which imports this module
     k = _kid_name(settings, e["kid_id"])
     words = EVENT_WORDS.get(e["kind"], ("", "{k}: {d}"))[1]

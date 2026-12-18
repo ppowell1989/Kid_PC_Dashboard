@@ -26,7 +26,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import adguard, chat, media, push, consoles, discover, gamesearch, gmailapi, mailcodes, skylight, installs, purchases, retention, rules, steamlink, updates, xbox
+from . import adguard, chat, media, push, remote, consoles, discover, gamesearch, gmailapi, mailcodes, skylight, installs, purchases, retention, rules, steamlink, updates, xbox
 from .config import Kid, Settings, get_settings
 from .db import DB
 from .security import (SESSION_COOKIE, SESSION_SECONDS, current_device, current_extension, current_parent, livekit_admin_token, livekit_token,
@@ -57,6 +57,7 @@ async def lifespan(app: FastAPI):
     app.state.chat_dir = retention.PICTURES_DIR = Path(os.environ.get("HUB_DB", "hub.db")).resolve().parent / "chat-pictures"
     app.state.media = media.LocalStore(app.state.chat_dir)   # photos and clips stay on this box; screens get signed links
     load_added_kids(app.state.db, settings)
+    remote.load(app.state.db)          # the dashboard's away-from-home switch
     seed_playtimes(app.state.db, settings)
     tasks = []
     pollers_on = os.environ.get("HUB_DISABLE_POLLERS") != "1"
@@ -83,13 +84,15 @@ app = FastAPI(title="Kids PC hub", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 app.include_router(chat.router)
 app.include_router(push.router)
+app.include_router(remote.router)
 
 
 @app.middleware("http")
 async def remote_access_gate(request: Request, call_next):
     # A request that came in through Cloudflare (the tunnel) is from outside the house, even though
     # its last hop is a container on this machine. Cloudflare always sets this header itself.
-    if not origin_allowed(get_settings(), client_ip(request), request.url.path):
+    settings = get_settings()
+    if not origin_allowed(settings, client_ip(request), request.url.path, remote.mode(settings)):
         return JSONResponse({"detail": "hub is home-network only"}, status_code=403)
     response = await call_next(request)
     # Pages and their scripts change with every hub update. Without this a browser keeps showing
@@ -927,10 +930,15 @@ def client_ip(request: Request) -> str:
 
 
 @app.post("/api/parent/login")
-def parent_login(body: Login, request: Request, response: Response, settings: Settings = Depends(get_settings)):
-    key = (client_ip(request), body.name.strip().lower()[:60])
+def parent_login(body: Login, request: Request, response: Response, settings: Settings = Depends(get_settings), db: DB = Depends(get_db)):
+    ip = client_ip(request)
+    key = (ip, body.name.strip().lower()[:60])
     now_ts = time.time()
     recent = [t for t in _login_failures.get(key, []) if now_ts - t < LOGIN_WINDOW_SECONDS]
+    outside = remote.came_from_outside(request, settings)
+    if outside:   # anyone on the internet can reach this page now: also count every name tried from this address
+        remote.check_outside_login(sum(1 for (a, _), ts in _login_failures.items() if a == ip
+                                       for t in ts if now_ts - t < LOGIN_WINDOW_SECONDS))
     if len(recent) >= LOGIN_TRIES:
         wait = int((LOGIN_WINDOW_SECONDS - (now_ts - recent[0])) // 60) + 1
         raise HTTPException(429, f"Too many wrong passwords. Try again in {wait} minute{'' if wait == 1 else 's'}.")
@@ -939,10 +947,15 @@ def parent_login(body: Login, request: Request, response: Response, settings: Se
         if len(_login_failures) > 5000:
             _login_failures.clear()   # never let a flood of made-up names grow this without limit
         _login_failures[key] = recent + [now_ts]
+        if outside:
+            remote.outside_failure(db, settings)
         raise HTTPException(401, "wrong name or password")
     _login_failures.pop(key, None)
+    if outside:
+        remote.outside_signin(db, settings, request, p.name)
+    secure = os.environ.get("HUB_SECURE_COOKIE") == "1" or remote.over_https(request)
     response.set_cookie(SESSION_COOKIE, make_session(settings, p.name), max_age=SESSION_SECONDS,
-                        httponly=True, samesite="strict", secure=os.environ.get("HUB_SECURE_COOKIE") == "1")
+                        httponly=True, samesite="strict", secure=secure)
     return {"name": p.name}
 
 

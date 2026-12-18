@@ -161,6 +161,7 @@ async function loadFamilySwitches() {
 }
 function loadConnections() {
   loadPush().catch(oops);
+  loadRemote().catch(oops);
   loadConsoles();
   if (typeof loadSkylight === "function") loadSkylight();
   loadMail().catch(oops);
@@ -222,6 +223,37 @@ async function loadPush() {
         text: r.results.map((x) => `${x.name}: ${x.ok ? "sent" : x.error}`).join("\n") }); loadPush().catch(oops); }
     catch (err) { oops(err); }
   };
+}
+
+// Away from home (remote.py): the switch that lets the dashboard answer at its outside address, that address (the
+// iPhone app reads it to fill in its own "Away from home" field), and the last sign-ins from outside.
+async function loadRemote() {
+  const d = await api("/api/parent/remote"), box = $("#remoteBox");
+  const on = d.mode === "parents" || d.mode === "public";
+  const recent = d.recent.map((e) => `<li><span class="muted">${esc(when(e.at))}</span> ${e.kind === "outside_signin" ? esc(e.detail) + " signed in" : "Outside sign-in paused: " + esc(e.detail)}</li>`).join("");
+  box.innerHTML = `<div class="card remote"><h2>Away from home</h2>
+    <p class="muted">Lets you and the other parent open this dashboard, and answer alerts, when you're not on the home Wi-Fi. It's behind your password; the kids' PCs and their setup page stay home-only.</p>
+    ${d.switchable ? `<label class="switch"><input type="checkbox" id="remoteOn" ${on ? "checked" : ""}>
+      <span><b>Open the dashboard from outside</b><small class="muted">Off: only on the home Wi-Fi.</small></span></label>
+    <form id="remoteForm" class="inrow"><label>Outside address <input name="address" value="${esc(d.address)}" placeholder="kids.example.com" maxlength="200"></label>
+      <button class="ghost">Save</button></form>` : `<p class="muted">Set in the hub's config file: ${esc(d.mode)}.</p>`}
+    ${d.paused_minutes ? `<div class="alert"><span>Signing in from outside is paused for ${d.paused_minutes} more minutes after many wrong passwords.</span></div>` : ""}
+    ${on && d.address ? `<p class="muted">In the Kids PC app on your iPhone: Setup, Away from home: <b>${esc(d.address.replace("https://", ""))}</b></p>` : ""}
+    ${recent ? `<details><summary>Sign-ins from outside</summary><ul class="list">${recent}</ul></details>` : ""}
+    <p class="muted">You're ${d.here === "home" ? "on the home network" : "away from home"} right now.</p></div>`;
+  const save = async (mode) => {
+    try { await api("/api/parent/remote", { method: "PUT", body: { mode, address: $("#remoteForm").address.value } }); }
+    catch (err) { oops(err); }
+    loadRemote().catch(oops);
+  };
+  if ($("#remoteOn")) $("#remoteOn").onchange = async (e) => {
+    if (!e.target.checked && d.here === "outside" &&
+        !await sheet({ title: "Turn off outside access?", text: "You're away from home, so this page stops answering until you're back on the home Wi-Fi.", ok: "Turn off", kind: "bad" })) {
+      e.target.checked = true; return;
+    }
+    save(e.target.checked ? "parents" : "lan_only");
+  };
+  if ($("#remoteForm")) $("#remoteForm").onsubmit = (e) => { e.preventDefault(); save($("#remoteOn").checked ? "parents" : "lan_only"); };
 }
 
 function fillKidSelects() {

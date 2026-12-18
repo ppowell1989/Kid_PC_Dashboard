@@ -77,3 +77,17 @@ See `chrome/README.md`. Upload as an unlisted Chrome Web Store item, then re-run
 - [ ] Chrome: no incognito, SafeSearch forced, visits show on the Web tab
 - [ ] Pull the network cable: PC keeps counting down and locks at zero
 - [ ] Voice: kid's window and a friend's phone can hear each other; revoking kicks the friend
+
+## Away from home (parents' dashboard and the iPhone app)
+
+1. Add a public hostname to the Cloudflare Tunnel the hub's machine already runs (Zero Trust, Networks, Tunnels, the
+   tunnel, Public hostnames, Add): for example `kids.example.com`, service `http://localhost:8088` (or the hub's LAN
+   address and port), **no path**. No router port forward is needed, and nothing on port 443 changes.
+2. On the dashboard: Connections, Away from home: turn on "Open the dashboard from outside" and enter that address.
+3. In the Kids PC iPhone app: Setup, Away from home: the same address.
+
+What answers from outside is the dashboard, its scripts and the parents' API, behind the parents' password. The kids'
+PCs, the setup page and the Chrome extension's reporting stay home-only. From outside, one connection gets 12 wrong
+passwords per 10 minutes whatever names it tries; 30 wrong passwords from anywhere outside in an hour pause outside
+sign-in for an hour (the home Wi-Fi still works); every outside sign-in sends a "Signed in from outside the house"
+alert to the parents' phones.
