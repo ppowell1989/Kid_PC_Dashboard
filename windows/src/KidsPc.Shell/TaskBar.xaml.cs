@@ -281,16 +281,22 @@ public partial class TaskBar : Window
     {
         ClockText.Text = DateTime.Now.ToString("h:mm tt");
         if (_locked) { StoresPopup.IsOpen = false; SoundPopup.IsOpen = false; if (IsVisible) Hide(); return; }
-        if (!IsVisible) Show();
+        // A game in full screen has the whole screen, as with Windows' own taskbar. He gets back with Alt+Tab,
+        // or by leaving full screen. The bar hides for that rather than dropping out of "always on top": Windows
+        // puts a window that stops being on top above every other window, so the bar (and the home screen it
+        // belongs to) jumped over the game. World of Warcraft then looked like it never opened, and pressing it
+        // on the bar minimised it (it was still "in front"), which brought the bar back on top, round and round.
+        var full = false;
         if (App.DemoScene is null)
-        {
-            // A game in full screen has the whole screen, as with Windows' own taskbar. He gets back with Alt+Tab,
-            // or by leaving full screen.
-            var full = false;
             try { full = OpenWindows.FullScreenInFront(); } catch { /* keep the bar up */ }
-            if (Topmost == full) Topmost = !full;
+        if (full)
+        {
+            StoresPopup.IsOpen = false;
+            SoundPopup.IsOpen = false;
+            if (IsVisible) Hide();
         }
-        Rebuild();
+        else if (!IsVisible) Show();   // ShowActivated is off: coming back never takes the keyboard from his game
+        Rebuild();   // also while hidden: a game frozen in full screen still brings up "Something stuck?"
     }
 
     private void Rebuild()
