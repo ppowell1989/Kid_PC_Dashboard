@@ -3,7 +3,8 @@ uvicorn[standard]==0.54.0
 pydantic==2.14.4
 PyYAML==6.0.4
 PyJWT==2.15.1
-httpx==0.28.1
+cryptography==51.0.1        # ES256 signing of Apple push tokens (push.py)
+httpx[http2]==0.28.1        # http2: Apple's push service only speaks HTTP/2
 tzdata==2025.2
 Pillow==13.0.0
 pynintendoparental==2.7.1   # Nintendo Switch play time and limits (unofficial; see app/consoles.py)
