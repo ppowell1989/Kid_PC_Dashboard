@@ -1432,7 +1432,7 @@ def parent_resume(kid_id: str, parent: str = Depends(current_parent), db: DB = D
 
 
 class CommandIn(BaseModel):
-    kind: Literal["message", "restart", "shutdown", "install_app", "open_signin", "diagnose", "update_drivers", "hwtest", "hwtest_stop"]   # hwtest: arg = quick/full/long; open_signin: arg = steam/battlenet/epic/minecraft/xbox
+    kind: Literal["message", "restart", "shutdown", "install_app", "open_signin", "diagnose", "update_drivers", "hwtest", "hwtest_stop"]   # hwtest: arg = quick/full/long; open_signin: arg = steam/battlenet/epic/minecraft/xbox/msstore
     arg: str = Field(default="", max_length=300)
 
 
@@ -1444,7 +1444,7 @@ def parent_command(kid_id: str, c: CommandIn, parent: str = Depends(current_pare
     # "kidspc" is the kid shell and helper themselves: put the waiting build in now.
     if c.kind == "install_app" and c.arg not in ("steam", "chrome", "battlenet", "epic", "minecraft", "gamingservices", "xbox", "kidspc"):
         raise HTTPException(422, "unknown app")
-    if c.kind == "open_signin" and c.arg not in ("steam", "battlenet", "epic", "minecraft", "xbox"):
+    if c.kind == "open_signin" and c.arg not in ("steam", "battlenet", "epic", "minecraft", "xbox", "msstore"):
         raise HTTPException(422, "unknown store")
     cid = db.x("INSERT INTO commands(kid_id,kind,arg,created_by) VALUES(?,?,?,?)", (kid.id, c.kind, c.arg.strip(), parent))
     return {"id": cid}

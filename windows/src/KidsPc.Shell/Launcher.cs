@@ -152,6 +152,11 @@ public static class Launcher
                     KidOpenedStoreAt = DateTimeOffset.Now;
                     StartXbox();
                     break;
+                case "msstore_start":
+                    // The Microsoft Store itself, to be signed in (person icon at the top) with the Microsoft account that owns
+                    // his games: the account Windows checks game licences against ("Do you own this game or app?").
+                    OpenUri("ms-windows-store://home", "the Microsoft Store");
+                    break;
                 case "minecraft_start":
                     // The Minecraft Launcher on his screen: for a sign-in, or to press Play/Install once so it downloads the game.
                     // Not on the PC yet: its Store page, where one press of Install puts it on.

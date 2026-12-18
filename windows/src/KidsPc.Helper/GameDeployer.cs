@@ -129,7 +129,7 @@ public sealed partial class GameDeployer(DeviceConfig cfg, GameLibrary library, 
     /// parent.</summary>
     public (bool Ok, string Result) OpenSignIn(string store, bool kidHere)
     {
-        var name = store switch { "steam" => "Steam", "battlenet" => "Battle.net", "epic" => "Epic Games", "minecraft" => "the Minecraft Launcher", "xbox" => "the Xbox app", _ => "" };
+        var name = store switch { "steam" => "Steam", "battlenet" => "Battle.net", "epic" => "Epic Games", "minecraft" => "the Minecraft Launcher", "xbox" => "the Xbox app", "msstore" => "the Microsoft Store", _ => "" };
         if (name == "") return (false, "unknown store");
         var installed = store switch
         {
@@ -137,7 +137,7 @@ public sealed partial class GameDeployer(DeviceConfig cfg, GameLibrary library, 
             "battlenet" => File.Exists(cfg.BattleNetPath),
             "minecraft" => Minecraft.LauncherInstalled,
             // Not on the PC yet: its Store page opens instead, where one press of Install puts it on.
-            "xbox" => true,
+            "xbox" or "msstore" => true,
             _ => Epic.LauncherInstalled,
         };
         if (!installed) return (false, $"{name} isn't on this PC yet");
@@ -145,7 +145,7 @@ public sealed partial class GameDeployer(DeviceConfig cfg, GameLibrary library, 
         lock (_gate)
         {
             _signInAsked[store] = DateTimeOffset.Now.AddMinutes(15);
-            _nudges.Add((new Nudge($"signin-{store}-{DateTimeOffset.Now.ToUnixTimeSeconds()}", store switch { "epic" => "epic_start", "minecraft" => "minecraft_start", "xbox" => "xbox_start", _ => $"{store}_signin" }), DateTimeOffset.Now));
+            _nudges.Add((new Nudge($"signin-{store}-{DateTimeOffset.Now.ToUnixTimeSeconds()}", store switch { "epic" => "epic_start", "minecraft" => "minecraft_start", "xbox" => "xbox_start", "msstore" => "msstore_start", _ => $"{store}_signin" }), DateTimeOffset.Now));
         }
         log.LogInformation("opening {Store} on the kid's screen for a sign-in", name);
         return (true, $"{name} is opening on the screen");
