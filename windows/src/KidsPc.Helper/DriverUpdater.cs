@@ -55,6 +55,8 @@ public sealed class DriverUpdater(StateCache cache, EventQueue events, ILogger<D
                 Set("state", "checking");
                 try { await NvidiaAsync(rules?.NvidiaPin ?? "", ct); }
                 catch (Exception ex) { Set("nvidia_error", ex.Message); log.LogWarning("NVIDIA driver check: {Msg}", ex.Message); }
+                try { await AmdChipsetAsync(ct); }
+                catch (Exception ex) { Set("amd_chipset_error", ex.Message); log.LogWarning("AMD chipset check: {Msg}", ex.Message); }
                 try { await Task.Run(WindowsUpdateDrivers, ct); }
                 catch (Exception ex) { Set("windows_update_error", ex.Message); log.LogWarning("Windows Update driver check: {Msg}", ex.Message); }
                 Set("state", "done");
@@ -193,6 +195,92 @@ public sealed class DriverUpdater(StateCache cache, EventQueue events, ILogger<D
             events.Add("driver_update_failed", $"Couldn't update the NVIDIA graphics driver to {r.Version} (installer exit {code}); still on {now}");
             log.LogWarning("NVIDIA install exit {Code}, now {Now}", code, now);
         }
+    }
+
+    // --------------------------------------------------------------------------------------------- AMD chipset
+
+    /// <summary>The installed "AMD Chipset Software" package version, or "" when only Windows Update's drivers are on.</summary>
+    public static string InstalledAmdChipset()
+    {
+        foreach (var root in new[] { @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall", @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall" })
+        {
+            using var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(root);
+            if (k is null) continue;
+            foreach (var name in k.GetSubKeyNames())
+            {
+                using var s = k.OpenSubKey(name);
+                if (s?.GetValue("DisplayName") is string dn && dn.StartsWith("AMD Chipset Software", StringComparison.OrdinalIgnoreCase))
+                    return s.GetValue("DisplayVersion") as string ?? "?";
+            }
+        }
+        return "";
+    }
+
+    /// <summary>The motherboard's AMD chipset (A620, B650, X870...) for AMD's download page, from the board's product name.</summary>
+    public static string? AmdChipsetPage()
+    {
+        var cpu = PcHealth.Wmi("SELECT Name FROM Win32_Processor").FirstOrDefault()?.GetValueOrDefault("Name") as string ?? "";
+        if (!cpu.Contains("AMD", StringComparison.OrdinalIgnoreCase)) return null;
+        var board = PcHealth.Wmi("SELECT Product FROM Win32_BaseBoard").FirstOrDefault()?.GetValueOrDefault("Product") as string ?? "";
+        var m = System.Text.RegularExpressions.Regex.Match(board, @"\b([ABX](?:620|650|670|840|850|870))(?!\d)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        var chip = m.Success ? m.Groups[1].Value.ToLowerInvariant() : "b650";   // every AM5 chipset gets the same package
+        return $"https://www.amd.com/en/support/downloads/drivers.html/chipsets/am5/{chip}.html";
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex AmdChipsetLink =
+        new(@"https://drivers\.amd\.com/drivers/amd_chipset_software_(\d+(?:\.\d+){2,3})\.exe", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    /// <summary>
+    /// AMD's chipset package (PSP, SMBus, GPIO, power plan and CPU scheduling drivers). Windows Update only carries old
+    /// pieces of it, so the newest is read off AMD's download page for this board's chipset and installed silently
+    /// (/S) when it is newer than the installed package. drivers.amd.com refuses downloads without amd.com as referrer.
+    /// </summary>
+    private async Task AmdChipsetAsync(CancellationToken ct)
+    {
+        var page = AmdChipsetPage();
+        if (page is null) { Set("amd_chipset", "not an AMD PC"); return; }
+        using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(30) };
+        http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36");
+        var html = await http.GetStringAsync(page, ct);
+        var m = AmdChipsetLink.Match(html);
+        var installed = InstalledAmdChipset();
+        if (!m.Success) { Set("amd_chipset", new { installed, page, newest = "(no download link on AMD's page)" }); return; }
+        var newest = m.Groups[1].Value;
+        var newer = installed == "" || (Version.TryParse(newest, out var n) && Version.TryParse(installed, out var i) && n > i);
+        Set("amd_chipset", new { installed = installed == "" ? "(package not installed; Windows Update drivers only)" : installed, newest, page, plan = newer ? newest : "keep installed" });
+        if (!newer) return;
+        if (PcHealth.GameRunning || HardwareTest.Running) { Set("state", "AMD chipset update waits for the game to close"); return; }
+
+        Directory.CreateDirectory(Dir);
+        var file = Path.Combine(Dir, $"amd_chipset_software_{newest}.exe");
+        if (!File.Exists(file))
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, m.Value);
+            req.Headers.Referrer = new Uri(page);
+            using var resp = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+            resp.EnsureSuccessStatusCode();
+            var part = file + ".part";
+            await using (var fs = File.Create(part)) await resp.Content.CopyToAsync(fs, ct);
+            File.Move(part, file, overwrite: true);
+        }
+        var (_, sig) = PcHealth.Run("powershell.exe",
+            $"-NoProfile -NonInteractive -Command \"$s = Get-AuthenticodeSignature -LiteralPath '{file}'; \\\"$($s.Status)|$($s.SignerCertificate.Subject)\\\"\"", 60_000);
+        if (!sig.StartsWith("Valid|", StringComparison.Ordinal) || !sig.Contains("Advanced Micro Devices", StringComparison.OrdinalIgnoreCase))
+        {
+            File.Delete(file);
+            throw new InvalidOperationException($"AMD download failed its signature check ({sig.Trim()})");
+        }
+        Set("state", $"installing AMD chipset {newest}");
+        log.LogInformation("installing AMD chipset software {Version} (was {Was})", newest, installed);
+        var (code, output) = await Task.Run(() => PcHealth.Run(file, "/S", (int)TimeSpan.FromMinutes(20).TotalMilliseconds), ct);
+        var now = InstalledAmdChipset();
+        Set("amd_chipset_install", new { version = newest, exit_code = code, now_installed = now, at = DateTimeOffset.Now.ToString("o"), output = output.Length > 300 ? output[..300] : output });
+        if (now == newest || (code == 0 && now != installed))
+        {
+            events.Add("driver_updated", $"AMD chipset drivers updated to {newest}{(installed == "" ? "" : $" (was {installed})")}. A restart finishes it.");
+            try { File.Delete(file); } catch { }
+        }
+        else events.Add("driver_update_failed", $"Couldn't update the AMD chipset drivers to {newest} (installer exit {code})");
     }
 
     // --------------------------------------------------------------------------------------------- Windows Update

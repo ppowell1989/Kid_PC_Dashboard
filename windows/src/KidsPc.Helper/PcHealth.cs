@@ -368,6 +368,8 @@ public sealed class PcHealth(EventQueue events, ILogger<PcHealth> log) : Backgro
             last = $" In the last minutes before it: graphics card up to {Max("gpu_temp_c"):0}°C, fan up to {Max("gpu_fan_pct"):0}%, {Max("gpu_power_w"):0} W{(game != "" ? $", {game} open" : "")}.";
         }
         var when = lastUp is { } lu ? $" at {lu:h:mm tt}" : "";
+        var mem = MemoryAboveRating();
+        if (mem != "") last += $" Note: {mem}";
         events.Add("pc_crash", $"The PC went down{when} without shutting down properly: {why}.{last}");
         log.LogWarning("previous start ended in a crash: {Why}", why);
     }
@@ -426,6 +428,22 @@ public sealed class PcHealth(EventQueue events, ILogger<PcHealth> log) : Backgro
             list.Add(d);
         }
         return list;
+    }
+
+    /// <summary>"" when every memory stick runs at or below its rated speed; otherwise a plain sentence saying which don't.
+    /// A stick pushed past its rating (EXPO/XMP or a board's auto overclock, or mixed sticks) is a classic cause of
+    /// freezes and of PCs that hang on restart.</summary>
+    public static string MemoryAboveRating()
+    {
+        try
+        {
+            var over = Wmi("SELECT Speed, ConfiguredClockSpeed, PartNumber FROM Win32_PhysicalMemory")
+                .Where(m => Convert.ToInt32(m.GetValueOrDefault("ConfiguredClockSpeed") ?? 0) > Convert.ToInt32(m.GetValueOrDefault("Speed") ?? 0) && Convert.ToInt32(m.GetValueOrDefault("Speed") ?? 0) > 0)
+                .Select(m => $"{(m.GetValueOrDefault("PartNumber") as string ?? "").Trim()} rated {m["Speed"]} runs at {m["ConfiguredClockSpeed"]}")
+                .ToList();
+            return over.Count == 0 ? "" : $"memory runs faster than it is rated for ({string.Join("; ", over)}). Setting it to its rated speed in the BIOS often stops freezes.";
+        }
+        catch { return ""; }
     }
 
     public static string PowerPlan() => Run("powercfg.exe", "/getactivescheme", 5000).Output.Trim();
