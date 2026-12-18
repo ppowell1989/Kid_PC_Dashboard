@@ -66,6 +66,7 @@ public sealed class Diagnostics(HttpClient http, DeviceConfig cfg, StateCache ca
         Try(report, "gpu_now", () => PcHealth.GpuNow());
         Try(report, "cpu_now", () => PcHealth.CpuNow());
         Try(report, "power_plan", PcHealth.PowerPlan);
+        Try(report, "memory_above_rating", PcHealth.MemoryAboveRating);
         Try(report, "crash_events", () => PcHealth.SystemEvents());
         Try(report, "app_crashes", () => PcHealth.AppEvents());
         Try(report, "crash_dumps", PcHealth.DumpFiles);
