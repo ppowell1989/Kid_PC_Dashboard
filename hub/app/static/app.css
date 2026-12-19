@@ -327,6 +327,37 @@ button.small.attn { color: var(--bad-text); }
 .pc { --c: var(--accent); }
 .pc:not(.online) .avatar { background: var(--line-2); }
 .pc .pchead .avatar { width: 44px; height: 44px; font-size: 1.2rem; }
+/* A PC's card: what needs a parent first, the controls next, everything else in folded sections with a one-word status. */
+.pc .pchead > .pill { margin-left: auto; flex: none; align-self: flex-start; margin-top: 4px; }
+.list li.pcrow { display: flex; align-items: center; gap: 10px; padding: 10px 14px; }
+.pcrow .what { flex: 1; min-width: 0; }
+.pcrow .do { display: flex; gap: 6px; flex: none; }
+.pcrow .do button { white-space: nowrap; }
+.list li.pcrow.t-needs { box-shadow: inset 4px 0 0 var(--warn), 0 2px 8px #3a4a7814; }
+.list li.pcrow.t-bad { box-shadow: inset 4px 0 0 var(--bad), 0 2px 8px #3a4a7814; }
+.pcrow.t-needs .what > .muted { color: var(--warn-text); }
+.pcrow.t-bad .what > .muted { color: var(--bad-text); }
+.pc .secs { margin-top: 16px; border-bottom: 1px solid var(--line); }
+.pc details.sec { margin: 0; padding: 0; }
+.pc details.sec > summary { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 6px 2px; list-style: none; color: var(--text); }
+.pc details.sec > summary::-webkit-details-marker { display: none; }
+.pc details.sec > summary::after { content: ""; flex: none; width: 8px; height: 8px; margin: 0 4px 2px 2px; border-right: 2px solid var(--line-2); border-bottom: 2px solid var(--line-2); transform: rotate(-45deg); transition: transform .15s; }
+.pc details.sec[open] > summary::after { transform: rotate(45deg); }
+.secstat { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .88rem; color: var(--muted); }
+.secstat.t-needs { color: var(--warn-text); font-weight: 700; }
+.secstat.t-bad { color: var(--bad-text); font-weight: 700; }
+.secstat.t-busy { color: var(--accent); font-weight: 700; }
+.pc details.sec > .list { margin: 0 0 12px; }
+.pc details.sec > .hint { margin: 0 0 10px; }
+.pc details.sec > .actions { margin: 0 0 14px; }
+.pc details.sec[open] details.list li.inst, .pc details.sec li.inst.t-needs, .pc details.sec li.inst.t-bad { box-shadow: none; }
+.hwverdict { margin-bottom: 4px; }
+.pc details.sec .pcrow .do button.ghost, .pc details.sec li.inst .do button.ghost { background: var(--card); }
+/* An installed game needs one line: its picture, its name and Remove. */
+.pc details.sec li.inst.t-ok { grid-template-columns: 64px minmax(0, 1fr) auto; grid-template-areas: "art what do"; align-items: center; }
+.pc details.sec li.inst.t-ok > img, .pc details.sec li.inst.t-ok > .noart { width: 64px; }
+.pc details.sec li.inst.t-ok .pill, .pc details.sec li.inst.t-ok .what > .muted, .pc details.sec li.inst.t-ok .since { display: none; }
+.pc details.sec > .muted { font-size: .85rem; margin-bottom: 4px; }
 
 /* Skylight: price and daily limit on one row */
 .skylight .prices { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-top: 10px; }

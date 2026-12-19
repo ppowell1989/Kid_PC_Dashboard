@@ -671,12 +671,12 @@ function installRow(g, p) {
     : t.fix === "retry" ? `<button class="small" data-pcretry="${g.game_id}" data-kid="${p.id}">Try again</button>`
     : t.fix === "install" ? `<button class="small" data-pcinstall="${g.game_id}" data-kid="${p.id}">Install</button>`
     : t.fix === "signin" ? `<button class="small" data-pchow="${esc(g.launcher)}" data-kid="${p.id}">How</button><button class="ghost small" data-pcretry="${g.game_id}" data-kid="${p.id}">Try again</button>`
-    : t.fix === "remove" || t.can_remove ? `<button class="ghost small" data-pcremove="${g.game_id}" data-kid="${p.id}" data-title="${esc(g.title)}">Remove from PC</button>` : "";
+    : t.fix === "remove" || t.can_remove ? `<button class="ghost small" data-pcremove="${g.game_id}" data-kid="${p.id}" data-title="${esc(g.title)}">${t.tone === "ok" ? "Remove" : "Remove from PC"}</button>` : "";
   return `<li class="inst t-${t.tone}">
     ${g.image_url ? `<img src="${esc(g.image_url)}" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('span'), { className: 'noart' }))">` : `<span class="noart" aria-hidden="true"></span>`}
     <div class="what"><b>${esc(g.title)}</b> <span class="pill t-${t.tone}">${esc(t.label)}</span>
       ${pct !== null ? `<div class="bar"><div style="width:${pct}%"></div></div>` : t.tone === "busy" ? `<div class="bar busy"><div></div></div>` : ""}
-      <div class="muted">${esc(t.text)}</div>${t.since ? `<div class="since">${esc(t.since)}</div>` : ""}
+      <div class="muted">${esc(t.text.slice(0, 1).toUpperCase() + t.text.slice(1))}</div>${t.since ? `<div class="since">${esc(t.since)}</div>` : ""}
       ${g.store_log && t.tone !== "ok" ? `<details class="storelog"><summary>What ${esc(APP_NAME[g.launcher] || "the store")} said</summary><code>${esc(g.store_log)}</code></details>` : ""}</div>
     <div class="do">${btn}</div></li>`;
 }
@@ -715,6 +715,44 @@ function wireInstalls(root, reload) {
   }));
 }
 
+// One line on a PC's card: what it is, how it stands in a few words, and its buttons. title and text arrive escaped.
+function pcRow(tone, title, text, btns = "", extra = "") {
+  return `<li class="pcrow t-${tone}"><div class="what"><b>${title}</b>${text ? `<div class="muted">${text}</div>` : ""}${extra}</div>${btns ? `<div class="do">${btns}</div>` : ""}</li>`;
+}
+// A folded section of a PC's card: its name, and how it stands in a word or two, so it only needs opening to change something.
+function pcSec(key, open, title, tone, status, body) {
+  return `<details class="sec" data-k="${key}" ${open.includes(key) ? "open" : ""}><summary><b>${title}</b><span class="secstat t-${tone}">${status}</span></summary>${body}</details>`;
+}
+const listWords = (a) => (a.length < 2 ? a.join("") : `${a.slice(0, -1).join(", ")} and ${a[a.length - 1]}`);
+// One program the hub keeps on the PC (a store app, Chrome, or Kids PC itself). attn: a parent has something to do;
+// now: worth showing at the top although it sorts itself out (an update that is waiting).
+function appRow(a, k, p, waiting = []) {
+  const sys = { kidspc: "Kids PC", webfilter: "Web filter" }[a.app], si = (k.signins || {})[a.app];
+  const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : "");
+  let tone = "ok", text = "Ready", btn = "", now = false;
+  if (a.app === "kidspc") {
+    now = / ready/.test(a.detail);
+    tone = a.state === "failed" ? "bad" : "ok";
+    text = now ? `An update is ready. It ${esc(a.detail.split("; ")[1] || "installs at the next restart or sign-in")}.` : esc(cap(a.detail));
+    if (now && k.online) btn = `<button class="small" data-update="${p.id}">Install now</button>`;
+  } else if (sys) {
+    tone = a.state === "failed" ? "bad" : "ok";
+    text = esc(cap(a.detail)) || (a.state === "installed" ? "Working" : "Setting up");
+  } else if (a.state === "failed") {
+    tone = "bad"; text = `Didn't install.${a.detail ? ` ${esc(a.detail)}` : ""}`;
+    btn = `<button class="small" data-installapp="${esc(a.app)}" data-kid="${p.id}">Retry</button>`;
+  } else if (a.state === "installed") {
+    // Store apps: signed in or not, and a button that opens the store's sign-in on his screen.
+    if (a.app in SIGNIN_STORES) {
+      if (si === false) { tone = "needs"; text = `Not signed in${waiting.length ? `, so ${esc(listWords(waiting))} can't install yet` : ""}`; } else if (si === true) text = "Ready, signed in";
+      if (k.online) btn = `<button class="${si === false ? "" : "ghost "}small" data-opensignin="${esc(a.app)}" data-kid="${p.id}">${si === false ? "Sign in" : "Open sign-in"}</button>`;
+    }
+  } else if (a.state === "manual") { tone = "needs"; text = `Has to be installed at the PC.${a.detail ? ` ${esc(a.detail)}` : ""}`; }
+  else text = `Installing${a.detail ? `: ${esc(a.detail)}` : "…"}`;
+  const title = a.app === "kidspc" && now ? "Kids PC update" : esc(sys || APP_NAME[a.app] || a.app);
+  return { app: a.app, sys: !!sys, tone, now, signedOut: si === false && a.state === "installed" && a.app in SIGNIN_STORES, attn: tone !== "ok", html: pcRow(tone, title, text, btn) };
+}
+
 // Family & Devices: each kid, his devices and their software, the games installing, and the parents' remote controls.
 // Like an IT office's view of its computers, in plain words.
 async function loadPcs() {
@@ -734,54 +772,65 @@ async function loadPcs() {
   $("#pcs").innerHTML = d.pcs.map((p) => {
     const k = o.kids.find((x) => x.id === p.id) || { apps: [] }, dv = (devs[p.id] || {}).devices || [];
     const seen = p.online ? "On now" : p.seen_at ? `Off. Last on ${new Date(p.seen_at).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}` : "No device set up yet";
-    const apps = (k.apps || []).map((a) => {
-      const sys = { kidspc: "Kids PC", webfilter: "Web filter" }[a.app];
-      const retry = !sys && a.state === "failed" ? `<button class="ghost small" data-installapp="${esc(a.app)}" data-kid="${p.id}">Retry</button>` : "";
-      const install = a.app === "kidspc" && k.online && / ready/.test(a.detail) ? `<button class="ghost small" data-update="${p.id}">Install now</button>` : "";
-      // Store apps: signed in or not, and a button that opens the store's sign-in on his screen.
-      const si = (k.signins || {})[a.app];
-      const signin = !sys && a.state === "installed" && a.app in SIGNIN_STORES
-        ? (si === true ? `<span class="muted">&nbsp;· signed in</span>` : "")
-          + (k.online ? `<button class="ghost small" data-opensignin="${esc(a.app)}" data-kid="${p.id}">${si === false ? "Sign in" : "Open sign-in"}</button>` : "")
-        : "";
-      const cls = a.state === "failed" ? "failed" : a.state === "installed" ? (si === false ? "pending" : "") : "pending";
-      return `<span class="chip ${cls}" title="${esc(a.detail)}"><b>${esc(sys || APP_NAME[a.app] || a.app)}</b>&nbsp;${esc(sys ? a.detail : a.state === "installed" ? "ready" : a.state)}${si === false && a.state === "installed" ? "&nbsp;· not signed in" : ""}${retry}${install}${signin}</span>`;
-    }).join("");
-    const hasPc = (k.apps || []).some((a) => a.app === "kidspc");
-    const desk = hasPc && k.online ? `<span class="chip">Windows desktop (to sign in to the Microsoft Store or Xbox app)<button class="ghost small" data-desktop="${p.id}" data-arg="30">30 min</button><button class="ghost small" data-desktop="${p.id}" data-arg="off">End</button></span>` : "";
-    const how = hasPc ? `<span class="chip">Updates go in ${k.auto_update ? "right away" : "at the next restart"}<button class="ghost small" data-autoupdate="${p.id}" data-on="${k.auto_update ? 1 : 0}">Change</button></span>` : "";
+    // Games that only wait for a store's sign-in are named on that store's line, once, instead of one long row each.
+    const signedOut = (k.apps || []).filter((a) => a.state === "installed" && (k.signins || {})[a.app] === false).map((a) => a.app);
+    const folded = p.games.filter((g) => g.plain.fix === "signin" && signedOut.includes(g.launcher));
+    const rows = (k.apps || []).map((a) => appRow(a, k, p, folded.filter((g) => g.launcher === a.app).map((g) => g.title)));
+    const sysRows = rows.filter((r) => r.sys), storeRows = rows.filter((r) => !r.sys);
+    const hasPc = sysRows.some((r) => r.app === "kidspc");
     // Lockdown: which programs may start, and the Steam store (lockdown.py on the hub, AppControl/SteamLock on the PC).
     const L = k.lockdown || { app_control: true, steam_store: false, allowed: [] };
-    const lock = hasPc ? `<span class="chip ${L.app_control ? "" : "failed"}">Programs: ${L.app_control ? "installed ones only" : "anything can run"}<button class="ghost small" data-lockapps="${p.id}" data-on="${L.app_control ? 1 : 0}">Change</button></span>`
-      + `<span class="chip ${L.steam_store ? "pending" : ""}">Steam store ${L.steam_store ? "open" : "closed"}<button class="ghost small" data-lockstore="${p.id}" data-open="${L.steam_store ? 1 : 0}">Change</button></span>` : "";
-    const allowedList = (L.allowed || []).map((a) => `<li class="split"><span><b>${esc(a.split("\\").pop())}</b> <span class="muted">${esc(a)}</span></span>
-        <button class="ghost small" data-unallow="${esc(a)}" data-kid="${p.id}">Remove</button></li>`).join("");
+    const lockApps = pcRow(L.app_control ? "ok" : "bad", "Programs that can run", L.app_control ? "Installed ones only" : "Anything can run",
+      `<button class="ghost small" data-lockapps="${p.id}" data-on="${L.app_control ? 1 : 0}">Change</button>`);
+    const lockStore = pcRow("ok", "Steam store", L.steam_store ? "Open" : "Closed",
+      `<button class="ghost small" data-lockstore="${p.id}" data-open="${L.steam_store ? 1 : 0}">Change</button>`);
+    const allowed = (L.allowed || []).map((a) => pcRow("ok", esc(a.split("\\").pop()), `Allowed by you: ${esc(a)}`,
+      `<button class="ghost small" data-unallow="${esc(a)}" data-kid="${p.id}">Remove</button>`)).join("");
     const pc = (k.apps || []).find((a) => a.app === "kidspc"), B = o.builds || {}, b = B.building;
     let newer = "";
     if (pc && b) newer = `${b.waiting_minutes >= 15 ? "A newer build should have arrived by now" : "A newer build is being made"}${b.title ? `: ${esc(b.title)}` : ""}.`;
     else if (pc && k.online && B.published && !pc.detail.includes(B.published.slice(0, 8))) newer = `A newer build${B.published_title ? ` (${esc(B.published_title)})` : ""} is on its way.`;
-    const busy = p.games.filter((g) => g.plain.tone !== "ok"), done = p.games.filter((g) => g.plain.tone === "ok");
-    const devices = dv.map((x) => `<li class="split"><span><b>${esc(x.name || x.computer)}</b>
-        <span class="muted">${x.name ? `${esc(x.computer)} · ` : ""}${x.last_seen ? `last on ${esc(ago(x.last_seen))}` : `set up ${esc(ago(x.set_up_at))}`}</span></span>
-        <button class="ghost small" data-namedev="${esc(x.computer)}" data-kid="${p.id}" data-name="${esc(x.name)}">${x.name ? "Rename" : "Name it"}</button></li>`).join("")
+    const updates = pcRow("ok", "When updates go in", k.auto_update ? "Right away" : "At the next restart",
+      `<button class="ghost small" data-autoupdate="${p.id}" data-on="${k.auto_update ? 1 : 0}">Change</button>`);
+    const done = p.games.filter((g) => g.plain.tone === "ok"), moving = p.games.filter((g) => g.plain.tone === "busy"),
+      stuck = p.games.filter((g) => !["ok", "busy"].includes(g.plain.tone) && !folded.includes(g));
+    const devices = dv.map((x) => pcRow("ok", esc(x.name || x.computer),
+        `${x.name ? `${esc(x.computer)} · ` : ""}${x.last_seen ? `last on ${esc(ago(x.last_seen))}` : `set up ${esc(ago(x.set_up_at))}`}`,
+        `<button class="ghost small" data-namedev="${esc(x.computer)}" data-kid="${p.id}" data-name="${esc(x.name)}">${x.name ? "Rename" : "Name it"}</button>`)).join("")
       || (p.seen_at ? `<li class="muted">${esc(p.name)}'s PC will show here, with its name, next time it checks in.</li>` : "");
+    // Right now: what needs a parent first, then what is moving by itself. Everything else is folded into the sections below.
+    const first = [...stuck.map((g) => installRow(g, p)), ...rows.filter((r) => r.attn).map((r) => r.html), L.app_control || !hasPc ? "" : lockApps,
+      ...rows.filter((r) => r.now && !r.attn).map((r) => r.html), ...moving.map((g) => installRow(g, p))].filter(Boolean);
+    const needs = stuck.length + rows.filter((r) => r.attn).length + (L.app_control || !hasPc ? 0 : 1);
+    const controls = hasPc && k.online ? `<h3>Controls</h3><ul class="list">
+        ${pcRow("ok", "Power", "Shows a 1-minute warning first", `<button class="ghost small" data-cmd="restart" data-kid="${p.id}">Restart</button><button class="ghost small" data-cmd="shutdown" data-kid="${p.id}">Shut down</button>`)}
+        ${pcRow("ok", "Windows desktop", "For signing in to the Microsoft Store or Xbox app", `<button class="ghost small" data-desktop="${p.id}" data-arg="30">30 min</button><button class="ghost small" data-desktop="${p.id}" data-arg="off">End</button>`)}
+      </ul>` : "";
+    const worst = (list) => list.some((r) => r.tone === "bad") ? "bad" : list.some((r) => r.attn) ? "needs" : "ok";
+    const count = (list) => { const n = list.filter((r) => r.attn).length; return n ? `${n} need${n === 1 ? "s" : ""} you` : ""; };
+    const soft = sysRows.find((r) => r.app === "kidspc") || {};
+    const hwt = hasPc ? hwCard(p, k, hw[p.id]) : null;
+    const secs = [
+      pcSec(`games-${p.id}`, open, "Installed games", "ok", `${done.length}`, `<ul class="list">${done.map((g) => installRow(g, p)).join("")
+        || `<li class="muted">None yet. Approve one in Games or Requests and it installs by itself.</li>`}</ul>`),
+      storeRows.length ? pcSec(`apps-${p.id}`, open, "Store apps and sign-ins", worst(storeRows), count(storeRows) || "All ready",
+        `<ul class="list">${storeRows.map((r) => r.html).join("")}</ul>${p.steam ? `<p class="hint steamline t-${p.steam.tone}">${esc(p.steam.text)}</p>` : ""}`) : "",
+      sysRows.length ? pcSec(`soft-${p.id}`, open, "Kids PC software", soft.tone === "bad" ? "bad" : "ok", soft.tone === "bad" ? "Update failed" : soft.now ? "Update ready" : newer ? "Update on its way" : "Up to date",
+        `<p class="hint">Nothing to set up here: the hub installs these by itself and keeps them working.</p>
+         <ul class="list">${sysRows.map((r) => r.html).join("")}${hasPc ? updates : ""}</ul>${newer ? `<p class="hint">${newer}</p>` : ""}`) : "",
+      hasPc ? pcSec(`lock-${p.id}`, open, "Lockdown", L.app_control ? "ok" : "bad", L.app_control ? (L.steam_store ? "On, Steam store open" : "On") : "Anything can run",
+        `<ul class="list">${lockApps}${lockStore}${allowed}</ul>`) : "",
+      hwt ? pcSec(`hw-${p.id}`, open, "Hardware test", hwt.tone, hwt.status, hwt.body) : "",
+      pcSec(`dev-${p.id}`, dv.length || p.seen_at ? open : [`dev-${p.id}`], dv.length > 1 ? "Devices" : "Device", "ok", dv.length === 1 ? esc(dv[0].name || dv[0].computer) : dv.length ? `${dv.length}` : "None yet",
+        `${devices ? `<ul class="list">${devices}</ul>` : ""}<div class="actions"><button class="ghost small" data-setup="${p.id}">+ Add a device</button></div>`),
+    ].join("");
     return `<div class="card pc ${p.online ? "online" : ""}">
       <div class="pchead"><div class="avatar">${esc(p.name.slice(0, 1))}</div>
-        <div><h2>${esc(p.name)}</h2><div class="status"><span class="dot ${p.online ? "on" : ""}"></span>${esc(seen)}${p.disk_free_gb != null ? ` · ${gb(p.disk_free_gb)}` : ""}</div></div></div>
-      <h3>Devices</h3>${devices ? `<ul class="list devices">${devices}</ul>` : ""}
-      ${apps ? `<h3>Kept on ${dv.length > 1 ? "each" : "the"} PC by the hub</h3><p class="hint">Nothing to set up here: the hub installs these by itself and keeps them working. Retry shows if one fails.</p>` : ""}
-      ${apps || how ? `<div class="chips">${apps}${how}${desk}</div>` : ""}${newer ? `<div class="muted">${newer}</div>` : ""}
-      ${lock ? `<h3>Lockdown</h3><div class="chips">${lock}</div>` : ""}
-      ${allowedList ? `<p class="hint">Programs you allowed from outside the installed folders:</p><ul class="list">${allowedList}</ul>` : ""}
-      ${p.steam ? `<div class="steamline t-${p.steam.tone}">${esc(p.steam.text)}</div>` : ""}
-      <div class="actions even">
-        <button class="ghost small" data-setup="${p.id}">+ Add a device</button>
-        ${k.online ? `<button class="ghost small" data-cmd="restart" data-kid="${p.id}">Restart</button><button class="ghost small" data-cmd="shutdown" data-kid="${p.id}">Shut down</button>` : ""}
-      </div>
-      ${hasPc ? hwCard(p, k, hw[p.id], open.includes("hw-" + p.id)) : ""}
-      ${busy.length ? `<h3>Games installing or stuck</h3><ul class="list">${busy.map((g) => installRow(g, p)).join("")}</ul>` : ""}
-      <details data-k="${p.id}" ${open.includes(p.id) ? "open" : ""}><summary class="muted">${done.length} game${done.length === 1 ? "" : "s"} installed</summary>
-        <ul class="list">${done.map((g) => installRow(g, p)).join("") || `<li class="muted">None yet. Approve one in Games or Requests and it installs by itself.</li>`}</ul></details>
+        <div><h2>${esc(p.name)}</h2><div class="status"><span class="dot ${p.online ? "on" : ""}"></span>${esc(seen)}${p.disk_free_gb != null ? ` · ${gb(p.disk_free_gb)}` : ""}</div></div>
+        ${needs ? `<span class="pill t-needs">${needs} need${needs === 1 ? "s" : ""} you</span>` : hasPc ? `<span class="pill t-ok">All good</span>` : ""}</div>
+      ${first.length ? `<h3>${needs ? "Needs you" : "Happening now"}</h3><ul class="list">${first.join("")}</ul>` : ""}
+      ${controls}
+      <div class="secs">${secs}</div>
     </div>`;
   }).join("");
   $("#hubCard").innerHTML = hubCard(d.hub);
@@ -871,13 +920,13 @@ async function loadPcs() {
 const HW_TONE = { pass: "t-ok", warn: "t-needs", fail: "t-bad", error: "t-needs", running: "t-busy", skipped: "", waiting: "" };
 const HW_WORD = { pass: "Pass", warn: "Check", fail: "Fail", error: "Couldn't run", running: "Running", skipped: "Skipped", waiting: "Waiting" };
 const deg = (v) => (v == null ? "–" : `${Math.round(v)}°C`);
-function hwCard(p, k, hw, isOpen) {
+function hwCard(p, k, hw) {
   const r = hw && hw.report, running = r && r.state === "running";
   const start = k.online && !running ? `<div class="actions even">
       <button class="ghost small" data-hwstart="${p.id}" data-plan="quick">Quick test (25 min)</button>
       <button class="ghost small" data-hwstart="${p.id}" data-plan="full">Full test (2.5 h)</button>
       <button class="ghost small" data-hwstart="${p.id}" data-plan="long">Overnight test (6.5 h)</button></div>` : "";
-  if (!r) return `<h3>Hardware test</h3><p class="hint">Checks the CPU, memory and graphics card under full load, with temperatures. Never run on this PC yet.</p>${start}`;
+  if (!r) return { tone: "ok", status: "Never run", body: `<p class="hint">Checks the CPU, memory and graphics card under full load, with temperatures. Never run on this PC yet.</p>${start}` };
   const when = (iso) => iso ? new Date(iso).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }) : "";
   const verdict = running ? `<span class="pill t-busy">Running</span> started ${esc(when(r.started_at))}, done about ${esc(new Date(r.expected_end).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }))}`
     : `<span class="pill ${HW_TONE[r.verdict] || ""}">${esc({ pass: "All passed", warn: "Passed, with things to check", fail: "Failed", incomplete: "Not finished" }[r.verdict] || r.state)}</span> ${esc(r.plan)} test, ${esc(when(r.started_at))}${r.note ? ` · ${esc(r.note)}` : ""}`;
@@ -890,9 +939,10 @@ function hwCard(p, k, hw, isOpen) {
       ${(x.reasons || []).length ? `<ul class="hwreasons">${x.reasons.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}</li>`;
   }).join("");
   const stop = running && k.online ? `<div class="actions even"><button class="ghost small" data-hwstop="${p.id}">Stop the test</button></div>` : "";
-  return `<h3>Hardware test</h3><div>${verdict}</div>${now}${r.cpu_sensor ? `<div class="muted">CPU temperature sensor: ${esc(r.cpu_sensor)}</div>` : ""}
-    <details data-k="hw-${p.id}" ${isOpen ? "open" : ""}><summary class="muted">Each part, and the temperature graph</summary>
-      <div class="hwgraph" id="hwgraph-${p.id}"></div><ul class="list">${parts}</ul></details>${stop}${start}`;
+  const word = running ? "Running" : { pass: "All passed", warn: "Passed, things to check", fail: "Failed", incomplete: "Not finished" }[r.verdict] || esc(r.state);
+  return { tone: running ? "busy" : r.verdict === "fail" ? "bad" : r.verdict === "warn" ? "needs" : "ok", status: word,
+    body: `<div class="hwverdict">${verdict}</div>${now}${r.cpu_sensor ? `<div class="muted">CPU temperature sensor: ${esc(r.cpu_sensor)}</div>` : ""}${stop}${start}
+      <div class="hwgraph" id="hwgraph-${p.id}"></div><ul class="list">${parts}</ul>` };
 }
 
 async function hwGraph(kid) {
