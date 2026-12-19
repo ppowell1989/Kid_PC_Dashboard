@@ -117,23 +117,9 @@ def test_bedrock_comes_from_the_microsoft_store_not_the_old_launcher(parent):
     assert {"gamingservices", "minecraft"} <= set(parent.get("/api/device/rules", headers=ADAM).json()["managed_apps"])
 
 
-def test_xbox_app_comes_with_minecraft_and_opens_for_sign_in(parent):
+def test_xbox_app_is_not_pushed_to_the_kid_pc(parent):
     parent.post("/api/parent/games/from-search", json={"ref": "minecraft:bedrock", "approved_for": ["adam"]})
-    assert "xbox" in parent.get("/api/device/rules", headers=ADAM).json()["managed_apps"]
-    assert parent.post("/api/parent/kids/adam/commands", json={"kind": "install_app", "arg": "xbox"}).status_code == 201
-    assert parent.post("/api/parent/kids/adam/commands", json={"kind": "open_signin", "arg": "xbox"}).status_code == 201
-    parent.post("/api/device/heartbeat", headers=ADAM, json={"apps": {"xbox": {"state": "installed", "detail": ""}}})
-    pc = next(k for k in parent.get("/api/parent/installs").json()["pcs"] if k["id"] == "adam")
-    assert "xbox" in [a["app"] for a in pc["launchers"]]
-
-
-def test_gaming_services_waiting_for_sign_in_is_said_plainly():
-    from app.installs import plain
-    row = {"launcher": "minecraft", "launch_ref": "bedrock", "install": True, "state": "waiting"}
-    said = plain(row, "Adam", True, {"state": "installing", "detail": "Xbox Gaming Services is on the PC. Windows switches it on the next time the kid signs in."})
-    assert said["label"] == "Setting up Xbox Gaming Services" and "next time Adam signs in" in said["text"]
-    said = plain(row, "Adam", True, {"state": "installing", "detail": ""})
-    assert "is being put on" in said["text"]
+    assert "xbox" not in parent.get("/api/device/rules", headers=ADAM).json()["managed_apps"]
 
 
 def test_desktop_mode_command(parent):

@@ -421,10 +421,8 @@ def device_rules(kid: Kid = Depends(current_device), db: DB = Depends(get_db), s
     for edition, app_name in (("java", "minecraft"), ("bedrock", "gamingservices")):
         if app_name not in managed and any(g["launcher"] == "minecraft" and g["launch_ref"] == edition for g in games):
             managed.append(app_name)
-    # The Xbox app, like Steam or Epic: signing in to it tells Windows which Microsoft account owns his Minecraft and
-    # Game Pass games. Without it the new Minecraft Launcher asked "Do you own this game or app?" (Barrett, 2026-12-18).
-    if "xbox" not in managed and any(g["launcher"] in ("minecraft", "gamepass") for g in games):
-        managed.append("xbox")
+    # Not the Xbox app (tried 2026-12-18): it never shows under the kid screen. Its sign-in, which Minecraft's licence
+    # needs, is done on the Windows desktop a parent turns on from the PCs page.
     # The PC's install list: approved games the hub puts there by itself, and the "Try again" round of each.
     ids = {g["id"] for g in games}
     # For Steam games, whether his Steam account owns it (None: can't tell) and whether it's free: a free game that

@@ -174,7 +174,9 @@ public static class Launcher
 
     /// <summary>The stores he can open from the bar, in the order they are listed, with their names.</summary>
     public static readonly (string Id, string Name)[] Stores =
-        [("steam", "Steam"), ("battlenet", "Battle.net"), ("epic", "Epic Games"), ("minecraft", "Minecraft Launcher"), ("xbox", "Xbox")];
+        [("steam", "Steam"), ("battlenet", "Battle.net"), ("epic", "Epic Games"), ("minecraft", "Minecraft Launcher")];
+    // Not the Xbox app: like the Microsoft Store it never shows under the kid screen (it needs Windows' own desktop
+    // behind it; both PCs, 2026-12-18). Its sign-in is done once on the Windows desktop a parent turns on (DesktopMode).
 
     /// <summary>The store's program on this PC, or null when it isn't installed.</summary>
     public static string? StoreExe(string store) => store switch
