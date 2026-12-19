@@ -9,6 +9,9 @@ public partial class App : Application
     private static int _restarts;
     private static Mutex? _single;
 
+    /// <summary>Windows is signing him out or shutting down: the kid screen may close now, and only now.</summary>
+    public static bool Ending { get; private set; }
+
     /// <summary>Set by "--demo &lt;scene&gt;": canned data instead of the helper, for looking at the design (see Demo.cs).</summary>
     public static string? DemoScene { get; private set; }
 
@@ -29,6 +32,7 @@ public partial class App : Application
             Restart();
         };
         AppDomain.CurrentDomain.UnhandledException += (_, _) => Restart();
+        SessionEnding += (_, _) => Ending = true;
         if (DemoScene is null)
         {
             // One screen per sign-in. The helper starts a new one if this one is ever closed (see KidLockdown in the helper),

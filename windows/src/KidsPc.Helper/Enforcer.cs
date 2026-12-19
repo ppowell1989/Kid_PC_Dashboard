@@ -6,7 +6,7 @@ namespace KidsPc.Helper;
 /// The hard edge of the time limit. The shell shows the lock screen; this makes sure games
 /// actually stop, even if a game is running full-screen over the shell.
 /// </summary>
-public sealed class Enforcer(EventQueue events, DefaultApps defaults, ILogger<Enforcer> log)
+public sealed class Enforcer(EventQueue events, AppControl apps, DefaultApps defaults, ILogger<Enforcer> log)
 {
     private readonly HashSet<int> _logged = [];
     private readonly Dictionary<string, DateTimeOffset> _toolTold = new(StringComparer.OrdinalIgnoreCase);   // one report per tool per 10 minutes
@@ -26,6 +26,7 @@ public sealed class Enforcer(EventQueue events, DefaultApps defaults, ILogger<En
                 : p.Kind is "steam" or "battlenet" or "epic" or "minecraft" && p.Approved is null ? "game not approved"
                 : p.Kind == "browser" ? "only Chrome is allowed"
                 : p.Kind == "tool" && !DesktopMode.AllowsTool(p.Path) ? "not for the kid's account"
+                : p.Kind == "blocked" ? "not on the allow-list"
                 : null;
             if (reason is null) continue;
             Kill(p, reason);
@@ -38,6 +39,7 @@ public sealed class Enforcer(EventQueue events, DefaultApps defaults, ILogger<En
         {
             using var proc = Process.GetProcessById(p.Pid);
             proc.Kill(entireProcessTree: true);
+            if (p.Kind == "blocked") { apps.Tell(p.Path, "closed"); return; }
             if (p.Kind == "tool")
             {
                 var name = Path.GetFileNameWithoutExtension(p.Path);
