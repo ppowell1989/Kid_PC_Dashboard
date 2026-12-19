@@ -63,7 +63,8 @@ public sealed class ShellWatchdog(DeviceConfig cfg, EventQueue events, Updater u
             }
         }
         if (_guarded.Count > 50) _guarded.Clear();
-        if (running || updater.SigningOut) { _missing = 0; return; }
+        // DesktopMode: the ordinary Windows desktop on purpose (a parent signing in to the Store), so no kid screen to start.
+        if (running || updater.SigningOut || DesktopMode.On) { _missing = 0; return; }
         // Windows starts the kid screen itself at sign-in; give it time before stepping in.
         if (DateTimeOffset.Now - _signedInAt < TimeSpan.FromSeconds(20)) return;
         if (++_missing < MissingLooksNeeded) return;

@@ -641,8 +641,8 @@ $("#gameMax").onchange = () => { renderGameHits(); gameNote(); };
 // PCs: like an IT office's view of its computers, in plain words. Every approved game on every PC, how far
 // along it is, and the one thing to do when it's stuck. The hub writes the words (installs.py).
 // Store apps a parent can open the sign-in of from the PCs page, and which account to use there.
-const SIGNIN_STORES = { steam: "his Steam account (a Steam Family child account is best)", battlenet: "a Blizzard account", epic: "his own Epic account", minecraft: "his Microsoft account (the one that has Minecraft)" };
-const APP_NAME = { steam: "Steam", battlenet: "Battle.net", epic: "Epic Games", minecraft: "Minecraft Launcher", gamingservices: "Xbox Gaming Services", chrome: "Chrome" };
+const SIGNIN_STORES = { steam: "his Steam account (a Steam Family child account is best)", battlenet: "a Blizzard account", epic: "his own Epic account", minecraft: "his Microsoft account (the one that has Minecraft)", xbox: "the Microsoft account that owns his Minecraft and Xbox games" };
+const APP_NAME = { steam: "Steam", battlenet: "Battle.net", epic: "Epic Games", minecraft: "Minecraft Launcher", gamingservices: "Xbox Gaming Services", xbox: "Xbox app", chrome: "Chrome" };
 let pcTimer = 0;
 // The hub itself: which version it runs and whether it keeps itself up to date (deploy/hub-autoupdate.sh).
 function hubCard(h) {
@@ -748,6 +748,7 @@ async function loadPcs() {
       return `<span class="chip ${cls}" title="${esc(a.detail)}"><b>${esc(sys || APP_NAME[a.app] || a.app)}</b>&nbsp;${esc(sys ? a.detail : a.state === "installed" ? "ready" : a.state)}${si === false && a.state === "installed" ? "&nbsp;· not signed in" : ""}${retry}${install}${signin}</span>`;
     }).join("");
     const hasPc = (k.apps || []).some((a) => a.app === "kidspc");
+    const desk = hasPc && k.online ? `<span class="chip">Windows desktop (to sign in to the Microsoft Store or Xbox app)<button class="ghost small" data-desktop="${p.id}" data-arg="30">30 min</button><button class="ghost small" data-desktop="${p.id}" data-arg="off">End</button></span>` : "";
     const how = hasPc ? `<span class="chip">Updates go in ${k.auto_update ? "right away" : "at the next restart"}<button class="ghost small" data-autoupdate="${p.id}" data-on="${k.auto_update ? 1 : 0}">Change</button></span>` : "";
     // Lockdown: which programs may start, and the Steam store (lockdown.py on the hub, AppControl/SteamLock on the PC).
     const L = k.lockdown || { app_control: true, steam_store: false, allowed: [] };
@@ -769,7 +770,7 @@ async function loadPcs() {
         <div><h2>${esc(p.name)}</h2><div class="status"><span class="dot ${p.online ? "on" : ""}"></span>${esc(seen)}${p.disk_free_gb != null ? ` · ${gb(p.disk_free_gb)}` : ""}</div></div></div>
       <h3>Devices</h3>${devices ? `<ul class="list devices">${devices}</ul>` : ""}
       ${apps ? `<h3>Kept on ${dv.length > 1 ? "each" : "the"} PC by the hub</h3><p class="hint">Nothing to set up here: the hub installs these by itself and keeps them working. Retry shows if one fails.</p>` : ""}
-      ${apps || how ? `<div class="chips">${apps}${how}</div>` : ""}${newer ? `<div class="muted">${newer}</div>` : ""}
+      ${apps || how ? `<div class="chips">${apps}${how}${desk}</div>` : ""}${newer ? `<div class="muted">${newer}</div>` : ""}
       ${lock ? `<h3>Lockdown</h3><div class="chips">${lock}</div>` : ""}
       ${allowedList ? `<p class="hint">Programs you allowed from outside the installed folders:</p><ul class="list">${allowedList}</ul>` : ""}
       ${p.steam ? `<div class="steamline t-${p.steam.tone}">${esc(p.steam.text)}</div>` : ""}
@@ -819,6 +820,14 @@ async function loadPcs() {
   }));
   root.querySelectorAll("[data-unallow]").forEach((b) => (b.onclick = async () => {
     await api(`/api/parent/kids/${b.dataset.kid}/allowed-apps?path=${encodeURIComponent(b.dataset.unallow)}`, { method: "DELETE" }); loadPcs();
+  }));
+  root.querySelectorAll("[data-desktop]").forEach((b) => (b.onclick = async () => {
+    const name = kidName(b.dataset.desktop), on = b.dataset.arg !== "off";
+    const text = on
+      ? `${name} is signed out now. When he signs back in he gets the ordinary Windows desktop for 30 minutes instead of his kid screen, so you can sign in to the Microsoft Store, the Xbox app and the Minecraft Launcher with the account that owns his games. Then he's signed out again and the kid screen comes back. Stay with him while it's on: the time limits don't show on the desktop.`
+      : `${name} is signed out now, and his kid screen comes back when he signs in.`;
+    if (!await sheet({ title: on ? `Windows desktop on ${name}'s PC?` : `End the Windows desktop on ${name}'s PC?`, text, ok: on ? "Sign out and switch" : "End it" })) return;
+    await api(`/api/parent/kids/${b.dataset.desktop}/commands`, { method: "POST", body: { kind: "desktop", arg: b.dataset.arg } });
   }));
   root.querySelectorAll("[data-opensignin]").forEach((b) => (b.onclick = async () => {
     const name = kidName(b.dataset.kid), store = APP_NAME[b.dataset.opensignin];

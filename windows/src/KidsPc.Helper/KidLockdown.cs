@@ -46,16 +46,31 @@ public sealed class KidLockdown(DeviceConfig cfg, EventQueue events, DefaultApps
     ];
 
     private string? _sid;
+    private bool? _desktopWas;      // desktop mode as last seen: a change signs him out so his next sign-in gets the other one
     private bool _checkedOnce;
 
-    public void Tick(bool kidHere)
+    /// <summary>Keeping the kid screen running is ShellWatchdog's job; this signs him out when desktop mode changes.</summary>
+    public void Tick(bool kidHere, uint session)
     {
         if (!kidHere || !File.Exists(ShellExe)) return;
-        try { KeepSettings(); }
+        var desktop = DesktopMode.On;
+        if (!desktop && DesktopMode.Until is not null) DesktopMode.Stop();   // its time is up
+        try { KeepSettings(desktop); }
         catch (Exception ex) { log.LogWarning("could not check the kid's Windows settings: {Msg}", ex.Message); }
+        if (_desktopWas is { } was && was != desktop)
+        {
+            // The sign-in he has now started the other one: sign him out, so the next sign-in gets the right one.
+            log.LogInformation(desktop ? "desktop mode on: signing the kid out so his next sign-in gets the Windows desktop"
+                                       : "desktop mode over: signing the kid out so his next sign-in gets the kid screen");
+            events.Add("desktop_mode", desktop ? "on" : "off");
+            _desktopWas = desktop;
+            Sessions.SignOut(session);
+            return;
+        }
+        _desktopWas = desktop;
     }
 
-    private void KeepSettings()
+    private void KeepSettings(bool desktop)
     {
         _sid ??= ((SecurityIdentifier)new NTAccount(cfg.KidUser).Translate(typeof(SecurityIdentifier))).Value;
         using var hive = Registry.Users.OpenSubKey(_sid, writable: true);
@@ -73,8 +88,9 @@ public sealed class KidLockdown(DeviceConfig cfg, EventQueue events, DefaultApps
         foreach (var key in new[] { @"Software\Microsoft\Windows NT\CurrentVersion\Winlogon", @"Software\Microsoft\Windows\CurrentVersion\Policies\System" })
         {
             using var k = hive.CreateSubKey(key, writable: true);
-            if (string.Equals(k.GetValue("Shell") as string, ShellExe, StringComparison.OrdinalIgnoreCase)) continue;
-            k.SetValue("Shell", ShellExe, RegistryValueKind.String);
+            var shell = desktop ? "explorer.exe" : ShellExe;   // DesktopMode: the ordinary Windows desktop for a while
+            if (string.Equals(k.GetValue("Shell") as string, shell, StringComparison.OrdinalIgnoreCase)) continue;
+            k.SetValue("Shell", shell, RegistryValueKind.String);
             changed.Add(key.Contains("Policies") ? "Shell policy" : "Shell");
         }
         foreach (var key in ReadOnlyKeys)

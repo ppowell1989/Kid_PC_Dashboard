@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using KidsPc.Shared;
 
 namespace KidsPc.Shell;
@@ -57,7 +58,9 @@ public static class Launcher
             case "minecraft" when g.LaunchRef.Equals("bedrock", StringComparison.OrdinalIgnoreCase):
                 // Bedrock starts straight from its own link, never through the Minecraft Launcher on the PC (Mojang's older
                 // one, which shows "Incompatible with launcher" for it). Not there: the Store page to install it instead.
+                // With the Store's Minecraft Launcher set up for him, Bedrock installs from its Minecraft for Windows tab.
                 if (HasHandler("minecraft")) Process.Start(new ProcessStartInfo(Minecraft.BedrockUri) { UseShellExecute = true })?.Dispose();
+                else if (Minecraft.StoreLauncherAppIdForMe() is { } launcher) AppActivation.Launch(launcher);
                 else Open(Minecraft.BedrockStoreUri);
                 break;
             case "minecraft":
@@ -138,8 +141,22 @@ public static class Launcher
                     StartEpic(Epic.InstallUri(n.Arg));
                     break;
                 case "minecraft_bedrock_store":
-                    // Minecraft for Windows' own page in the Microsoft Store: one press of Install puts it on.
-                    OpenUri(Minecraft.BedrockStoreUri, "the Microsoft Store");
+                    // Minecraft for Windows' own page in the Microsoft Store: one press of Install puts it on. With the Store's
+                    // Minecraft Launcher set up for him, its Minecraft for Windows tab instead (Install there).
+                    KidOpenedStoreAt = DateTimeOffset.Now;
+                    if (Minecraft.StoreLauncherAppIdForMe() is { } mcLauncher) Try("the Minecraft Launcher", () => AppActivation.Launch(mcLauncher));
+                    else OpenUri(Minecraft.BedrockStoreUri, "the Microsoft Store");
+                    break;
+                case "xbox_start":
+                    // The Xbox app on his screen, to be signed in with the Microsoft account that owns his games. Not on the
+                    // PC yet: its Store page, where one press of Install puts it on.
+                    KidOpenedStoreAt = DateTimeOffset.Now;
+                    StartXbox();
+                    break;
+                case "msstore_start":
+                    // The Microsoft Store itself, to be signed in (person icon at the top) with the Microsoft account that owns
+                    // his games: the account Windows checks game licences against ("Do you own this game or app?").
+                    OpenUri("ms-windows-store://home", "the Microsoft Store");
                     break;
                 case "minecraft_start":
                     // The Minecraft Launcher on his screen: for a sign-in, or to press Play/Install once so it downloads the game.
@@ -157,7 +174,7 @@ public static class Launcher
 
     /// <summary>The stores he can open from the bar, in the order they are listed, with their names.</summary>
     public static readonly (string Id, string Name)[] Stores =
-        [("steam", "Steam"), ("battlenet", "Battle.net"), ("epic", "Epic Games"), ("minecraft", "Minecraft Launcher")];
+        [("steam", "Steam"), ("battlenet", "Battle.net"), ("epic", "Epic Games"), ("minecraft", "Minecraft Launcher"), ("xbox", "Xbox")];
 
     /// <summary>The store's program on this PC, or null when it isn't installed.</summary>
     public static string? StoreExe(string store) => store switch
@@ -166,6 +183,7 @@ public static class Launcher
         "battlenet" => File.Exists(BattleNet) ? BattleNet : null,
         "epic" => Epic.LauncherInstalled ? Epic.LauncherExe : null,
         "minecraft" => Minecraft.StoreLauncherAppIdForMe() is not null || Minecraft.OldLauncherInstalled ? Minecraft.LauncherExe : null,
+        "xbox" => XboxApp.AppIdForMe(),
         _ => null,
     };
 
@@ -179,6 +197,13 @@ public static class Launcher
         else Open(Minecraft.StoreLauncherStoreUri);
     }
 
+    /// <summary>The Xbox app when it is set up for him, else its Store page.</summary>
+    private static void StartXbox()
+    {
+        if (XboxApp.AppIdForMe() is { } appId) AppActivation.Launch(appId);
+        else Open(XboxApp.StoreUri);
+    }
+
     /// <summary>A store's own app, in front, because he picked it on the bar. Counts as his own opening, so its
     /// windows are not tidied away (see <see cref="StrayWindows"/>).</summary>
     public static bool OpenStore(string store, string name)
@@ -188,6 +213,7 @@ public static class Launcher
         {
             if (App.DemoScene is not null) return;
             if (store == "minecraft") { StartMinecraftLauncher(); return; }
+            if (store == "xbox") { StartXbox(); return; }
             var exe = StoreExe(store) ?? throw new FileNotFoundException($"{name} is not installed");
             Process.Start(new ProcessStartInfo(exe) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe) })?.Dispose();
         });
@@ -227,9 +253,28 @@ public static class Launcher
             Process.Start(new ProcessStartInfo(Steam, uri) { UseShellExecute = false });
         else if (uri.StartsWith("com.epicgames.launcher://", StringComparison.OrdinalIgnoreCase) && Epic.LauncherInstalled)
             StartEpic(uri);
+        else if (uri.StartsWith("ms-windows-store:", StringComparison.OrdinalIgnoreCase))
+        {
+            // Store pages straight to the Store app. Through the shell's link handling they failed on both kid PCs with
+            // 0x80040900 (2026-12-18: Bedrock's page, the Minecraft Launcher's page, and the launcher's own "See in Xbox
+            // App" did nothing): with no explorer.exe running, nothing hands the link on. Falls back to the old way.
+            // Off the screen's thread: the activation waits for the Store, which can hang for minutes under the kid shell,
+            // and on Adam's PC (2026-12-18 4:52 PM) that froze the home screen at a bare "Hi!" before it ever drew.
+            _ = Task.Run(() =>
+            {
+                try { AppActivation.LaunchProtocol(StoreAumid, uri); }
+                catch
+                {
+                    try { Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true })?.Dispose(); }
+                    catch (Exception ex) { Failed?.Invoke("the Microsoft Store", ex); }
+                }
+            });
+        }
         else
             Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true });
     }
+
+    private const string StoreAumid = "Microsoft.WindowsStore_8wekyb3d8bbwe!App";
 }
 
 /// <summary>Launches a packaged (Store / Game Pass) app without explorer.exe.</summary>
@@ -239,8 +284,8 @@ internal static class AppActivation
     private interface IApplicationActivationManager
     {
         int ActivateApplication([MarshalAs(UnmanagedType.LPWStr)] string appUserModelId, [MarshalAs(UnmanagedType.LPWStr)] string? arguments, int options, out uint processId);
-        int ActivateForFile(string appUserModelId, IntPtr itemArray, string verb, out uint processId);
-        int ActivateForProtocol(string appUserModelId, IntPtr itemArray, out uint processId);
+        int ActivateForFile([MarshalAs(UnmanagedType.LPWStr)] string appUserModelId, IntPtr itemArray, [MarshalAs(UnmanagedType.LPWStr)] string verb, out uint processId);
+        int ActivateForProtocol([MarshalAs(UnmanagedType.LPWStr)] string appUserModelId, IntPtr itemArray, out uint processId);
     }
 
     [ComImport, Guid("45BA127D-10A8-46EA-8AB7-56EA9078943C")]
@@ -251,4 +296,35 @@ internal static class AppActivation
         var mgr = (IApplicationActivationManager)new ApplicationActivationManager();
         Marshal.ThrowExceptionForHR(mgr.ActivateApplication(aumid, null, 0, out _));
     }
+
+    /// <summary>Opens a link (ms-windows-store://..., xbox://...) in that packaged app directly, without the shell's
+    /// link handling (which needs explorer.exe).</summary>
+    public static void LaunchProtocol(string aumid, string uri)
+    {
+        var iid = typeof(IShellItem).GUID;
+        Marshal.ThrowExceptionForHR(SHCreateItemFromParsingName(uri, IntPtr.Zero, ref iid, out var item));
+        try
+        {
+            Marshal.ThrowExceptionForHR(SHCreateShellItemArrayFromShellItem(item, typeof(IShellItemArray).GUID, out var array));
+            try
+            {
+                var mgr = (IApplicationActivationManager)new ApplicationActivationManager();
+                Marshal.ThrowExceptionForHR(mgr.ActivateForProtocol(aumid, array, out _));
+            }
+            finally { Marshal.Release(array); }
+        }
+        finally { Marshal.Release(item); }
+    }
+
+    [ComImport, Guid("43826d1e-e718-42ee-bc55-a1e261c37bfe"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IShellItem { }
+
+    [ComImport, Guid("b63ea76d-1f85-456f-a19c-48159efa858b"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IShellItemArray { }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = true)]
+    private static extern int SHCreateItemFromParsingName(string path, IntPtr bindCtx, ref Guid riid, out IntPtr item);
+
+    [DllImport("shell32.dll", PreserveSig = true)]
+    private static extern int SHCreateShellItemArrayFromShellItem(IntPtr item, [MarshalAs(UnmanagedType.LPStruct)] Guid riid, out IntPtr array);
 }

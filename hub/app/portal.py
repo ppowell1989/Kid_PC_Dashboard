@@ -214,7 +214,7 @@ def _minutes(a: str, b: str) -> int:
     return max(1, round((datetime.fromisoformat(b[:19]) - datetime.fromisoformat(a[:19])).total_seconds() / 60) + 1)
 
 
-STORE_NAMES = {"steam": "Steam", "battlenet": "Battle.net", "epic": "Epic Games", "minecraft": "Minecraft"}
+STORE_NAMES = {"steam": "Steam", "battlenet": "Battle.net", "epic": "Epic Games", "minecraft": "Minecraft", "xbox": "Xbox app", "msstore": "Microsoft Store"}
 
 
 @router.get("/api/parent/feed")
@@ -289,6 +289,8 @@ def feed(kid: str = "", days: int = 7, group: str = "", parent: str = Depends(cu
                     "open_signin": f"opened the {STORE_NAMES.get(c['arg'], c['arg'])} sign-in on {k.name}'s PC",
                     "diagnose": f"ran Check the PC on {k.name}'s PC", "update_drivers": f"asked {k.name}'s PC to update its drivers",
                     "hwtest": f"started a hardware test on {k.name}'s PC", "hwtest_stop": f"stopped the hardware test on {k.name}'s PC",
+                    "desktop": (f"brought the kid screen back on {k.name}'s PC" if c["arg"] == "off"
+                                else f"gave {k.name}'s PC the Windows desktop for {c['arg']} minutes"),
                     }.get(c["kind"], f"sent {k.name}'s PC “{c['kind'].replace('_', ' ')}”")
             add(k, "parents", _local(c["created_at"], tz), f"{c['created_by']} {verb}" + (" (didn't work)" if c["state"] == "failed" else ""))
         p = db.one("SELECT until, by FROM pauses WHERE kid_id=?", (k.id,))

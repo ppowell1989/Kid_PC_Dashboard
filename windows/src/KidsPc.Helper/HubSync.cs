@@ -227,7 +227,7 @@ public sealed class HubSync(HttpClient http, DeviceConfig cfg, StateCache cache,
 
             cache.SetLocked(locked);
             if (kidHere) enforcer.Enforce(locked, activity);
-            lockdown.Tick(kidHere);
+            lockdown.Tick(kidHere, Sessions.ConsoleSessionId);
             appControl.ReportRefused(kidHere);
             WindowsUpdateGuard.Tick(events, log);
             await Task.Delay(TimeSpan.FromSeconds(cfg.PollSeconds), ct);

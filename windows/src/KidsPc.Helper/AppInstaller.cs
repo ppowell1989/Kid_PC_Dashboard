@@ -77,6 +77,16 @@ public sealed class AppInstaller(DeviceConfig cfg, EventQueue events, ILogger<Ap
             ByHand: "",
             Custom: l => MinecraftLauncherSetup.InstallAsync(l),
             IsInstalled: Minecraft.StoreLauncherOnPc),
+        // The Xbox app: a store like Steam or Epic. Signing in to it tells Windows which Microsoft account owns his Xbox and
+        // Minecraft games (without it the new Minecraft Launcher asks "Do you own this game or app?").
+        ["xbox"] = new("xbox",
+            () => Path.Combine(Pf, "WindowsApps", "XboxApp"),
+            () => "",
+            "",
+            _ => throw new InvalidOperationException("installed by XboxAppSetup"),
+            ByHand: "",
+            Custom: l => XboxAppSetup.InstallAsync(l),
+            IsInstalled: XboxApp.OnPc),
         // Xbox Gaming Services, for Minecraft for Windows (Bedrock). Only the Store has it, so there is nothing to download
         // here: GamingServicesSetup asks winget's Store source, then winget repair, then the Store's install service.
         ["gamingservices"] = new("gamingservices",

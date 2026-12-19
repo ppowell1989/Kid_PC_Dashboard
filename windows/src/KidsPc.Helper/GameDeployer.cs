@@ -129,13 +129,15 @@ public sealed partial class GameDeployer(DeviceConfig cfg, GameLibrary library, 
     /// parent.</summary>
     public (bool Ok, string Result) OpenSignIn(string store, bool kidHere)
     {
-        var name = store switch { "steam" => "Steam", "battlenet" => "Battle.net", "epic" => "Epic Games", "minecraft" => "the Minecraft Launcher", _ => "" };
+        var name = store switch { "steam" => "Steam", "battlenet" => "Battle.net", "epic" => "Epic Games", "minecraft" => "the Minecraft Launcher", "xbox" => "the Xbox app", "msstore" => "the Microsoft Store", _ => "" };
         if (name == "") return (false, "unknown store");
         var installed = store switch
         {
             "steam" => File.Exists(Path.Combine(cfg.SteamPath, "steam.exe")),
             "battlenet" => File.Exists(cfg.BattleNetPath),
             "minecraft" => Minecraft.LauncherInstalled,
+            // Not on the PC yet: its Store page opens instead, where one press of Install puts it on.
+            "xbox" or "msstore" => true,
             _ => Epic.LauncherInstalled,
         };
         if (!installed) return (false, $"{name} isn't on this PC yet");
@@ -143,7 +145,7 @@ public sealed partial class GameDeployer(DeviceConfig cfg, GameLibrary library, 
         lock (_gate)
         {
             _signInAsked[store] = DateTimeOffset.Now.AddMinutes(15);
-            _nudges.Add((new Nudge($"signin-{store}-{DateTimeOffset.Now.ToUnixTimeSeconds()}", store switch { "epic" => "epic_start", "minecraft" => "minecraft_start", _ => $"{store}_signin" }), DateTimeOffset.Now));
+            _nudges.Add((new Nudge($"signin-{store}-{DateTimeOffset.Now.ToUnixTimeSeconds()}", store switch { "epic" => "epic_start", "minecraft" => "minecraft_start", "xbox" => "xbox_start", "msstore" => "msstore_start", _ => $"{store}_signin" }), DateTimeOffset.Now));
         }
         log.LogInformation("opening {Store} on the kid's screen for a sign-in", name);
         return (true, $"{name} is opening on the screen");
@@ -612,8 +614,8 @@ public sealed partial class GameDeployer(DeviceConfig cfg, GameLibrary library, 
             events.Add("game_install_started", $"{g.Title} (Microsoft Store)");
         }
         if (DateTimeOffset.Now - at.KickedAt > TimeSpan.FromMinutes(30))
-            return new("stuck", $"Nobody pressed Install on Minecraft for Windows in the Microsoft Store on {_kidName}'s PC. The Store has to be signed in with " +
-                $"{_kidName}'s Microsoft account (the one that has Minecraft): its sign-in is under the person icon at the top. Then press Try again.", Stage: "Stuck");
+            return new("stuck", $"Nobody pressed Install on Minecraft for Windows on {_kidName}'s PC. If it asked \"Do you own this game or app?\", press Sign in " +
+                "for the Xbox app on the PCs page and sign in there with the Microsoft account that owns Minecraft. Then press Try again.", Stage: "Stuck");
         return new("waiting", $"The Microsoft Store page for Minecraft for Windows was opened on {_kidName}'s screen at {at.KickedAt.Value:h:mm tt}. " +
             $"Pressing Install there once (signed in to the Store with {_kidName}'s Microsoft account) puts it on.", Stage: BedrockStore);
     }

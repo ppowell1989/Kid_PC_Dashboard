@@ -71,7 +71,13 @@ public partial class MainWindow : Window
         {
             _state = await _helper.GetAsync<ShellState>(new PipeRequest("state"));
             foreach (var n in _state?.Nudges ?? [])
-                if (_nudged.Add(n.Id)) { Launcher.RunNudge(n); _tidyUntil = DateTimeOffset.Now.AddMinutes(10); }   // Steam or Battle.net, started as him, so a game a parent approved installs by itself
+                if (_nudged.Add(n.Id))
+                {
+                    // Steam or Battle.net, started as him, so a game a parent approved installs by itself. Off the screen's
+                    // thread: starting a Store app can wait minutes, and the home screen must draw meanwhile.
+                    _ = Task.Run(() => Launcher.RunNudge(n));
+                    _tidyUntil = DateTimeOffset.Now.AddMinutes(10);
+                }
             TidyStoreWindows();
         }
         catch (Exception)
@@ -286,7 +292,19 @@ public partial class MainWindow : Window
         foreach (var g in notInstalled)
             CatalogueTiles.Children.Add(Tile($"{g.Title}\n{Caption(g)}", async () =>
             {
-                if (coming.TryGetValue(g.Id, out var words)) { StatusLine.Text = ComingText(g, words); return; }
+                if (coming.TryGetValue(g.Id, out var words))
+                {
+                    // Minecraft goes on only with one press at the PC (Install in the Store or the launcher). After 30 minutes
+                    // the helper calls it stuck and the tile said "needs Mom or Dad" with nothing open (Adam's and Barrett's
+                    // PCs, 2026-12-18): a tap opens the launcher (or its Store page) again, so the press can happen.
+                    if (g.Launcher == "minecraft" && Launcher.OpenStore("minecraft", "the Minecraft Launcher"))
+                    {
+                        StatusLine.Text = $"Opening Minecraft. Press {(g.LaunchRef.Equals("java", StringComparison.OrdinalIgnoreCase) ? "Play" : "Install")} there to get {g.Title}.";
+                        return;
+                    }
+                    StatusLine.Text = ComingText(g, words);
+                    return;
+                }
                 await InstallAsync(g);
             }, image: g.ImageUrl, small: true));
         ReadyPanel.Visibility = notInstalled.Count > 0 ? Visibility.Visible : Visibility.Collapsed;   // everything approved is on his PC already
@@ -484,7 +502,11 @@ public partial class MainWindow : Window
     private void CouldNotStart(string what, Exception ex)
     {
         StatusLine.Text = $"{what} couldn't start on this PC. A parent has been told.";
-        _ = TellParentsAsync($"{what} could not start: {ex.Message}");
+        // Plain words for the parents' alert; Windows' own text ("An error occurred trying to start process ...") stays out.
+        var code = ex is System.ComponentModel.Win32Exception w ? w.NativeErrorCode : ex.HResult;
+        _ = TellParentsAsync(ex is System.IO.FileNotFoundException
+            ? $"{what} isn't on the PC."
+            : $"{what} didn't open when {_state?.Rules?.Kid.Name ?? "he"} pressed it (Windows code 0x{code:X8}). Pressing it again usually works.");
     }
 
     private async Task TellParentsAsync(string detail)
