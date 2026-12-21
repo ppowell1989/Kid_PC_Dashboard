@@ -26,7 +26,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, BeforeValidator, Field
 
-from . import adguard, chat, lockdown, media, push, remote, consoles, discover, gamesearch, gmailapi, mailcodes, skylight, installs, purchases, retention, rules, steamlink, updates, xbox
+from . import adguard, chat, fix, lockdown, media, push, remote, consoles, discover, gamesearch, gmailapi, mailcodes, skylight, installs, purchases, retention, rules, steamlink, updates, xbox
 from .config import Kid, Settings, get_settings
 from .db import DB
 from .security import (SESSION_COOKIE, SESSION_SECONDS, current_device, current_extension, current_parent, livekit_admin_token, livekit_token,
@@ -469,6 +469,7 @@ def device_rules(kid: Kid = Depends(current_device), db: DB = Depends(get_db), s
         "points": skylight.offer(db, kid.id, rules.day_key(rules.local_now(settings.timezone)), st.lock_reason, st.minutes_to_stop),
         # Which programs may run in his account and whether the Steam store loads (lockdown.py)
         "lockdown": lockdown.lockdown_for(db, kid.id),
+        "fix": fix.access_for(db, kid.id)["on"],   # troubleshooting access: the PC asks for jobs while it is on
     }
 
 
@@ -1002,10 +1003,10 @@ def client_ip(request: Request) -> str:
     return h.get("cf-connecting-ip") or h.get("x-real-ip") or (request.client.host if request.client else "")
 
 
-@app.post("/api/parent/login")
-def parent_login(body: Login, request: Request, response: Response, settings: Settings = Depends(get_settings), db: DB = Depends(get_db)):
+def check_password(name: str, password: str, request: Request, settings: Settings, db: DB):
+    """The parent this name and password belong to, or a 401. Counts wrong tries; also used to confirm it's really them."""
     ip = client_ip(request)
-    key = (ip, body.name.strip().lower()[:60])
+    key = (ip, name.strip().lower()[:60])
     now_ts = time.time()
     recent = [t for t in _login_failures.get(key, []) if now_ts - t < LOGIN_WINDOW_SECONDS]
     outside = remote.came_from_outside(request, settings)
@@ -1015,8 +1016,8 @@ def parent_login(body: Login, request: Request, response: Response, settings: Se
     if len(recent) >= LOGIN_TRIES:
         wait = int((LOGIN_WINDOW_SECONDS - (now_ts - recent[0])) // 60) + 1
         raise HTTPException(429, f"Too many wrong passwords. Try again in {wait} minute{'' if wait == 1 else 's'}.")
-    p = next((p for p in settings.parents if p.name.lower() == body.name.strip().lower()), None)
-    if not p or not verify_password(body.password, p.password_hash):
+    p = next((p for p in settings.parents if p.name.lower() == name.strip().lower()), None)
+    if not p or not verify_password(password, p.password_hash):
         if len(_login_failures) > 5000:
             _login_failures.clear()   # never let a flood of made-up names grow this without limit
         _login_failures[key] = recent + [now_ts]
@@ -1024,7 +1025,13 @@ def parent_login(body: Login, request: Request, response: Response, settings: Se
             remote.outside_failure(db, settings)
         raise HTTPException(401, "wrong name or password")
     _login_failures.pop(key, None)
-    if outside:
+    return p
+
+
+@app.post("/api/parent/login")
+def parent_login(body: Login, request: Request, response: Response, settings: Settings = Depends(get_settings), db: DB = Depends(get_db)):
+    p = check_password(body.name, body.password, request, settings, db)
+    if remote.came_from_outside(request, settings):
         remote.outside_signin(db, settings, request, p.name)
     secure = os.environ.get("HUB_SECURE_COOKIE") == "1" or remote.over_https(request)
     response.set_cookie(SESSION_COOKIE, make_session(settings, p.name), max_age=SESSION_SECONDS,
@@ -1058,6 +1065,7 @@ def parent_overview(parent: str = Depends(current_parent), db: DB = Depends(get_
             "apps": db.q("SELECT app,state,detail,at FROM device_apps WHERE kid_id=? ORDER BY app", (kid.id,)),
             "auto_update": auto_update(db, kid.id),
             "lockdown": lockdown.lockdown_for(db, kid.id),
+            "fix": fix.access_for(db, kid.id),
             "signins": json.loads((db.one("SELECT value FROM kv WHERE key=?", (f"signins:{kid.id}",)) or {}).get("value") or "{}"),
             "installs": install_counts(installs_for(db, settings, kid, rules.local_now(settings.timezone))),
             "flagged_today": db.one("SELECT COUNT(*) n FROM searches WHERE kid_id=? AND flagged=1 AND at >= ?",
@@ -2825,3 +2833,4 @@ def parent_mail_show(mid: int, parent: str = Depends(current_parent), db: DB = D
 from . import portal  # noqa: E402  (the new dashboard pages' endpoints; imports this module)
 app.include_router(portal.router)
 app.include_router(lockdown.router)
+app.include_router(fix.router)

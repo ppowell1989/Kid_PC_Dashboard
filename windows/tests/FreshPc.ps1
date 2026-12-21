@@ -174,6 +174,33 @@ if ($ok -eq "exit 0") {
 $act = Invoke-RestMethod "$hub/api/parent/kids/$KidUser/activity" -WebSession $s
 Check "activity says the allow-list was switched" ($act.events | Where-Object { $_.kind -eq "app_control" })
 
+# ------------------------------------------------------------------ troubleshooting access, through the installed service
+function Fix($who, $script, $timeout = 60) {
+  $b = @{ who = $who; why = "CI check"; script = $script; timeout = $timeout } | ConvertTo-Json
+  $id = (Invoke-RestMethod "$hub/api/fix/$KidUser/run" -Method Post -WebSession $s -ContentType application/json -Body $b).id
+  for ($i = 0; $i -lt 4; $i++) { $j = Invoke-RestMethod "$hub/api/fix/jobs/${id}?wait=30" -WebSession $s; if ($j.state -notin "pending", "running") { break } }
+  return $j
+}
+$refused = try { Fix "admin" "whoami"; $false } catch { $_.Exception.Response.StatusCode.value__ -eq 409 }
+Check "troubleshooting is off until a parent turns it on" $refused
+Invoke-RestMethod "$hub/api/parent/kids/$KidUser/fix" -Method Put -WebSession $s -ContentType application/json -Body '{"on":true,"password":"pw"}' | Out-Null
+$j = Fix "admin" "whoami; 'caf' + [char]0xe9; Write-Error 'a problem'; exit 3"
+Check "a troubleshooting command runs as SYSTEM; output, errors and exit code come back" `
+  ($j.output -match "nt authority\\system" -and $j.output -match "caf$([char]0xe9)" -and $j.output -match "a problem" -and $j.exit_code -eq 3 -and $j.state -eq "failed") ($j | ConvertTo-Json)
+$j = Fix "admin" "'x' * 300000; 'the end'"
+Check "long output keeps its end" ($j.state -eq "done" -and $j.output -match "left out" -and $j.output.EndsWith("the end")) "$($j.state) $($j.output.Length)"
+$j = Fix "admin" "'started'; Start-Sleep 300" 5
+Check "a command that hangs is stopped at its time limit" ($j.state -eq "failed" -and $j.output -match "started" -and $j.output -match "stopped after 5 seconds") ($j | ConvertTo-Json)
+$sw = [Diagnostics.Stopwatch]::StartNew()
+$j = Fix "admin" "Start-Process ping.exe '-n 60 127.0.0.1' -NoNewWindow; 'left it running'"
+Check "a program left running doesn't hold up the answer" ($j.state -eq "done" -and $j.output -match "left it running" -and $sw.Elapsed.TotalSeconds -lt 45) ($j | ConvertTo-Json)
+$j = Fix "screen" ""
+Check "a screen picture with the kid not signed in says so" ($j.state -eq "failed" -and $j.output -match "Nobody is signed in as $KidUser") ($j | ConvertTo-Json)
+Invoke-RestMethod "$hub/api/parent/kids/$KidUser/fix" -Method Put -WebSession $s -ContentType application/json -Body '{"on":false}' | Out-Null
+$off = try { Fix "admin" "whoami"; $false } catch { $_.Exception.Response.StatusCode.value__ -eq 409 }
+Check "troubleshooting off again: nothing runs" $off
+Check "what it printed is not left on the PC" (@(Get-ChildItem "$env:ProgramData\KidsPc\fix" -File).Count -le 1)
+
 Get-Content "$work\hub.err.log" -Tail 20 -ErrorAction SilentlyContinue
 $hubProc | Stop-Process -Force -ErrorAction SilentlyContinue
 if ($fail) { Write-Host "$fail check(s) failed" -ForegroundColor Red; exit 1 }

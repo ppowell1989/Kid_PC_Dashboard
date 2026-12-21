@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .db import DB
+from .fix import PICTURE_DAYS
 
 log = logging.getLogger("hub.retention")
 
@@ -54,7 +55,8 @@ _SQL = {
     "visits":   ["DELETE FROM visits WHERE at < ?{kid}"],
     "searches": ["DELETE FROM searches WHERE at < ?{kid}"],
     "activity": ["DELETE FROM events WHERE at < ?{kid}",
-                 "DELETE FROM commands WHERE state != 'pending' AND created_at < ?{kid}"],
+                 "DELETE FROM commands WHERE state != 'pending' AND created_at < ?{kid}",
+                 "DELETE FROM fix_jobs WHERE state NOT IN ('pending','running') AND created_at < ?{kid}"],
     "requests": ["DELETE FROM requests WHERE state != 'pending' AND COALESCE(NULLIF(decided_at,''), created_at) < ?{kid}"],
     "invites":  ["DELETE FROM invites WHERE revoked=1 AND COALESCE(NULLIF(revoked_at,''), created_at) < ?{kid}"],
     "chat":     ["DELETE FROM chat WHERE at < ?"],   # all conversations; pictures go with their messages (below)
@@ -91,6 +93,8 @@ def sweep_pictures(db: DB) -> int:
 
 
 def prune(db: DB, now: datetime) -> dict[str, int]:
+    db.x("UPDATE fix_jobs SET picture=NULL WHERE picture IS NOT NULL AND created_at < datetime(?, ?)",
+         (now.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"), f"-{PICTURE_DAYS} days"))
     out = {}
     for kind, days in get(db).items():
         if days > 0:

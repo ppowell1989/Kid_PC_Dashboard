@@ -45,6 +45,12 @@ jobs:
             elseif ($r.error -or $r.errors -gt 0) { throw "$k failed: $($r.error) errors=$($r.errors)" }
           }
           exit 0   # the gpu worker's own exit code (2, no NVIDIA library) is expected here
+      - name: The picture of the screen for troubleshooting access is a real JPEG
+        if: matrix.rid == 'win-x64'
+        shell: cmd
+        run: |
+          windows\publish\win-x64\Helper\KidsPcHelper.exe screen > "%RUNNER_TEMP%\screen.jpg"
+          python -c "import sys;b=open(sys.argv[1],'rb').read();print(len(b),b[:80]);sys.exit(not(b[:2]==b'\xff\xd8' and b[-2:]==b'\xff\xd9' and len(b)>2000))" "%RUNNER_TEMP%\screen.jpg"
       - name: Bundle with setup scripts
         shell: pwsh
         run: |

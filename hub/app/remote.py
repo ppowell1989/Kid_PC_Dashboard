@@ -36,8 +36,8 @@ SWITCHABLE = ("lan_only", "parents")
 
 # Paths a parent away from home needs: the dashboard page, its scripts and styles, its API, and the app's
 # "does this address answer" check. Everything else (/api/device, /api/setup, /setup, /api/ext…) stays home-only.
-PARENT_PREFIXES = ("/api/parent/", "/static/")
-PARENT_EXACT = ("/", "/healthz")
+PARENT_PREFIXES = ("/api/parent/", "/static/", "/api/fix/")   # /api/fix: from outside only with the troubleshooting key (fix.py)
+PARENT_EXACT = ("/", "/healthz", "/api/fix")
 
 IP_TRIES = 12                    # wrong passwords from one outside address in LOGIN_WINDOW, whatever names are tried
 OUTSIDE_TRIES_PER_HOUR = 30      # wrong passwords from all outside addresses together before outside sign-in pauses

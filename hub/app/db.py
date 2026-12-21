@@ -93,6 +93,23 @@ CREATE TABLE IF NOT EXISTS commands (       -- one-off actions a parent sends to
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     done_at    TEXT DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS fix_jobs (       -- troubleshooting commands run on a kid's PC, and what came back (fix.py)
+    id         INTEGER PRIMARY KEY,
+    kid_id     TEXT NOT NULL,
+    who        TEXT NOT NULL,              -- admin / kid / screen
+    script     TEXT DEFAULT '',
+    why        TEXT NOT NULL,
+    timeout    INTEGER NOT NULL DEFAULT 60,
+    computer   TEXT DEFAULT '',            -- which PC it is for; '' until one takes it
+    state      TEXT NOT NULL DEFAULT 'pending',   -- pending / running / done / failed / cancelled
+    output     TEXT DEFAULT '',
+    exit_code  INTEGER,
+    picture    BLOB,                       -- JPEG of his screen, kept a day
+    by         TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    started_at TEXT DEFAULT '',
+    done_at    TEXT DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS events (         -- things the PC reports: game stopped, unapproved game, app installed
     id     INTEGER PRIMARY KEY,
     kid_id TEXT NOT NULL,
