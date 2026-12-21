@@ -51,6 +51,13 @@ filter, not Chrome's allow-list), and Steam friends chat works. The robust fix f
 child account** for each kid, with Store, Community and Chat turned off in the family's parental controls.
 That needs a parent to set it up on store.steampowered.com/account/familymanagement.
 
+## Games that ask for administrator rights (`RunAsKid.cs`)
+
+Marvel Rivals' launcher demands an administrator. With a parent's password it runs as the parent while Steam runs as
+the kid, and the game stops at "Failed to initialize Steam". The helper sets such a game's own programs to
+`RunAsInvoker` in the kid's registry, so they run with his ordinary rights and ask for no password. Only the games
+listed in that file; add a game's Steam id there if another one asks. "Check the PC" shows it under `run_as_kid`.
+
 ## 3. The kid screen stays up (`ShellWatchdog.cs`, `KidLockdown.cs`, the shell itself)
 
 - The helper checks every 2 seconds (on its own loop, so a slow hub can't delay it). If the kid screen is gone,

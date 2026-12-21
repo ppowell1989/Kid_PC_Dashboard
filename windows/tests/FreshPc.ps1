@@ -159,6 +159,39 @@ else {
   Check "a program from a folder he can write is refused" ($r -like "refused*") $r
 }
 
+# ------------------------------------------------------------------ a game that asks for administrator rights (Marvel Rivals)
+# Its start program demands an administrator, which would run it as the parent while Steam runs as the kid. The helper
+# sets it to run as the kid. A stand-in with the same demand, name and Steam record; nothing of the real game.
+$apps = "${env:ProgramFiles(x86)}\Steam\steamapps"
+$game = "$apps\common\MarvelRivals"
+New-Item -ItemType Directory $game -Force | Out-Null
+'class P { static int Main() { return 7; } }' | Set-Content "$work\p.cs"
+'<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0"><trustInfo xmlns="urn:schemas-microsoft-com:asm.v3"><security><requestedPrivileges><requestedExecutionLevel level="requireAdministrator" uiAccess="false"/></requestedPrivileges></security></trustInfo></assembly>' | Set-Content "$work\p.manifest"
+$launcher = "$game\MarvelRivals_Launcher.exe"
+& "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo "/out:$launcher" "/win32manifest:$work\p.manifest" "$work\p.cs" | Out-Host
+# Start it the way Steam does (as the kid, from a program of his). 7 = it ran; 740 = Windows wants an administrator.
+$start = "try { `$i = New-Object Diagnostics.ProcessStartInfo '$launcher'; `$i.UseShellExecute = `$false; `$p = [Diagnostics.Process]::Start(`$i); `$p.WaitForExit(); exit `$p.ExitCode } catch { exit `$_.Exception.GetBaseException().NativeErrorCode }"
+$enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($start))
+function StartGameAsKid {
+  $p = Start-Process powershell.exe -ArgumentList "-NoProfile -NonInteractive -EncodedCommand $enc" -Credential $cred -LoadUserProfile -WorkingDirectory "C:\Users\Public" -WindowStyle Hidden -PassThru
+  if (-not $p.WaitForExit(60000)) { $p | Stop-Process -Force; return "timed out" }
+  return $p.ExitCode
+}
+if ($ok -eq "exit 0") {
+  $before = StartGameAsKid
+  Check "before: Windows wants an administrator for the game" ($before -eq 740) $before
+  # Only now does the helper learn the game is installed. His registry is there while a program of his runs.
+  $stay = Start-Process powershell.exe -ArgumentList "-NoProfile -Command Start-Sleep 300" -Credential $cred -LoadUserProfile -WorkingDirectory "C:\Users\Public" -WindowStyle Hidden -PassThru
+  "`"AppState`"`n{`n`t`"appid`"`t`t`"2767030`"`n`t`"name`"`t`t`"Marvel Rivals`"`n`t`"StateFlags`"`t`t`"4`"`n`t`"installdir`"`t`t`"MarvelRivals`"`n}" | Set-Content "$apps\appmanifest_2767030.acf"
+  $layers = "Registry::HKEY_USERS\$($acct.SID.Value)\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers"
+  $layer = $null
+  for ($i = 0; $i -lt 24; $i++) { $layer = (Get-ItemProperty $layers -ErrorAction SilentlyContinue).$launcher; if ($layer) { break }; Start-Sleep 5 }
+  Check "the helper sets the game to run as the kid" ($layer -match "RunAsInvoker") $layer
+  $after = StartGameAsKid
+  Check "after: the game starts as the kid, no administrator needed" ($after -eq 7) $after
+  $stay | Stop-Process -Force -ErrorAction SilentlyContinue
+}
+
 # A parent switches both off on the dashboard: the rules come off the PC again.
 Invoke-RestMethod "$hub/api/parent/kids/$KidUser/lockdown" -Method Put -WebSession $s -ContentType application/json -Body '{"app_control":false,"steam_store":true}' | Out-Null
 for ($i = 0; $i -lt 18; $i++) { if (-not (Test-Path $safer) -and -not ((Get-Content $hostsFile -Raw) -match "steampowered")) { break }; Start-Sleep 5 }
