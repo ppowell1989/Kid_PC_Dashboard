@@ -48,12 +48,16 @@ public partial class MainWindow
         double tx = w * 0.86, ty = h * 0.95;
         Add(Glow(tx, ty - tall * 0.5, tall * 1.5, "#FFD98A", 0.30));
         Pine(tx, ty, tall, "#1E7A4C", snow: false);
-        for (var i = 0; i < 26; i++)
+        // Lights in rows that follow the tree's slope: two at the top, one more each row down.
+        for (var row = 0; row < 7; row++)
         {
-            // Lights in rows that follow the tree's slope.
-            var row = 0.20 + 0.68 * ((i % 7 + 0.5) / 7);
-            var across = (rnd.NextDouble() - 0.5) * tall * 0.52 * row;
-            Bulb(tx + across, ty - tall * 0.10 - tall * 0.86 * (1 - row), 13, Bulbs[i % Bulbs.Length], rnd);
+            var count = row + 2;
+            var half = tall * (0.05 + row * 0.032);
+            for (var i = 0; i < count; i++)
+            {
+                var across = -half + 2 * half * i / (count - 1);
+                Bulb(tx + across, ty - tall * (0.82 - row * 0.105) + (rnd.NextDouble() - 0.5) * 14, 13, Bulbs[(row * 2 + i) % Bulbs.Length], rnd);
+            }
         }
         var top = Sparkle(74, Hex("#FFD23F"));
         Place(top, tx - 37, ty - tall - 34);

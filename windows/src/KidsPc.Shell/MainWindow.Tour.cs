@@ -81,7 +81,7 @@ public partial class MainWindow
         if (brothers.Count > 0)
             steps.Add(new("family", $"See what {bro} is doing".Replace(" and ", " or "),
                 "When he's in a game you have too, press Join to jump into the same game."
-                + (rules.FamilyVoice ? " Press Talk to talk to each other while you play." : ""), () => [FamilyCards]));
+                + (rules.FamilyVoice ? " Press Talk to talk to each other while you play." : ""), () => FamilyCards.Children.OfType<FrameworkElement>()));
         steps.Add(new("time", "Your time for today",
             $"Playing games and using the web uses it up. Looking around in here doesn't. When {rules.WarningMinutes} minutes are left you get a warning, so save your game. "
             + "Need longer? Press Ask for more time and Mom or Dad will see it.", () => [TimeCard, AskTimeButton]));
@@ -98,7 +98,7 @@ public partial class MainWindow
             OnTry: () => OpenThemes(this, new RoutedEventArgs())));
         steps.Add(new("bar", "The bar at the bottom",
             "Home brings you back here from any game. Sound changes the volume and your headset. If something freezes, press Help, or hold Ctrl and Shift and press Esc. "
-            + "When you're done for the day, press Power up here.", () => [PowerButton]));
+            + "When you're done for the day, press Power at the top.", () => [PowerButton]));
         steps.Add(new("picks", "", ""));
         return steps;
     }
