@@ -5,7 +5,7 @@ using KidsPc.Shared;
 namespace KidsPc.Helper;
 
 /// <summary>Carries out one-off commands from the dashboard and reports the result back.</summary>
-public sealed class CommandRunner(HttpClient http, DeviceConfig cfg, StateCache cache, AppInstaller apps, Updater updater, GameDeployer deployer, Diagnostics diagnostics, DriverUpdater drivers, HardwareTest hwtest, ILogger<CommandRunner> log)
+public sealed class CommandRunner(HttpClient http, DeviceConfig cfg, StateCache cache, AppInstaller apps, Updater updater, GameDeployer deployer, Diagnostics diagnostics, DriverUpdater drivers, HardwareTest hwtest, AddOns addons, ILogger<CommandRunner> log)
 {
     private readonly Dictionary<int, (bool Ok, string Result)> _done = [];   // ran, but the hub may not know yet
 
@@ -53,6 +53,9 @@ public sealed class CommandRunner(HttpClient http, DeviceConfig cfg, StateCache 
                     var minutes = int.TryParse(c.Arg, out var m) && m is > 0 and <= 120 ? m : 30;
                     DesktopMode.Start(TimeSpan.FromMinutes(minutes));
                     return (true, $"he's signed out now; his next sign-in gets the Windows desktop for {minutes} minutes");
+                case "curseforge":    // a parent's "Open CurseForge", for WoW add-ons: arg = minutes (default 30), or "off"
+                    if (c.Arg == "off") return (true, addons.Stop() ? "CurseForge closes now" : "it wasn't open");
+                    return addons.Start(TimeSpan.FromMinutes(int.TryParse(c.Arg, out var cf) && cf is > 0 and <= 120 ? cf : 30), Sessions.KidIsAtConsole(cfg.KidUser));
                 case "install_app" when c.Arg == "kidspc":      // the shell and helper themselves: "Install now" on the dashboard
                     return (true, updater.InstallNow(c.CreatedBy));
                 case "hwtest":         // the overnight hardware test: arg quick / full / long

@@ -120,6 +120,12 @@ public sealed partial class GameLibrary(DeviceConfig cfg, ILogger<GameLibrary> l
     public string? BattleNetFolder(string code) =>
         BattleNetFolders.TryGetValue(code, out var f) ? Path.Combine(cfg.BattleNetGamesRoot, f) : null;
 
+    /// <summary>The World of Warcraft versions on this PC, one folder each (they keep their add-ons apart).</summary>
+    public List<string> WarcraftFolders() => AllWarcraftFolders().Where(Directory.Exists).ToList();
+
+    public IEnumerable<string> AllWarcraftFolders() =>
+        BattleNetFolders.Where(kv => kv.Key.StartsWith("WoW", StringComparison.OrdinalIgnoreCase)).Select(kv => Path.Combine(cfg.BattleNetGamesRoot, kv.Value));
+
     public string SteamApps => Path.Combine(cfg.SteamPath, "steamapps");
 
     // ------------------------------------------------------------------ Epic
@@ -321,6 +327,7 @@ public sealed partial class GameLibrary(DeviceConfig cfg, ILogger<GameLibrary> l
     {
         var steam = SteamInstalls();
         var epic = EpicInstalls();
+        CurseForge.Profile = KidProfile();
         var approved = rules?.Games ?? [];
         var found = new List<GameProcess>();
 
@@ -364,6 +371,12 @@ public sealed partial class GameLibrary(DeviceConfig cfg, ILogger<GameLibrary> l
             }
             var direct = approved.FirstOrDefault(g => g.Launcher == "direct" && g.LaunchRef.Equals(path, StringComparison.OrdinalIgnoreCase));
             if (direct is not null) { found.Add(new(pid, path, "direct", null, direct)); continue; }
+            if (CurseForge.Owns(path))
+            {
+                // A parent's tool (AddOns): not play, and closed unless a parent opened it.
+                if (!AddOns.Open) found.Add(new(pid, path, "curseforge", null, null));
+                continue;
+            }
             if (Path.GetFileName(path).Equals("chrome.exe", StringComparison.OrdinalIgnoreCase))
                 found.Add(new(pid, path, "chrome", null, null));
             else if (OtherBrowsers.Contains(Path.GetFileName(path)))
@@ -375,11 +388,11 @@ public sealed partial class GameLibrary(DeviceConfig cfg, ILogger<GameLibrary> l
             next:;
         }
 
-        var game = found.FirstOrDefault(p => p.Kind is not ("chrome" or "browser" or "tool" or "blocked"));
+        var game = found.FirstOrDefault(p => p.Kind is not ("chrome" or "browser" or "tool" or "blocked" or "curseforge"));
         var title = game?.Approved?.Title
                     ?? game?.Name
                     ?? (game?.SteamAppId is { } id ? steam.Values.FirstOrDefault(v => v.AppId == id).Name : null)
                     ?? (found.Any(p => p.Kind == "chrome") ? "Chrome" : "");
-        return new Activity(title ?? "", found.Any(p => p.Kind is not ("tool" or "blocked")), found, game?.Approved?.Id);
+        return new Activity(title ?? "", found.Any(p => p.Kind is not ("tool" or "blocked" or "curseforge")), found, game?.Approved?.Id);
     }
 }

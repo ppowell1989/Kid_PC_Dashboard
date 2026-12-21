@@ -146,11 +146,15 @@ public sealed class AppControl(DeviceConfig cfg, GameLibrary library, EventQueue
             roots.Add(Path.Combine(Minecraft.GameDir(profile), "runtime"));
             roots.Add(Path.Combine(profile, @"AppData\Local\Packages\Microsoft.4297127D64EC6_8wekyb3d8bbwe\LocalCache\Local\runtime"));
         }
+        // CurseForge installs into his own folder. Always on the list, because a running program keeps the rules it
+        // started with; the helper closes anything from that folder unless a parent has CurseForge open (AddOns).
+        CurseForge.Profile = library.KidProfile();
+        roots.Add(CurseForge.Folder);
         // A game a parent added as a program on this PC ("direct") runs from its own folder.
         foreach (var g in rules.Games.Where(g => g.Launcher == "direct" && Path.IsPathFullyQualified(g.LaunchRef)))
             if (Path.GetDirectoryName(g.LaunchRef) is { Length: > 3 } dir) roots.Add(dir);
 
-        var files = new List<string> { Path.Combine(DeviceConfig.Dir, "downloads", "EpicGamesLauncherSetup-x86_64.exe") };
+        var files = new List<string> { Path.Combine(DeviceConfig.Dir, "downloads", "EpicGamesLauncherSetup-x86_64.exe"), CurseForgeSetup.SetupFile };
         foreach (var a in lockdown.Allowed ?? [])
         {
             if (string.IsNullOrWhiteSpace(a) || !Path.IsPathFullyQualified(a) || a.Length < 4) continue;   // never a whole drive
@@ -158,7 +162,9 @@ public sealed class AppControl(DeviceConfig cfg, GameLibrary library, EventQueue
             if (p.EndsWith('\\') || Directory.Exists(p)) roots.Add(p);
             else files.Add(p);
         }
-        var denied = WritableInsideWindows.Select(w => Path.Combine(Win, w)).ToArray();
+        // The WoW add-on folders are his to write to (AddOns), so no program may start from them.
+        var denied = WritableInsideWindows.Select(w => Path.Combine(Win, w))
+            .Concat(library.AllWarcraftFolders().Select(g => Path.Combine(g, "Interface", "AddOns"))).ToArray();
         return new(true,
             roots.Where(r => !string.IsNullOrWhiteSpace(r)).Select(r => Path.GetFullPath(r).TrimEnd('\\')).Distinct(StringComparer.OrdinalIgnoreCase).Order().ToArray(),
             files.Distinct(StringComparer.OrdinalIgnoreCase).Order().ToArray(), denied);
@@ -272,7 +278,9 @@ public sealed class AppControl(DeviceConfig cfg, GameLibrary library, EventQueue
                 newest = Math.Max(newest, id);
                 if (_lastRecord < 0 || !kidHere) continue;
                 if (e.ProviderName?.Contains("SoftwareRestriction", StringComparison.OrdinalIgnoreCase) != true) continue;
-                if (e.Properties.Count > 0 && e.Properties[0].Value is string path && path.Length > 3) found.Add(path);
+                if (e.Properties.Count > 0 && e.Properties[0].Value is string path && path.Length > 3
+                    && !CurseForge.Owns(path))   // CurseForge trying to update itself: the helper does that
+                    found.Add(path);
             }
             _lastRecord = Math.Max(newest, 0);
             foreach (var path in found.Distinct(StringComparer.OrdinalIgnoreCase)) Tell(path, "refused by Windows");

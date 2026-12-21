@@ -132,6 +132,10 @@ public static class Launcher
                 case "battlenet_signin" when File.Exists(BattleNet):
                     Process.Start(new ProcessStartInfo(BattleNet) { UseShellExecute = false })?.Dispose();
                     break;
+                case "curseforge_start" when CurseForge.Installed:
+                    // A parent's Open CurseForge button, for World of Warcraft add-ons.
+                    Process.Start(new ProcessStartInfo(CurseForge.Exe) { UseShellExecute = false, WorkingDirectory = CurseForge.Folder })?.Dispose();
+                    break;
                 case "epic_start" when Epic.LauncherInstalled:
                     // The Epic app on his screen, so a grown-up can sign in to it (its windows stay up while it needs that).
                     Process.Start(new ProcessStartInfo(Epic.LauncherExe) { UseShellExecute = false })?.Dispose();
