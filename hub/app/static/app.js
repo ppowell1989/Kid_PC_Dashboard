@@ -642,7 +642,7 @@ $("#gameMax").onchange = () => { renderGameHits(); gameNote(); };
 // along it is, and the one thing to do when it's stuck. The hub writes the words (installs.py).
 // Store apps a parent can open the sign-in of from the PCs page, and which account to use there.
 const SIGNIN_STORES = { steam: "his Steam account (a Steam Family child account is best)", battlenet: "a Blizzard account", epic: "his own Epic account", minecraft: "his Microsoft account (the one that has Minecraft)" };
-const APP_NAME = { steam: "Steam", battlenet: "Battle.net", epic: "Epic Games", minecraft: "Minecraft Launcher", gamingservices: "Xbox Gaming Services", xbox: "Xbox app", chrome: "Chrome" };
+const APP_NAME = { steam: "Steam", battlenet: "Battle.net", epic: "Epic Games", minecraft: "Minecraft Launcher", gamingservices: "Xbox Gaming Services", xbox: "Xbox app", curseforge: "CurseForge", chrome: "Chrome" };
 let pcTimer = 0;
 // The hub itself: which version it runs and whether it keeps itself up to date (deploy/hub-autoupdate.sh).
 function hubCard(h) {
@@ -805,6 +805,7 @@ async function loadPcs() {
     const controls = hasPc && k.online ? `<h3>Controls</h3><ul class="list">
         ${pcRow("ok", "Power", "Shows a 1-minute warning first", `<button class="ghost small" data-cmd="restart" data-kid="${p.id}">Restart</button><button class="ghost small" data-cmd="shutdown" data-kid="${p.id}">Shut down</button>`)}
         ${pcRow("ok", "Windows desktop", "For signing in to the Microsoft Store or Xbox app", `<button class="ghost small" data-desktop="${p.id}" data-arg="30">30 min</button><button class="ghost small" data-desktop="${p.id}" data-arg="off">End</button>`)}
+        ${k.warcraft ? pcRow("ok", "World of Warcraft add-ons", "Opens CurseForge on his screen", `<button class="ghost small" data-curseforge="${p.id}" data-arg="30">30 min</button><button class="ghost small" data-curseforge="${p.id}" data-arg="off">End</button>`) : ""}
       </ul>` : "";
     const worst = (list) => list.some((r) => r.tone === "bad") ? "bad" : list.some((r) => r.attn) ? "needs" : "ok";
     const count = (list) => { const n = list.filter((r) => r.attn).length; return n ? `${n} need${n === 1 ? "s" : ""} you` : ""; };
@@ -877,6 +878,14 @@ async function loadPcs() {
       : `${name} is signed out now, and his kid screen comes back when he signs in.`;
     if (!await sheet({ title: on ? `Windows desktop on ${name}'s PC?` : `End the Windows desktop on ${name}'s PC?`, text, ok: on ? "Sign out and switch" : "End it" })) return;
     await api(`/api/parent/kids/${b.dataset.desktop}/commands`, { method: "POST", body: { kind: "desktop", arg: b.dataset.arg } });
+  }));
+  root.querySelectorAll("[data-curseforge]").forEach((b) => (b.onclick = async () => {
+    const name = kidName(b.dataset.curseforge), on = b.dataset.arg !== "off";
+    const text = on
+      ? `CurseForge opens on ${name}'s screen for 30 minutes, so you can add, update or remove add-ons at his PC. The first time, it's installed first and opens by itself a few minutes later (if nothing opens, restart the PC once and try again). If it doesn't list his game, add the game's folder by hand in its World of Warcraft settings (WoW Forever is C:\\Program Files (x86)\\World of Warcraft\\_forever_). If the game is running, type /reload in it afterwards. When the time is up CurseForge closes and the add-ons stay. ${name} can't open it himself.`
+      : `CurseForge closes on ${name}'s PC. The add-ons stay in the game.`;
+    if (!await sheet({ title: on ? `Open CurseForge on ${name}'s PC?` : `Close CurseForge on ${name}'s PC?`, text, ok: on ? "Open it" : "Close it" })) return;
+    try { await api(`/api/parent/kids/${b.dataset.curseforge}/commands`, { method: "POST", body: { kind: "curseforge", arg: b.dataset.arg } }); b.textContent = "Sent"; } catch (err) { oops(err); }
   }));
   root.querySelectorAll("[data-opensignin]").forEach((b) => (b.onclick = async () => {
     const name = kidName(b.dataset.kid), store = APP_NAME[b.dataset.opensignin];

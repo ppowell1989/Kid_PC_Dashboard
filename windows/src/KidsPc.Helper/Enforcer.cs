@@ -27,6 +27,7 @@ public sealed class Enforcer(EventQueue events, AppControl apps, DefaultApps def
                 : p.Kind == "browser" ? "only Chrome is allowed"
                 : p.Kind == "tool" && !DesktopMode.AllowsTool(p.Path) ? "not for the kid's account"
                 : p.Kind == "blocked" ? "not on the allow-list"
+                : p.Kind == "curseforge" ? "only while a parent has it open"
                 : null;
             if (reason is null) continue;
             Kill(p, reason);
@@ -39,6 +40,7 @@ public sealed class Enforcer(EventQueue events, AppControl apps, DefaultApps def
         {
             using var proc = Process.GetProcessById(p.Pid);
             proc.Kill(entireProcessTree: true);
+            if (p.Kind == "curseforge") { log.LogInformation("closed CurseForge ({Reason})", reason); return; }   // its time is up: nothing he did
             if (p.Kind == "blocked") { apps.Tell(p.Path, "closed"); return; }
             if (p.Kind == "tool")
             {

@@ -87,6 +87,15 @@ public sealed class AppInstaller(DeviceConfig cfg, EventQueue events, ILogger<Ap
             ByHand: "",
             Custom: l => XboxAppSetup.InstallAsync(l),
             IsInstalled: XboxApp.OnPc),
+        // The CurseForge app, for World of Warcraft add-ons. Only when a parent asks for it (AddOns).
+        ["curseforge"] = new("curseforge",
+            () => CurseForge.Exe,
+            () => "",
+            "",
+            _ => throw new InvalidOperationException("installed by CurseForgeSetup"),
+            ByHand: "",
+            Custom: l => CurseForgeSetup.BringUpToDateAsync(cfg, l),
+            IsInstalled: () => CurseForge.Installed),
         // Xbox Gaming Services, for Minecraft for Windows (Bedrock). Only the Store has it, so there is nothing to download
         // here: GamingServicesSetup asks winget's Store source, then winget repair, then the Store's install service.
         ["gamingservices"] = new("gamingservices",
