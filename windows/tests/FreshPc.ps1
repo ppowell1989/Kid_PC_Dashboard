@@ -169,11 +169,13 @@ New-Item -ItemType Directory $game -Force | Out-Null
 '<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0"><trustInfo xmlns="urn:schemas-microsoft-com:asm.v3"><security><requestedPrivileges><requestedExecutionLevel level="requireAdministrator" uiAccess="false"/></requestedPrivileges></security></trustInfo></assembly>' | Set-Content "$work\p.manifest"
 $launcher = "$game\MarvelRivals_Launcher.exe"
 & "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo "/out:$launcher" "/win32manifest:$work\p.manifest" "$work\p.cs" | Out-Host
-# Start it the way Steam does (as the kid, from a program of his). 7 = it ran; 740 = Windows wants an administrator.
-$start = "try { `$i = New-Object Diagnostics.ProcessStartInfo '$launcher'; `$i.UseShellExecute = `$false; `$p = [Diagnostics.Process]::Start(`$i); `$p.WaitForExit(); exit `$p.ExitCode } catch { exit `$_.Exception.GetBaseException().NativeErrorCode }"
-$enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($start))
+# Start it the way Steam does: as the kid, from a program of his. 7 = it ran; 740 = Windows wants an administrator.
+# (A small program, not PowerShell: the allow-list puts PowerShell in its restricted mode, which can't do this.)
+$starter = "$game\Starter.exe"
+"class S { static int Main() { try { var i = new System.Diagnostics.ProcessStartInfo(@`"$launcher`"); i.UseShellExecute = false; using (var p = System.Diagnostics.Process.Start(i)) { p.WaitForExit(); return p.ExitCode; } } catch (System.ComponentModel.Win32Exception e) { return e.NativeErrorCode; } } }" | Set-Content "$work\s.cs"
+& "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo "/out:$starter" "$work\s.cs" | Out-Host
 function StartGameAsKid {
-  $p = Start-Process powershell.exe -ArgumentList "-NoProfile -NonInteractive -EncodedCommand $enc" -Credential $cred -LoadUserProfile -WorkingDirectory "C:\Users\Public" -WindowStyle Hidden -PassThru
+  $p = Start-Process $starter -Credential $cred -LoadUserProfile -WorkingDirectory "C:\Users\Public" -WindowStyle Hidden -PassThru
   if (-not $p.WaitForExit(60000)) { $p | Stop-Process -Force; return "timed out" }
   return $p.ExitCode
 }
