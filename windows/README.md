@@ -53,6 +53,7 @@ compile fixes on first build.
 
 - Game Pass: installed detection and the Microsoft account sign-in are not wired (`game_pass_enabled` is off by default).
 - Battle.net: game folder table in `GameLibrary.cs` covers a few titles; extend as you approve more.
+- Welcome tour (`MainWindow.Tour.cs`): opens by itself once per kid from December 25 to January 1 with a Christmas splash, and any day from Help > "Show me around again".
 - Lockdown (program allow-list, Steam store, kid screen watchdog): see `docs/LOCKDOWN.md` for what it covers and what it does not.
 - Kill events are logged on the PC but not yet reported to the hub dashboard.
 - Game art on tiles (catalogue has an `image_url` field; tiles show titles only).

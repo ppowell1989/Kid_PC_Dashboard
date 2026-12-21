@@ -174,6 +174,7 @@ public partial class MainWindow : Window
         BuildHomeTiles(rules);
         BuildFamily(rules);
         BuildCatalogue(rules);
+        MaybeStartTour(rules);
     }
 
     private DateTimeOffset? _graceTold;
