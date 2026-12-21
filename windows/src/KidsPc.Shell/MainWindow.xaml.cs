@@ -58,7 +58,11 @@ public partial class MainWindow : Window
         try
         {
             if (busy && !hisOwn) StrayWindows.Tidy(signIn);
-            else StrayWindows.ShowAgain(signIn);
+            else
+            {
+                StrayWindows.ShowAgain(signIn);
+                StrayWindows.MarkInUse();   // also while nothing installs: what he has open now must survive the next install
+            }
         }
         catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"tidy failed: {ex.Message}"); }
     }

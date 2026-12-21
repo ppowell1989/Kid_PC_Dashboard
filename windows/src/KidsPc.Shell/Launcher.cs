@@ -127,17 +127,21 @@ public static class Launcher
                     break;
                 case "steam_signin" when File.Exists(Steam):
                     // A parent's Sign in button: Steam in the foreground, which shows its sign-in when signed out.
+                    BringBack("steam");
                     Process.Start(new ProcessStartInfo(Steam) { UseShellExecute = false })?.Dispose();
                     break;
                 case "battlenet_signin" when File.Exists(BattleNet):
+                    BringBack("battlenet");
                     Process.Start(new ProcessStartInfo(BattleNet) { UseShellExecute = false })?.Dispose();
                     break;
                 case "epic_start" when Epic.LauncherInstalled:
-                    // The Epic app on his screen, so a grown-up can sign in to it (its windows stay up while it needs that).
+                    // The Epic app on his screen, so a grown-up can sign in to it (its windows stay up until they are closed).
+                    BringBack("epic");
                     Process.Start(new ProcessStartInfo(Epic.LauncherExe) { UseShellExecute = false })?.Dispose();
                     break;
                 case "epic_install" when Epic.LauncherInstalled && !string.IsNullOrWhiteSpace(n.Arg) && Epic.IsAppName(n.Arg):
                     // The Epic launcher's own Install box for a game a parent approved. Someone at the PC presses Install once.
+                    BringBack("epic");
                     StartEpic(Epic.InstallUri(n.Arg));
                     break;
                 case "minecraft_bedrock_store":
@@ -217,8 +221,58 @@ public static class Launcher
             if (store == "minecraft") { StartMinecraftLauncher(); return; }
             if (store == "xbox") { StartXbox(); return; }
             var exe = StoreExe(store) ?? throw new FileNotFoundException($"{name} is not installed");
+            BringBack(store);
+            if (store == "epic") _ = Task.Run(() => RestartEpicIfStuckAsync(exe));
             Process.Start(new ProcessStartInfo(exe) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe) })?.Dispose();
         });
+    }
+
+    /// <summary>A store opened on purpose: its windows stay up from now on, and one that was tidied away comes back.
+    /// Starting the store's program again isn't enough for that: a running launcher believes its window is showing.</summary>
+    private static void BringBack(string store)
+    {
+        StrayWindows.Opened(store);
+        try { StrayWindows.ShowAgain([store]); }
+        catch (Exception ex) { ShellLog.Write($"could not bring {store} back: {ex.Message}"); }
+    }
+
+    private static int _watchingEpic;
+
+    /// <summary>Epic was opened but was already running. If it still has no window after 45 seconds it is stuck in the
+    /// background, where every new start only hands over to the stuck one: end it and start it fresh. A download it was
+    /// doing carries on from where it was.</summary>
+    private static async Task RestartEpicIfStuckAsync(string exe)
+    {
+        if (Interlocked.Exchange(ref _watchingEpic, 1) == 1) return;
+        try
+        {
+            var before = EpicProcesses(startedBefore: DateTime.Now.AddMinutes(-2));   // younger than that: still starting, or updating itself
+            if (before.Count == 0) return;
+            for (var i = 0; i < 45; i++)
+            {
+                if (StrayWindows.OnScreen("epic")) return;
+                await Task.Delay(1000);
+            }
+            if (!EpicProcesses(DateTime.Now).Intersect(before).Any()) return;   // it went by itself; the new one is starting
+            foreach (var pid in EpicProcesses(DateTime.Now))
+                try { using var p = Process.GetProcessById(pid); p.Kill(); p.WaitForExit(5000); } catch { /* gone already */ }
+            ShellLog.Write("Epic was running with no window for 45 seconds; ended it and started it again");
+            StrayWindows.Opened("epic");
+            Process.Start(new ProcessStartInfo(exe) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe) })?.Dispose();
+        }
+        catch (Exception ex) { ShellLog.Write($"could not restart Epic: {ex.Message}"); }
+        finally { Interlocked.Exchange(ref _watchingEpic, 0); }
+    }
+
+    /// <summary>The Epic launcher's own processes on this screen (never a game's).</summary>
+    private static List<int> EpicProcesses(DateTime startedBefore)
+    {
+        using var me = Process.GetCurrentProcess();
+        var found = new List<int>();
+        foreach (var p in Process.GetProcessesByName("EpicGamesLauncher"))
+            using (p)
+                try { if (p.SessionId == me.SessionId && p.StartTime < startedBefore) found.Add(p.Id); } catch { /* gone, or not his */ }
+        return found;
     }
 
     /// <summary>Opens a protocol URI. steam:// goes straight to steam.exe, because the protocol is often
@@ -226,6 +280,8 @@ public static class Launcher
     public static bool OpenUri(string uri, string what)
     {
         KidOpenedStoreAt = DateTimeOffset.Now;
+        if (uri.StartsWith("com.epicgames.launcher://", StringComparison.OrdinalIgnoreCase)) BringBack("epic");
+        else if (uri.StartsWith("steam://", StringComparison.OrdinalIgnoreCase)) BringBack("steam");
         return Try(what, () => Open(uri));
     }
 

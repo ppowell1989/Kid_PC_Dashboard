@@ -94,8 +94,21 @@ public sealed class Diagnostics(HttpClient http, DeviceConfig cfg, StateCache ca
             var booted = DateTimeOffset.Now - TimeSpan.FromMilliseconds(Environment.TickCount64);
             return PcHealth.DiskSamples(booted - TimeSpan.FromMinutes(30), booted, 120);
         });
+        Try(report, "shell_log", () => ShellLogTail(deployer.KidProfileDir()));
         Try(report, "helper_log", () => RingLog.Instance.Lines());
         return report;
+    }
+
+    /// <summary>The end of the kid screen's own log (ShellLog in the shell): windows it hid or brought back, and crashes.</summary>
+    private static string[] ShellLogTail(string profile)
+    {
+        var file = new FileInfo(Path.Combine(profile, "AppData", "Local", "KidsPc", "shell.log"));
+        // The kid's own folder, read as SYSTEM: a link there must not turn this into a way to read other files.
+        if (!file.Exists || file.LinkTarget is not null || file.Directory?.LinkTarget is not null) return [];
+        using var fs = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        if (fs.Length > 40_000) fs.Seek(-40_000, SeekOrigin.End);
+        using var sr = new StreamReader(fs);
+        return sr.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).TakeLast(150).ToArray();
     }
 
     private static void Try(Dictionary<string, object?> report, string key, Func<object?> get)

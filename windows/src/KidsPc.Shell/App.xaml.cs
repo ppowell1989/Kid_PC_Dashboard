@@ -29,9 +29,14 @@ public partial class App : Application
         DispatcherUnhandledException += (_, args) =>
         {
             args.Handled = true;
+            ShellLog.Write($"crashed: {args.Exception}");
             Restart();
         };
-        AppDomain.CurrentDomain.UnhandledException += (_, _) => Restart();
+        AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+        {
+            ShellLog.Write($"crashed (background): {args.ExceptionObject}");
+            Restart();
+        };
         SessionEnding += (_, _) => Ending = true;
         if (DemoScene is null)
         {
