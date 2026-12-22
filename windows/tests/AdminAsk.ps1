@@ -90,10 +90,11 @@ Start-Sleep 5
 Check "after a no it doesn't run" ((Ran).Count -eq 1) (Ran)
 
 # ---- 3. the file is swapped between the question and the yes
-Add-Content $tool "x"      # another file now, so the no above doesn't count for it
+Until 20 { try { Add-Content $tool "x" -ErrorAction Stop; $true } catch { $false } } | Out-Null      # another file now, so the no above doesn't count for it
 OpenGame | Out-Null
 $req = Until 40 { Waiting | Select-Object -First 1 }
-Add-Content $tool "y"
+# The request shows on the hub a moment before the box closes, and Windows holds the file open until then.
+Check "the file is free to change once the box is gone" (Until 20 { try { Add-Content $tool "y" -ErrorAction Stop; $true } catch { $false } })
 Decide $req.id @{ approve = $true }
 $told = Until 20 { (Invoke-RestMethod "$hub/api/parent/feed?kid=adam" -WebSession $s).items | Where-Object text -match "the file changed since it asked" }
 Check "a swapped file doesn't run, and the parents are told" ($told -and (Ran).Count -eq 1) (Ran)
