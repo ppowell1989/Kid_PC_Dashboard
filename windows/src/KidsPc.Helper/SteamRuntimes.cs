@@ -23,6 +23,9 @@ public sealed partial class SteamRuntimes(DeviceConfig cfg, ILogger<SteamRuntime
 {
     private const int DotNet48 = 528040;    // the "Release" number of .NET Framework 4.8, part of Windows 11
 
+    private const string SetupFolder = "KidsPc-setup-";
+    private static readonly string ProgramFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+
     private sealed record Wanted(string Folder, string Kind, string Version, string Name)
     {
         public string Key => $@"SOFTWARE\Valve\Steam\Apps\CommonRedist\{Kind}\{Version}";
@@ -41,6 +44,7 @@ public sealed partial class SteamRuntimes(DeviceConfig cfg, ILogger<SteamRuntime
         _checkedAt = DateTimeOffset.Now;
         _work = Task.Run(() =>
         {
+            CleanUp();
             try { foreach (var w in Missing()) Handle(w); }
             catch (Exception ex) { log.LogWarning("could not look at Steam's game components: {Msg}", ex.Message); }
         });
@@ -129,7 +133,7 @@ public sealed partial class SteamRuntimes(DeviceConfig cfg, ILogger<SteamRuntime
         var source = new[] { $"VC_redist.{arch}.exe", $"vcredist_{arch}.exe" }.Select(f => Path.Combine(w.Folder, f)).FirstOrDefault(File.Exists)
             ?? throw new FileNotFoundException("its installer is not there");
         // Program Files: a kid's account can't write here, so what is checked is what runs.
-        var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "KidsPc-setup-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(ProgramFiles, SetupFolder + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try
         {
@@ -142,7 +146,15 @@ public sealed partial class SteamRuntimes(DeviceConfig cfg, ILogger<SteamRuntime
             // 3010: done, complete after a restart. 1638: a newer one is already there.
             if (code is not (0 or 3010 or 1638)) throw new InvalidOperationException($"its installer ended with {code}");
         }
-        finally { try { Directory.Delete(dir, true); } catch { /* still in use: a few MB stay behind */ } }
+        finally { CleanUp(); }
+    }
+
+    /// <summary>Takes the copied installers off again. Windows can hold on to one for a moment after it ends, so whatever
+    /// is still in use now goes on the next look, a minute later.</summary>
+    private static void CleanUp()
+    {
+        foreach (var dir in Directory.EnumerateDirectories(ProgramFiles, SetupFolder + "*"))
+            try { Directory.Delete(dir, true); } catch { /* still in use */ }
     }
 
     private void Say(string id, string what) { lock (_said) _said[id] = $"{DateTimeOffset.Now:yyyy-MM-dd HH:mm} {what}"; }
