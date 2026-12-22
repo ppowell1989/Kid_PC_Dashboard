@@ -121,3 +121,10 @@ def test_calls_list_who_was_in_them(parent):
     calls = parent.get("/api/parent/calls?kid=adam").json()
     assert calls and calls[0]["with"] == ["Sam"] and calls[0]["room"] == "Friends' voice"
     assert parent.get("/api/parent/calls?kid=barrett").json() == []
+
+
+def test_an_allowed_site_with_a_path_can_be_removed_again(parent):
+    parent.post("/api/parent/sites", json={"domain": "epicgames.com/id"})
+    assert "epicgames.com/id" in parent.get("/api/parent/sites").json()["sites"]
+    assert parent.delete("/api/parent/sites/epicgames.com%2Fid").status_code == 200
+    assert "epicgames.com/id" not in parent.get("/api/parent/sites").json()["sites"]

@@ -2276,7 +2276,7 @@ def parent_add_site(s: Site, parent: str = Depends(current_parent), db: DB = Dep
     return {}
 
 
-@app.delete("/api/parent/sites/{domain}")
+@app.delete("/api/parent/sites/{domain:path}")   # a site can carry a path, e.g. epicgames.com/id
 def parent_del_site(domain: str, parent: str = Depends(current_parent), db: DB = Depends(get_db)):
     db.x("DELETE FROM sites WHERE domain=?", (domain.lower(),))
     return {}
