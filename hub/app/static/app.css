@@ -21,7 +21,7 @@
 * { box-sizing: border-box; }
 html { background: var(--bg); }
 body {
-  margin: 0; color: var(--text); background: var(--bg);
+  margin: 0; color: var(--text);   /* no background here: it would cover .sky */
   font: 600 16px/1.45 "Nunito", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   -webkit-tap-highlight-color: transparent;
 }
@@ -32,6 +32,10 @@ body {
 .sky::before, .sky::after { content: ""; position: absolute; border-radius: 50%; }
 .sky::before { width: 380px; height: 380px; right: -170px; top: -190px; background: #ffd2c4; box-shadow: 0 0 0 7px #fff, 0 0 0 40px #cfdfff, 0 0 0 46px #fff; }
 .sky::after { width: 420px; height: 420px; left: -230px; bottom: -230px; background: #ffe9b0; box-shadow: 0 0 0 7px #fff; }
+@media (max-width: 899px) {   /* a phone has less ground to paint on */
+  .sky::before { width: 230px; height: 230px; right: -120px; top: -130px; box-shadow: 0 0 0 5px #fff, 0 0 0 26px #cfdfff, 0 0 0 31px #fff; }
+  .sky::after { width: 260px; height: 260px; left: -150px; bottom: -110px; box-shadow: 0 0 0 5px #fff; }
+}
 
 main { max-width: 640px; margin: 0 auto; padding: 18px max(16px, env(safe-area-inset-right)) calc(var(--tab-h) + 28px + env(safe-area-inset-bottom)); }
 #login { padding-top: 12vh; }
@@ -535,9 +539,9 @@ button.linkish { display: block; margin: 10px auto 0; }
       linear-gradient(transparent calc(100% - 42px), #ffffff2e calc(100% - 42px) calc(100% - 38px), transparent calc(100% - 38px)),
       var(--accent);
   }
-  #app .brand { margin: 0 8px 28px; }
+  #app .brand { margin: 0 2px 28px; }
   #app .brand { gap: 10px; }
-  #app .brand h1 { font-size: .86rem; white-space: nowrap; color: #fff; }
+  #app .brand h1 { font-size: .8rem; white-space: nowrap; color: #fff; }
   #app .brand .tag { color: #d5e0ff; }
   #app .brand .logo { box-shadow: 0 0 0 2px #ffffff40; }
   nav {

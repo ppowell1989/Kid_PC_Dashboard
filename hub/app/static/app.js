@@ -1060,7 +1060,7 @@ $("#kidForm").onsubmit = async (e) => {
 
 const STORE = { steam: "Steam", battlenet: "Battle.net", epic: "Epic Games", minecraft: "Minecraft", gamepass: "PC Game Pass", direct: "Installed by hand" };
 // Where an approved game stands on one kid's PC, in a few words (the PCs tab has the detail and the fix).
-const INSTALL_WORDS = { installed: "On his PC", queued: "Installing soon", downloading: "Installing", installing: "Installing",
+const INSTALL_WORDS = { installed: "On the PC", queued: "Installing soon", downloading: "Installing", installing: "Installing",
   needs_signin: "Needs a sign-in", not_owned: "Not bought yet", no_space: "PC is full", failed: "Didn't install", removing: "Being removed" };
 function ago(iso) {
   if (!iso) return "";
