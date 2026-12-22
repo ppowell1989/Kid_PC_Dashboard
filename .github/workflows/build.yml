@@ -31,6 +31,10 @@ jobs:
       - name: Build shell and helper
         shell: pwsh
         run: ./windows/build.ps1 -Runtime ${{ matrix.rid }} -Version ${{ github.sha }}
+      - name: Store windows (Epic) - hidden, kept and brought back as they should be
+        if: matrix.rid == 'win-x64'
+        shell: pwsh
+        run: ./windows/tests/StoreWindows.ps1 -BuildDir windows/publish/win-x64
       - name: Hardware test workers run on Windows (no graphics card here, so that one must fail cleanly)
         if: matrix.rid == 'win-x64'
         shell: pwsh
