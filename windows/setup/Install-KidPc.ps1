@@ -187,6 +187,9 @@ if (-not $ShellOnly) {
   New-Service -Name KidsPcHelper -DisplayName "Kids PC Helper" -BinaryPathName "`"$InstallDir\Helper\KidsPcHelper.exe`"" `
               -StartupType Automatic -Description "Parental controls: rules, time limits, installs." | Out-Null
   sc.exe failure KidsPcHelper reset= 86400 actions= restart/5000/restart/5000/restart/5000 | Out-Null
+  # Chrome's lockdown first: the helper keeps it up to date afterwards, and turns on the program allow-list, which
+  # must not land while setup still has a script to load.
+  & $chromeScript -HubUrl $HubUrl -ExtensionToken $ExtensionToken -ExtensionId $ExtensionId -WebMode $WebMode
   Start-Service KidsPcHelper
 
   # ------------------------------------------------------------------ machine-wide settings
@@ -205,8 +208,6 @@ if (-not $ShellOnly) {
   # Waking from sleep goes straight back to his screen instead of the password box.
   powercfg /SETACVALUEINDEX SCHEME_CURRENT SUB_NONE CONSOLELOCK 0 2>$null | Out-Null
   powercfg /SETDCVALUEINDEX SCHEME_CURRENT SUB_NONE CONSOLELOCK 0 2>$null | Out-Null
-
-  & $chromeScript -HubUrl $HubUrl -ExtensionToken $ExtensionToken -ExtensionId $ExtensionId -WebMode $WebMode
 
   # ------------------------------------------------------------------ automatic sign-in
   if ($AutoLogon) {
