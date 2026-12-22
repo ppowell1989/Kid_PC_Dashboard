@@ -347,7 +347,7 @@ async function loadRequests() {
   const [reqs, games] = await Promise.all([api("/api/parent/requests"), api("/api/parent/games")]);
   state.shownSig = "";   // the next check takes the page as it is now
   $("#requests").innerHTML = reqs.length ? reqs.map((r) => {
-    const what = r.kind === "time" ? `${esc(r.detail)} more minutes` : r.kind === "game" ? `Game: ${esc(r.detail)}` : `Site: ${esc(r.detail)}`;
+    const what = r.kind === "time" ? `${esc(r.detail)} more minutes` : r.kind === "game" ? `Game: ${esc(r.detail)}` : r.kind === "admin" ? `Run ${esc(r.detail)} as administrator` : `Site: ${esc(r.detail)}`;
     const gamePick = r.kind === "game"
       ? `<select data-gamefor="${r.id}"><option value="">Choose the game…</option>
            <optgroup label="Already in the catalogue">${games.map((g) => `<option value="${g.id}">${esc(g.title)}</option>`).join("")}</optgroup>
@@ -357,14 +357,20 @@ async function loadRequests() {
     const pts = r.kind === "game" && r.points;
     const paid = pts ? `<div class="pointsoffer"><b>Paying with ${r.points} Skylight points</b>${r.price ? ` <span class="muted">for ${esc(r.price)}</span>` : ""}
       <div class="muted">Buy takes the points; they go back if you cancel the purchase. Approve without buying, or Decline, leaves him his points.</div></div>` : "";
-    const actions = pts
+    // A program on his PC wants administrator rights. The PC runs just that one; his account doesn't change.
+    const a = r.kind === "admin" && r.admin;
+    const admin = a ? `<div class="muted">${a.publisher ? `Made by <b>${esc(a.publisher)}</b>` : `<b class="bad">Unknown maker.</b> Say yes only if you know what this is.`}${a.game ? ` · while playing ${esc(a.game)}` : ""}</div>
+      <details><summary class="muted">Details</summary><div class="muted" style="overflow-wrap:anywhere">${esc(a.path)}${a.args ? `<br>Options: ${esc(a.args)}` : ""}${a.computer ? `<br>On ${esc(a.computer)}` : ""}</div></details>` : "";
+    const actions = a
+      ? `<button class="good" data-decide="${r.id}" data-ok="1">Allow once</button><button class="good" data-decide="${r.id}" data-ok="1" data-always="1">Allow every time</button>`
+      : pts
       ? `<button class="hot" data-buyreq="${r.id}" data-kid="${esc(r.kid_id)}">Buy with his ${r.points} points</button><button class="good" data-decide="${r.id}" data-ok="1">Approve, no points</button>`
       : `<button class="good" data-decide="${r.id}" data-ok="1">Approve</button>${r.kind === "game" ? `<button class="hot" data-buyreq="${r.id}" data-kid="${esc(r.kid_id)}">Approve &amp; buy</button>` : ""}`;
-    return `<div class="card req"><div class="who">${esc(kidName(r.kid_id))} asks for</div><div class="what">${what}</div>
-      ${paid}${r.note ? `<div class="note">"${esc(r.note)}"</div>` : ""}
+    return `<div class="card req"><div class="who">${esc(kidName(r.kid_id))}${a ? "'s PC asks to" : " asks for"}</div><div class="what">${what}</div>
+      ${paid}${admin}${r.note ? `<div class="note">"${esc(r.note)}"</div>` : ""}
       <div class="muted">${esc(localTime(r.created_at))}</div>${gamePick}
       <div class="actions even">${actions}<button class="bad" data-decide="${r.id}" data-ok="0">Decline</button></div></div>`;
-  }).join("") : `<p class="muted">No time, game or site requests waiting. When a kid asks for one, it shows here.</p>`;
+  }).join("") : `<p class="muted">No requests waiting. When a kid asks for one, it shows here.</p>`;
   // Fill each game request with matches from every store and preselect the best one.
   reqs.filter((r) => r.kind === "game").forEach(async (r) => {
     const group = $(`[data-steamfor="${r.id}"]`), sel = $(`[data-gamefor="${r.id}"]`), img = $(`[data-artfor="${r.id}"]`);
@@ -403,6 +409,7 @@ async function loadRequests() {
   document.querySelectorAll("[data-decide]").forEach((b) => (b.onclick = async () => {
     const pick = $(`[data-gamefor="${b.dataset.decide}"]`);
     const body = { approve: b.dataset.ok === "1" };
+    if (b.dataset.always) body.always = true;
     if (!body.approve) {
       const reason = await sheet({ title: `Tell ${kidName(reqs.find((r) => String(r.id) === b.dataset.decide)?.kid_id)} why?`, text: "Optional. It shows on his screen.", input: "Maybe when you're older", ok: "Decline", kind: "bad" });
       if (reason === null) return;

@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Text;
+using System.Text.RegularExpressions;
 using KidsPc.Shared;
 using Microsoft.Win32;
 
@@ -108,7 +109,8 @@ public sealed class RunAsKid(DeviceConfig cfg, GameLibrary library, ILogger<RunA
             var bytes = new byte[SizeofResource(module, res)];
             if (data == IntPtr.Zero || bytes.Length == 0) return "";
             Marshal.Copy(data, bytes, 0, bytes.Length);
-            var text = Encoding.UTF8.GetString(bytes);
+            // Visual Studio's standard manifest lists every level in a comment (Terraria's may be one): only the real setting counts.
+            var text = Regex.Replace(Encoding.UTF8.GetString(bytes), "<!--.*?-->", "", RegexOptions.Singleline);
             return new[] { "requireAdministrator", "highestAvailable", "asInvoker" }.FirstOrDefault(l => text.Contains(l, StringComparison.OrdinalIgnoreCase)) ?? "";
         }
         finally { FreeLibrary(module); }

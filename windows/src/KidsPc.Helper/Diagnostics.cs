@@ -10,7 +10,7 @@ namespace KidsPc.Helper;
 /// helper's recent log. It lets a parent, or whoever is fixing a stuck install, see what the PC sees without sitting at
 /// it. Read-only: building it changes nothing on the PC. Holds no passwords or tokens.
 /// </summary>
-public sealed class Diagnostics(HttpClient http, DeviceConfig cfg, StateCache cache, GameDeployer deployer, PcHealth health, DriverUpdater drivers, DefaultApps defaults, RunAsKid runAsKid, AddOns addons, ILogger<Diagnostics> log)
+public sealed class Diagnostics(HttpClient http, DeviceConfig cfg, StateCache cache, GameDeployer deployer, PcHealth health, DriverUpdater drivers, DefaultApps defaults, RunAsKid runAsKid, GameFirewall gameFirewall, AdminRequests adminRequests, AddOns addons, ILogger<Diagnostics> log)
 {
     public async Task<(bool Ok, string Result)> SendAsync(CancellationToken ct)
     {
@@ -49,6 +49,8 @@ public sealed class Diagnostics(HttpClient http, DeviceConfig cfg, StateCache ca
         Try(report, "free_gb", () => deployer.FreeGb());
         Try(report, "steam", deployer.SteamReport);
         Try(report, "run_as_kid", runAsKid.Report);   // games that ask for administrator rights, and what was done about it
+        Try(report, "firewall", gameFirewall.Report);
+        Try(report, "admin_boxes", adminRequests.Report);   // each time Windows asked for a parent's password on his screen
         Try(report, "minecraft", () => new
         {
             launcher = Minecraft.LauncherInstalled ? Minecraft.LauncherExe : "",

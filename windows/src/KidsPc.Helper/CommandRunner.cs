@@ -5,7 +5,7 @@ using KidsPc.Shared;
 namespace KidsPc.Helper;
 
 /// <summary>Carries out one-off commands from the dashboard and reports the result back.</summary>
-public sealed class CommandRunner(HttpClient http, DeviceConfig cfg, StateCache cache, AppInstaller apps, Updater updater, GameDeployer deployer, Diagnostics diagnostics, DriverUpdater drivers, HardwareTest hwtest, AddOns addons, ILogger<CommandRunner> log)
+public sealed class CommandRunner(HttpClient http, DeviceConfig cfg, StateCache cache, AppInstaller apps, AdminRequests admin, Updater updater, GameDeployer deployer, Diagnostics diagnostics, DriverUpdater drivers, HardwareTest hwtest, AddOns addons, ILogger<CommandRunner> log)
 {
     private readonly Dictionary<int, (bool Ok, string Result)> _done = [];   // ran, but the hub may not know yet
 
@@ -48,6 +48,8 @@ public sealed class CommandRunner(HttpClient http, DeviceConfig cfg, StateCache 
                     return (true, "in 60 seconds");
                 case "open_signin":   // a parent's Sign in button: the store opens on the kid's screen for its sign-in
                     return deployer.OpenSignIn(c.Arg, Sessions.KidIsAtConsole(cfg.KidUser));
+                case "run_admin":     // a parent said yes to a program that asked for an administrator: arg = the request's number
+                    return admin.Run(int.TryParse(c.Arg, out var ask) ? ask : 0);
                 case "desktop":       // a parent's "Windows desktop for a while": arg = minutes (default 30), or "off"
                     if (c.Arg == "off") return (true, DesktopMode.Stop() ? "the kid screen comes back: he's signed out now" : "it wasn't on");
                     var minutes = int.TryParse(c.Arg, out var m) && m is > 0 and <= 120 ? m : 30;

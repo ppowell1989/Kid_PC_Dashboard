@@ -51,12 +51,37 @@ filter, not Chrome's allow-list), and Steam friends chat works. The robust fix f
 child account** for each kid, with Store, Community and Chat turned off in the family's parental controls.
 That needs a parent to set it up on store.steampowered.com/account/familymanagement.
 
-## Games that ask for administrator rights (`RunAsKid.cs`)
+## Windows Firewall doesn't ask, and lets approved games through (`GamePrograms.cs`, `GameFirewall.cs`)
 
-Marvel Rivals' launcher demands an administrator. With a parent's password it runs as the parent while Steam runs as
-the kid, and the game stops at "Failed to initialize Steam". The helper sets such a game's own programs to
-`RunAsInvoker` in the kid's registry, so they run with his ordinary rights and ask for no password. Only the games
-listed in that file; add a game's Steam id there if another one asks. "Check the PC" shows it under `run_as_kid`.
+The first time a game waits for incoming connections, Windows Firewall says it "has blocked some features of this app",
+and allowing it takes an administrator. The firewall stays on, its question is switched off, and each approved game gets
+a rule that lets it through (group "Kids PC games", removed with the game). Block rules left by an earlier question are
+taken off. "Check the PC" shows it under `firewall`.
+
+## Marvel Rivals runs as the kid (`RunAsKid.cs`)
+
+Its launcher demands an administrator. With a parent's password it runs as the parent while Steam runs as the kid, and
+the game stops at "Failed to initialize Steam". The helper sets it to `RunAsInvoker` in the kid's registry, so it runs with
+his ordinary rights and asks for nothing. Only for the games listed in that file: running without the rights it asks for
+can break a game's launcher, so any other game that asks goes to the parents' phones (next section), where "Allow every
+time" settles it. "Check the PC" shows it under `run_as_kid`.
+
+## What wants an administrator asks the parents' phones (`AdminRequests.cs`, `hub/app/adminask.py`)
+
+When Windows' administrator password box comes up on his screen, the helper reads which program it is about, closes the
+box and sends the hub a request. The parents get an alert with Yes and No; the Requests page also has "Allow every time".
+
+- **Yes** starts that one program with administrator rights, as the kid's own account (Steam refuses a game that runs as
+  someone else). His account stays a standard one, and no password is typed or sent. The file is checked again first:
+  if it changed since it asked, it doesn't run.
+- **Every time** remembers the program's path, contents and options for that kid. An update to it asks again.
+- **No** also turns down the same program for the next 15 minutes without another alert. Unanswered requests end after 2 hours.
+- Windows' own tools (command line, registry editor and so on) are closed without asking anyone.
+- "Check the PC" lists the last boxes and what became of each under `admin_boxes`.
+- The box stays on the screen, for a password as before, when the hub can't be reached, while the Windows desktop is
+  open for a parent, and when the helper can't tell which program it is. How it reads that isn't documented by Microsoft
+  (`ConsentBox.cs`), so a Windows update could bring the box back until that file is adjusted.
+- An approved program has full control of the PC while it runs. "Unknown maker" means Windows found no valid signature.
 
 ## 3. The kid screen stays up (`ShellWatchdog.cs`, `KidLockdown.cs`, the shell itself)
 

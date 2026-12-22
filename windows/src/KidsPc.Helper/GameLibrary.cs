@@ -77,6 +77,9 @@ public sealed partial class GameLibrary(DeviceConfig cfg, ILogger<GameLibrary> l
         ["RTRO"] = "Blizzard Arcade Collection",
     };   // keep in step with BATTLENET in hub/app/gamesearch.py
 
+    /// <summary>One of Windows' own tools that open up a locked-down account.</summary>
+    public static bool IsEscapeTool(string path) => EscapeTools.Contains(Path.GetFileName(path));
+
     [GeneratedRegex("\"(appid|installdir|name)\"\\s+\"([^\"]*)\"", RegexOptions.IgnoreCase)]
     private static partial Regex AcfField();
 
@@ -125,6 +128,30 @@ public sealed partial class GameLibrary(DeviceConfig cfg, ILogger<GameLibrary> l
 
     public IEnumerable<string> AllWarcraftFolders() =>
         BattleNetFolders.Where(kv => kv.Key.StartsWith("WoW", StringComparison.OrdinalIgnoreCase)).Select(kv => Path.Combine(cfg.BattleNetGamesRoot, kv.Value));
+
+    /// <summary>The folder each approved game that is on this PC sits in: game id -> folder. Minecraft and Game Pass games
+    /// are Windows app packages (or Java in the kid's own folder) and never ask for an administrator, so they are left out.</summary>
+    public Dictionary<int, string> InstalledGameFolders(Rules rules)
+    {
+        var here = InstalledGameIds(rules).ToHashSet();
+        var steam = SteamInstalls().GroupBy(kv => kv.Value.AppId).ToDictionary(g => g.Key, g => g.First().Key);
+        var epic = EpicInstalls().Where(e => e.Complete).GroupBy(e => e.AppName, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First().Folder, StringComparer.OrdinalIgnoreCase);
+        var found = new Dictionary<int, string>();
+        foreach (var g in rules.Games.Where(g => here.Contains(g.Id)))
+        {
+            var dir = g.Launcher switch
+            {
+                "steam" => steam.GetValueOrDefault(g.LaunchRef),
+                "epic" => epic.GetValueOrDefault(g.LaunchRef),
+                "battlenet" => BattleNetFolder(g.LaunchRef),
+                "direct" => Path.GetDirectoryName(g.LaunchRef),
+                _ => null,
+            };
+            if (dir is { Length: > 3 } && Directory.Exists(dir)) found[g.Id] = dir;
+        }
+        return found;
+    }
 
     public string SteamApps => Path.Combine(cfg.SteamPath, "steamapps");
 
@@ -382,6 +409,8 @@ public sealed partial class GameLibrary(DeviceConfig cfg, ILogger<GameLibrary> l
                 found.Add(new(pid, path, "chrome", null, null));
             else if (OtherBrowsers.Contains(Path.GetFileName(path)))
                 found.Add(new(pid, path, "browser", null, null));   // Chrome is the managed browser; others skip its policies
+            else if (AdminRequests.Started(pid))
+                continue;   // a program (or one it started) that a parent let run as administrator
             else if (EscapeTools.Contains(Path.GetFileName(path)))
                 found.Add(new(pid, path, "tool", null, null));
             else if (allowed is not null && !allowed(path))
