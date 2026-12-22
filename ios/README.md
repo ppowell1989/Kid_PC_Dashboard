@@ -1,4 +1,4 @@
-# Kids PC for parents (iPhone and iPad)
+# GameBoundaries for parents (iPhone and iPad)
 
 The parent dashboard from the hub, in an app, plus what only an app can do:
 
@@ -28,7 +28,7 @@ and an alert carries only its one line; everything else stays on the hub.
    Apple Push Notifications service, register, download the AuthKey_….p8. On the hub dashboard, Connections,
    Phone alerts: pick that file, enter the Team ID, Save key.
 5. Install **TestFlight** on each parent's phone. In App Store Connect, the app, TestFlight, add each parent as an
-   internal tester (they must be users on the team: Users and Access, +). Install Kids PC from TestFlight, enter the
+   internal tester (they must be users on the team: Users and Access, +). Install GameBoundaries from TestFlight, enter the
    hub's address, sign in. Allow notifications. The phone appears under Phone alerts by itself; press
    **Send a test alert**.
 

@@ -184,7 +184,7 @@ if (-not $ShellOnly) {
   Step "Installing KidsPcHelper service (LocalSystem)"
   $svc = Get-Service KidsPcHelper -ErrorAction SilentlyContinue
   if ($svc) { Stop-Service KidsPcHelper -Force; sc.exe delete KidsPcHelper | Out-Null; Start-Sleep 2 }
-  New-Service -Name KidsPcHelper -DisplayName "Kids PC Helper" -BinaryPathName "`"$InstallDir\Helper\KidsPcHelper.exe`"" `
+  New-Service -Name KidsPcHelper -DisplayName "GameBoundaries Helper" -BinaryPathName "`"$InstallDir\Helper\KidsPcHelper.exe`"" `
               -StartupType Automatic -Description "Parental controls: rules, time limits, installs." | Out-Null
   sc.exe failure KidsPcHelper reset= 86400 actions= restart/5000/restart/5000/restart/5000 | Out-Null
   # Chrome's lockdown first: the helper keeps it up to date afterwards, and turns on the program allow-list, which

@@ -6,7 +6,7 @@
     <ResourceDictionary>
       <!-- The look lives in one theme file (Themes\*.xaml). Theme.cs swaps this entry for the kid's choice. -->
       <ResourceDictionary.MergedDictionaries>
-        <ResourceDictionary Source="/KidsPcShell;component/Themes/Clean.xaml"/>
+        <ResourceDictionary Source="/KidsPcShell;component/Themes/Court.xaml"/>
       </ResourceDictionary.MergedDictionaries>
 
       <FontFamily x:Key="Icons">Segoe Fluent Icons, Segoe MDL2 Assets, Segoe UI Symbol</FontFamily>

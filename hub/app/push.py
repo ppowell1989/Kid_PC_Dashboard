@@ -417,8 +417,8 @@ async def push_test(parent: str = Depends(current_parent), db: DB = Depends(_get
         raise HTTPException(409, "Add the push key first.")
     devs = devices(db)
     if not devs:
-        raise HTTPException(409, "No phone has signed up yet. Open the Kids PC app on the phone and sign in.")
-    a = {"cat": "test", "title": "Kids PC alerts work", "body": f"Sent by {parent} from the hub.", "link": "#home", "category": "OPEN"}
+        raise HTTPException(409, "No phone has signed up yet. Open the GameBoundaries app on the phone and sign in.")
+    a = {"cat": "test", "title": "GameBoundaries alerts work", "body": f"Sent by {parent} from the hub.", "link": "#home", "category": "OPEN"}
     out = []
     for d in devs:
         err = await send_one(db, cfg, d, payload(a, badge(db)))
