@@ -229,6 +229,25 @@ Check "kid's picture and link reach the parents" ($pic.ok -and @($shared | Where
 $page = Invoke-RestMethod "$hub/join/$($inv.code)/chat"
 Check "friend sees the kid's picture" (@($page.messages | Where-Object { $_.picture -and $_.sender -eq "Adam" }).Count -eq 1) ($page | ConvertTo-Json -Depth 5)
 
+# Calls: the friend rings from their page, the kid's screen hears it through the helper and answers; then the kid rings back.
+$calls = Pipe @{ op = "calls"; detail = "" }
+$fid = @($calls.data.friends)[0].id
+Check "kid's list of friends to call" ($fid -eq $fc.id -and @($calls.data.friends)[0].name -eq "Max") ($calls | ConvertTo-Json -Depth 5)
+$rung = Invoke-RestMethod "$hub/join/$($inv.code)/call" -Method Post -ContentType application/json -Body '{"kid":"adam"}'
+$in = (Pipe @{ op = "calls"; detail = "" }).data.incoming
+Check "a friend's call rings on the PC" ($rung.state -eq "ringing" -and $in.id -eq $rung.id -and $in.name -eq "Max") ($rung, $in | ConvertTo-Json)
+$ans = Pipe @{ op = "call_answer"; detail = "$($in.id)" }
+$tok = Pipe @{ op = "voice_token"; detail = "$($in.id)" }
+Check "answering gives him the room" ($ans.data.state -eq "answered" -and $tok.data.room -eq "room-adam" -and $tok.data.token) ($ans, $tok | ConvertTo-Json -Depth 5)
+$back = Pipe @{ op = "call"; detail = $fid }
+$live = Invoke-RestMethod "$hub/join/$($inv.code)/live"
+Check "the kid's call rings on the friend's page" ($back.data.state -eq "ringing" -and $live.incoming.name -eq "Adam") ($back, $live | ConvertTo-Json -Depth 5)
+Pipe @{ op = "call_cancel"; detail = "$($back.data.id)" } | Out-Null
+$missed = @((Pipe @{ op = "chat_convs" }).data.convs | Where-Object { $_.id -eq $fid })[0]
+Check "hanging up leaves a missed call in their chat" ((Invoke-RestMethod "$hub/join/$($inv.code)/chat").messages[-1].text -eq "Missed call") ($missed | ConvertTo-Json)
+$nobody = Pipe @{ op = "call"; detail = "kid:nobody" }
+Check "he can't call anyone else, and is told so plainly" (-not $nobody.ok -and $nobody.error -like "*can't call*") ($nobody | ConvertTo-Json)
+
 # Managed apps: the helper should install Steam on its own (Chrome is preinstalled on CI runners).
 $steamOk = $false
 for ($i = 0; $i -lt 60 -and -not $steamOk; $i++) {

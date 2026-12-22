@@ -85,6 +85,29 @@ CREATE TABLE IF NOT EXISTS invites (
     revoked     INTEGER NOT NULL DEFAULT 0,
     verified_by TEXT DEFAULT ''          -- discord user id when friend_verification = discord_oauth
 );
+CREATE TABLE IF NOT EXISTS friend_links (   -- links that open a friend's (or relative's) page; see friends.py
+    code       TEXT PRIMARY KEY,
+    person     TEXT NOT NULL               -- invites.person
+);
+CREATE TABLE IF NOT EXISTS friend_alerts (  -- browsers and phones that get "Adam is calling" (webpush.py)
+    id       INTEGER PRIMARY KEY,
+    person   TEXT NOT NULL,
+    link     TEXT NOT NULL,                -- the link they opened the page with, so a tap opens the same page
+    endpoint TEXT NOT NULL UNIQUE,
+    p256dh   TEXT NOT NULL,
+    auth     TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS calls (          -- ringing and just-finished calls (calls.py); kept two days
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,   -- never used twice: a PC remembers the last one it handled
+    caller      TEXT NOT NULL,             -- kid:<id> or friend:<person>
+    callee      TEXT NOT NULL,
+    caller_name TEXT NOT NULL,
+    callee_name TEXT NOT NULL,
+    room        TEXT NOT NULL,             -- the voice room they meet in
+    conv        TEXT NOT NULL,             -- the chat a missed call is written in
+    state       TEXT NOT NULL,             -- ringing / answered / declined / missed
+    at          REAL NOT NULL              -- unix time it started ringing
+);
 CREATE TABLE IF NOT EXISTS device_apps (    -- what the helper reports about managed apps on each PC
     kid_id TEXT NOT NULL,
     app    TEXT NOT NULL,
@@ -346,6 +369,7 @@ MIGRATIONS = [
     # 'friend' = one kid's friend (voice + their own chat with that kid); 'relative' = a family member outside the
     # house (Grandma, an aunt, a cousin): not tied to one kid, chats only in the groups a parent puts them in.
     ("invites", "kind", "TEXT NOT NULL DEFAULT 'friend'"),
+    ("invites", "person", "TEXT NOT NULL DEFAULT ''"),   # rows of the same friend (one per kid) share this; see friends.py
     # 1 = the hub puts this game on the kid's PC by itself. Approvals made before automatic installs existed
     # stay 0 (the kid installs them from Get more games), so an upgrade never starts a pile of big downloads.
     ("approvals", "auto_install", "INTEGER NOT NULL DEFAULT 0"),

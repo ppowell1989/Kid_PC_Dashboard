@@ -90,10 +90,21 @@ public sealed class PipeServer(HttpClient http, DeviceConfig cfg, StateCache cac
                 var r = await http.PostAsJsonAsync("/api/device/requests", new { kind = req.Kind, detail = req.Detail, note = req.Note ?? "", @ref = req.Ref ?? "" }, ct);
                 return r.IsSuccessStatusCode ? Ok(new { sent = true }) : new(false, "The hub did not accept the request.");
 
-            case "voice_token":
+            case "voice_token":   // Detail = the call it is for (its room), or nothing for his own room
                 if (cache.Snapshot([]).Locked) return new(false, "Voice chat is off while the PC is locked.");
-                var vt = await http.GetFromJsonAsync<VoiceToken>("/api/device/voice-token", Json.Options, ct);
-                return Ok(vt!);
+                return await HubJson<VoiceToken>(await http.GetAsync($"/api/device/voice-token?call={(long.TryParse(req.Detail, out var forCall) ? forCall : 0)}", ct), ct);
+
+            // Calls that ring (the hub keeps who is ringing whom).
+            case "calls":   // Detail = the voice room he is in right now, if any
+                return await HubJson<CallNews>(await http.GetAsync($"/api/device/calls?room={Uri.EscapeDataString(req.Detail ?? "")}", ct), ct);
+
+            case "call":   // Detail = a friend's chat id, or kid:<id> for a brother
+                if (cache.Snapshot([]).Locked) return new(false, "Voice chat is off while the PC is locked.");
+                return await HubJson<CallStarted>(await http.PostAsJsonAsync("/api/device/call", new { to = req.Detail ?? "" }, ct), ct);
+
+            case "call_answer" or "call_decline" or "call_cancel":   // Detail = the call
+                return await HubJson<CallStarted>(await http.PostAsync(
+                    $"/api/device/call/{(long.TryParse(req.Detail, out var callId) ? callId : 0)}/{req.Op["call_".Length..]}", null, ct), ct);
 
             case "family_voice_token":   // the brothers' shared room; no invite link needed
                 if (cache.Snapshot([]).Locked) return new(false, "Voice chat is off while the PC is locked.");

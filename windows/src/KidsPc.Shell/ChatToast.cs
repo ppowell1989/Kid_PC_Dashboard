@@ -1,4 +1,3 @@
-using System.Media;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -8,8 +7,7 @@ using System.Windows.Threading;
 namespace KidsPc.Shell;
 
 /// <summary>
-/// A small card in the top right corner when someone in the family writes in the chat while it is closed:
-/// which chat it is in, with a sound. It floats over a game without taking the keyboard away from
+/// A small card in the top right corner when someone writes in a chat he isn't looking at: who and what, with a sound. It floats over a game without taking the keyboard away from
 /// it, goes away by itself, and a click on it opens the chat. This is the kid screen's own card, not a Windows
 /// notification (those are switched off for his account).
 ///
@@ -72,7 +70,7 @@ public sealed class ChatToast : Window
             _showing?.Close();
             _showing = new ChatToast(look, heading, text, onClick, stay);
             _showing.Show();
-            SystemSounds.Asterisk.Play();
+            Chimes.Message();
         }
         catch { /* the badge on the Family chat button still shows it */ }
     }

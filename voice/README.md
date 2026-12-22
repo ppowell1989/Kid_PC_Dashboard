@@ -3,10 +3,17 @@
 LiveKit (open source, self-hosted) runs in the compose stack. The hub issues every access token, so
 nobody can join without a link from you.
 
-- **One room per kid** (`room-adam`, `room-barrett`). The kid's "Chat with a friend" tile opens a
-  small always-on-top window with his room. Friends open their invite link in any browser and join it.
-- **Invite links** are created and revoked on the dashboard's Voice tab. Revoking a link stops it
-  working immediately and kicks that friend out of the room if they're in it.
+- **One room per kid** (`room-adam`, `room-barrett`). The kid's "Chat with a friend" tile lists his friends (and
+  brothers) with Call and Message. A friend's page has a Call button for each kid they are friends with.
+- **Calls ring** (`hub/app/calls.py`). The kid's PC shows a ringing card over whatever is on screen (Answer, Not now, or
+  F8 in a game that holds the mouse); the friend's page rings too, and when it is closed their phone or browser gets an
+  alert (`hub/app/webpush.py`, standard Web Push, encrypted for that browser). Nobody answers in 45 seconds: it is a
+  missed call, written in their chat. When everyone else has left, the voice window closes by itself.
+- **Alerts are the friend's choice**: "Turn on alerts" on their page, once per device. An iPhone or iPad only allows them
+  after Share > Add to Home Screen. The hub makes its own key pair for this; there is nothing to set up.
+- **One link per friend**, for whichever kids a parent picks (Messages > People on the dashboard). Revoking it stops it
+  working immediately and kicks that friend out of the room if they're in it. Links from before this, one per kid, still
+  work: friends with the same name were joined into one, and each of their links opens the same page.
 - **Locked PC means no voice.** The helper refuses a voice token while time is up, and the shell
   closes the voice window when the lock screen appears.
 - Voice only: tokens grant audio publish/subscribe; the pages never ask for a camera.

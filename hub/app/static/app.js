@@ -1,5 +1,6 @@
 // Parent dashboard. Plain JS, no build step.
 const $ = (s, el = document) => el.querySelector(s);
+const andList = (names) => names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 let state = { kids: [] };
 
@@ -418,8 +419,8 @@ async function loadRemote() {
 }
 
 function fillKidSelects() {
-  const opts = state.kids.map((k) => `<option value="${k.id}">${esc(k.name)}</option>`).join("");
-  for (const sel of ["#inviteKid"]) if ($(sel).options.length !== state.kids.length) { const v = $(sel).value; $(sel).innerHTML = opts; if (v) $(sel).value = v; }
+  if ($("#inviteKids").querySelectorAll("input").length !== state.kids.length)
+    $("#inviteKids").innerHTML = state.kids.map((k) => `<label class="pick"><input type="checkbox" name="kid_ids" value="${esc(k.id)}" checked><span>${esc(k.name)}</span></label>`).join(" ");
   if ($("#gameKids").querySelectorAll("input").length !== state.kids.length) {
     $("#gameKids").querySelectorAll("label").forEach((l) => l.remove());
     $("#gameKids").insertAdjacentHTML("beforeend", state.kids.map((k) => `<label><input type="checkbox" name="kid" value="${k.id}" checked>${esc(k.name)}</label>`).join(""));
@@ -1400,10 +1401,15 @@ async function loadInvites() {
   const past = inv.filter((i) => i.revoked), links = Object.fromEntries(inv.map((i) => [i.code, i.link]));
   const days = keep ? keep.days.invites : 7;
   const last = (f) => [f.last_call ? `last call ${ago(f.last_call)}` : "no calls yet", f.messages ? `${f.messages} message${f.messages > 1 ? "s" : ""}, last ${ago(f.last_message)}` : "no messages yet"].join(" · ");
-  $("#invites").innerHTML = fr.map((f) => `<li><div class="split"><span><b>${esc(f.friend_name)}</b> <span class="muted">with ${esc(kidName(f.kid_id))}</span></span>
-      <span class="muted">since ${esc(ago(f.added))}</span></div>
-    <div class="muted">${esc(last(f))}</div>
-    <div class="actions"><button class="ghost small" data-readconv="${esc(f.conv)}">Read chat</button><button class="small" data-copy="${esc(links[f.code] || "")}">Copy link</button>
+  // One row per friend, whichever kids they are friends with.
+  const people = [...new Set(fr.map((f) => f.person))].map((p) => fr.filter((f) => f.person === p));
+  $("#invites").innerHTML = people.map(([f, ...more]) => `<li><div class="split"><span><b>${esc(f.friend_name)}</b> <span class="muted">with ${esc(andList([f, ...more].map((x) => kidName(x.kid_id))))}</span></span>
+      <span class="muted">since ${esc(ago([f, ...more].map((x) => x.added).sort()[0]))}</span></div>
+    ${[f, ...more].map((x) => `<div class="muted">${more.length ? `${esc(kidName(x.kid_id))}: ` : ""}${esc(last(x))}</div>`).join("")}
+    <div class="muted">${f.alerts ? "Gets alerts when a kid calls or writes" : "Alerts are off: they turn them on at the top of their page"}</div>
+    <div class="actions"><button class="small" data-copy="${esc(links[f.code] || "")}">Copy link</button>
+      ${[f, ...more].map((x) => `<button class="ghost small" data-readconv="${esc(x.conv)}">${more.length ? `Chat with ${esc(kidName(x.kid_id))}` : "Read chat"}</button>`).join("")}
+      ${state.kids.length > 1 ? `<button class="ghost small" data-friendkids="${esc(f.code)}">Kids</button>` : ""}
       <button class="ghost small" data-revoke="${esc(f.code)}" data-name="${esc(f.friend_name)}">Revoke</button></div></li>`).join("")
     || `<li class="muted">No friends yet. Invite one below.</li>`;
   if (past.length) $("#invites").insertAdjacentHTML("beforeend", `<li class="past"><details>
@@ -1415,6 +1421,7 @@ async function loadInvites() {
 
   const box = panel("messages");
   box.querySelectorAll("#invites [data-copy]").forEach((b) => (b.onclick = async () => { b.textContent = (await copyText(b.dataset.copy)) ? "Copied" : "Couldn't copy: press and hold the link"; }));
+  box.querySelectorAll("[data-friendkids]").forEach((b) => (b.onclick = () => friendKids(people.find(([f]) => f.code === b.dataset.friendkids))));
   box.querySelectorAll("[data-readconv]").forEach((b) => (b.onclick = () => go(`messages/${b.dataset.readconv}`)));
 
   // Family members outside the house: their links and the groups they are in.
@@ -1434,6 +1441,21 @@ async function loadInvites() {
   }));
   const clr = $("#clearInvites");
   if (clr) clr.onclick = async () => { await api("/api/parent/history/invites", { method: "DELETE" }); loadInvites(); };
+}
+
+// Which kids a friend may talk to. The friend's link stays the same.
+async function friendKids(rows) {
+  const box = $("#addPick"), has = new Set(rows.map((r) => r.kid_id));
+  const choices = state.kids.map((k) => ({ who: k.id, label: k.name }));
+  box.innerHTML = pickHtml(choices, "checkbox", (x) => has.has(x.who));
+  box.hidden = false;
+  const ok = await sheet({ title: `${rows[0].friend_name} can talk with`, text: "Their link stays the same and shows the kids you tick.", ok: "Save" });
+  box.hidden = true;
+  if (!ok) return;
+  const kid_ids = [...box.querySelectorAll("input:checked")].map((i) => choices[+i.value].who);
+  if (!kid_ids.length) return sheet({ title: "Pick at least one kid", text: `To end it altogether, press Revoke next to ${rows[0].friend_name}.`, cancel: "" });
+  try { await api(`/api/parent/invites/${encodeURIComponent(rows[0].code)}/kids`, { method: "PUT", body: { kid_ids } }); } catch (err) { return oops(err); }
+  loadInvites(); loadConvs().catch(() => {});
 }
 
 // Everything a parent can do with a chat, behind the "..." at its top.
@@ -1474,8 +1496,11 @@ function groupChoices(skip = new Set()) {
     ...state.kids.map((k) => ({ kind: "kid", who: k.id, label: k.name, head: "Kids" })),
     ...P.parents.map((n) => ({ kind: "parent", who: n, label: n === P.me ? `${n} (you)` : n, head: "Parents" })),
     ...P.relatives.map((r) => ({ kind: "relative", who: r.code, label: r.name, head: "Relatives" })),
-    ...P.friends.map((f) => ({ kind: "friend", who: f.code, label: `${f.friend_name} (${kidName(f.kid_id)}'s friend)`, head: "Approved friends" })),
-  ].filter((x) => !skip.has(`${x.kind}|${x.who}`));
+    ...P.friends.filter((f, i) => P.friends.findIndex((x) => x.person === f.person) === i).map((f) => {   // once each, however many kids they know
+      const all = P.friends.filter((x) => x.person === f.person);
+      return { kind: "friend", who: f.code, codes: all.map((x) => x.code), label: `${f.friend_name} (${andList(all.map((x) => kidName(x.kid_id)))}'s friend)`, head: "Approved friends" };
+    }),
+  ].filter((x) => !(x.codes || [x.who]).some((w) => skip.has(`${x.kind}|${w}`)));
 }
 function pickHtml(choices, type, checked = () => false) {
   let head = "";
@@ -1527,10 +1552,22 @@ $("#relativeForm").onsubmit = async (e) => {
 $("#inviteForm").onsubmit = async (e) => {
   e.preventDefault();
   const f = new FormData(e.target), names = [...new Set(f.get("friend_name").split(/[,\n]/).map((n) => n.trim()).filter(Boolean))].slice(0, 10);
-  const made = [];
-  try { for (const n of names) made.push(await api("/api/parent/invites", { method: "POST", body: { kid_id: f.get("kid_id"), friend_name: n } })); } catch (err) { oops(err); }
-  e.target.reset(); fillKidSelects(); loadInvites();
-  if (made.length > 1) sheet({ title: `${made.length} links made`, text: "Send each friend's parent their own link (Copy link on each). They all join the same call with " + kidName(f.get("kid_id")) + ".", cancel: "" });
+  const kid_ids = state.kids.length > 1 ? f.getAll("kid_ids") : [state.kids[0].id], made = [];
+  if (!kid_ids.length) return sheet({ title: "Pick at least one kid", text: "Tick who this friend can talk with.", cancel: "" });
+  try {
+    for (const n of names) {
+      // The same name again is nearly always the same kid: keep the link they already have.
+      const old = ((msgState.people || {}).friends || []).filter((x) => x.friend_name.trim().toLowerCase() === n.toLowerCase());
+      if (old.length && await sheet({ title: `${n} already has a link`, text: `Is this the same ${n} who talks with ${andList(old.map((x) => kidName(x.kid_id)))}? Then the link they have will work for ${andList(kid_ids.map(kidName))} too.`, ok: "Same friend", cancel: "Someone else" })) {
+        await api(`/api/parent/invites/${encodeURIComponent(old[0].code)}/kids`, { method: "PUT", body: { kid_ids: [...new Set([...old.map((x) => x.kid_id), ...kid_ids])] } });
+        continue;
+      }
+      made.push(await api("/api/parent/invites", { method: "POST", body: { kid_ids, friend_name: n } }));
+    }
+  } catch (err) { oops(err); }
+  e.target.reset(); loadInvites();
+  if (made.length) sheet({ title: made.length > 1 ? `${made.length} links made` : `${names[0]}'s link is ready`,
+    text: `Press Copy link and send it to ${made.length > 1 ? "each friend's" : "the friend's"} parent. On the page, turn on alerts, so the friend hears when ${andList(kid_ids.map(kidName))} calls.`, cancel: "" });
 };
 
 // History and clean-up (Settings) ---------------------------------------------

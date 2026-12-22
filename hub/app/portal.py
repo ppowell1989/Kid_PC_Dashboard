@@ -20,7 +20,7 @@ from datetime import date, datetime, timedelta
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from . import chat, lockdown, rules
+from . import chat, lockdown, rules, webpush
 from .config import Kid, Settings, get_settings
 from .db import DB
 from .main import (HIDDEN_EVENTS, WEB_FILTER_WORDS, PlayWindow, date_change, day_rule, get_db, kid_or_404, playtime_json,
@@ -376,12 +376,12 @@ def name_device(kid_id: str, body: DeviceName, parent: str = Depends(current_par
 def friends(parent: str = Depends(current_parent), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
     """Approved friends (live invite links) with when each last joined a call and last wrote."""
     out = []
-    for inv in db.q("SELECT code, kid_id, friend_name, created_at FROM invites WHERE revoked=0 AND kind='friend' ORDER BY created_at DESC"):
+    for inv in db.q("SELECT code, person, kid_id, friend_name, created_at FROM invites WHERE revoked=0 AND kind='friend' ORDER BY created_at DESC"):
         conv = chat.friend_conv(inv["code"])
         msgs = db.one("SELECT COUNT(*) n, MAX(at) last FROM chat WHERE conv=?", (conv,))
         call = db.one("SELECT MAX(at) last, COUNT(*) n FROM events WHERE kid_id=? AND kind='friend_joined_voice' AND detail=?",
                       (inv["kid_id"], inv["friend_name"]))
-        out.append({"code": inv["code"], "kid_id": inv["kid_id"], "friend_name": inv["friend_name"], "conv": conv,
+        out.append({"code": inv["code"], "person": inv["person"], "alerts": webpush.has_alerts(db, inv["person"]), "kid_id": inv["kid_id"], "friend_name": inv["friend_name"], "conv": conv,
                     "added": _local(inv["created_at"], settings.timezone), "messages": msgs["n"], "last_message": msgs["last"] or "",
                     "calls": call["n"], "last_call": call["last"] or ""})
     return out

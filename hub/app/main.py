@@ -26,7 +26,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, BeforeValidator, Field
 
-from . import adguard, adminask, chat, fix, lockdown, media, push, remote, consoles, discover, gamesearch, gmailapi, mailcodes, skylight, installs, purchases, retention, rules, steamlink, updates, xbox
+from . import adguard, adminask, calls, chat, fix, friends, lockdown, media, push, remote, consoles, discover, gamesearch, gmailapi, mailcodes, skylight, installs, purchases, retention, rules, steamlink, updates, xbox
 from .config import Kid, Settings, get_settings
 from .db import DB
 from .security import (SESSION_COOKIE, SESSION_SECONDS, current_device, current_extension, current_parent, livekit_admin_token, livekit_token,
@@ -57,6 +57,7 @@ async def lifespan(app: FastAPI):
     app.state.chat_dir = retention.PICTURES_DIR = Path(os.environ.get("HUB_DB", "hub.db")).resolve().parent / "chat-pictures"
     app.state.media = media.LocalStore(app.state.chat_dir)   # photos and clips stay on this box; screens get signed links
     load_added_kids(app.state.db, settings)
+    friends.adopt(app.state.db)        # invites from before a friend had one link for every kid
     remote.load(app.state.db)          # the dashboard's away-from-home switch
     seed_playtimes(app.state.db, settings)
     tasks = []
@@ -83,6 +84,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Kids PC hub", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 app.include_router(chat.router)
+app.include_router(calls.router)
 app.include_router(push.router)
 app.include_router(remote.router)
 
@@ -822,17 +824,19 @@ def device_update_file(arch: Literal["x64", "arm64"], kid: Kid = Depends(current
 
 
 @app.get("/api/device/voice-token")
-def device_voice_token(kid: Kid = Depends(current_device), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
-    """The kid's own token for his voice room. One room per kid: friends join his room."""
+def device_voice_token(call: int = 0, kid: Kid = Depends(current_device), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
+    """The kid's own token for his voice room, or for the room of a call he is in. One room per kid: friends join his room."""
     if today_state(db, settings, kid).locked:   # the helper checks too; the hub is the one that can't be skipped
         raise HTTPException(403, "Voice chat is off while the PC is locked.")
-    return {"url": settings.livekit.url, "room": f"room-{kid.id}",
-            "token": livekit_token(settings, f"kid-{kid.id}", kid.name, f"room-{kid.id}")}
+    room = calls.room_for(db, kid, call) if call else calls.kid_room(kid.id)
+    if room == FAMILY_ROOM and not family_settings(db)["voice"]:
+        raise HTTPException(403, "Family voice is turned off. Ask Mom or Dad.")
+    return {"url": settings.livekit.url, "room": room, "token": livekit_token(settings, f"kid-{kid.id}", kid.name, room)}
 
 
 # Family: brothers see each other, join the same game, talk in one family voice room ----------
 
-FAMILY_ROOM = "family-room"   # kid friend rooms are room-<kid id>, so this can't clash
+FAMILY_ROOM = calls.FAMILY_ROOM   # kid friend rooms are room-<kid id>, so this can't clash
 FAMILY_DEFAULTS = {"see": True, "join": True, "voice": True}
 ONLINE_WINDOW = timedelta(minutes=3)
 
@@ -2351,23 +2355,40 @@ def parent_start_fresh(parent: str = Depends(current_parent), db: DB = Depends(g
 
 
 class InviteIn(BaseModel):
-    kid_id: str
+    kid_id: str = ""
+    kid_ids: list[str] = Field(default=[], max_length=20)   # a friend of more than one kid still gets one link
     friend_name: str = Field(min_length=1, max_length=60)
+
+
+class InviteKids(BaseModel):
+    kid_ids: list[str] = Field(min_length=1, max_length=20)
+
+
+def _kick(settings: Settings, identity: str, rooms: list[str]) -> None:
+    """Take someone out of the voice rooms they may be in right now. Best effort: LiveKit may be down."""
+    for room in rooms:
+        try:
+            httpx.post(f"{settings.livekit.api_url}/twirp/livekit.RoomService/RemoveParticipant", json={"room": room, "identity": identity},
+                       headers={"Authorization": f"Bearer {livekit_admin_token(settings, room)}"}, timeout=5)
+        except httpx.HTTPError:
+            pass
 
 
 @app.get("/api/parent/invites")
 def parent_invites(parent: str = Depends(current_parent), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
     rows = db.q("SELECT * FROM invites WHERE kind='friend' ORDER BY created_at DESC")   # family members: /api/parent/relatives
     for r in rows:
-        r["link"] = f"{settings.livekit.public_join_base}/join/{r['code']}"
+        link = friends.link_of(db, r["person"])
+        r["link"] = f"{settings.livekit.public_join_base}/join/{link}" if link else ""
     return rows
 
 
 @app.post("/api/parent/invites", status_code=201)
 def parent_create_invite(i: InviteIn, parent: str = Depends(current_parent), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
-    kid_or_404(settings, i.kid_id)
-    code = secrets.token_urlsafe(18)
-    db.x("INSERT INTO invites(code,kid_id,friend_name) VALUES(?,?,?)", (code, i.kid_id, i.friend_name))
+    kid_ids = list(dict.fromkeys(i.kid_ids or [i.kid_id]))
+    for k in kid_ids:
+        kid_or_404(settings, k)
+    code = friends.add(db, i.friend_name.strip(), kid_ids)
     return {"code": code, "link": f"{settings.livekit.public_join_base}/join/{code}"}
 
 
@@ -2376,49 +2397,53 @@ def parent_revoke_invite(code: str, parent: str = Depends(current_parent), db: D
     inv = db.one("SELECT * FROM invites WHERE code=?", (code,))
     if not inv:
         raise HTTPException(404)
-    db.x("UPDATE invites SET revoked=1, revoked_at=datetime('now') WHERE code=? AND revoked=0", (code,))
-    # Kick the friend if they are in the room right now. Best effort: LiveKit may be down.
-    room = f"room-{inv['kid_id']}"
-    try:
-        httpx.post(f"{settings.livekit.api_url}/twirp/livekit.RoomService/RemoveParticipant",
-                   json={"room": room, "identity": f"friend-{code[:8]}"},
-                   headers={"Authorization": f"Bearer {livekit_admin_token(settings, room)}"}, timeout=5)
-    except httpx.HTTPError:
-        pass
+    rooms = [calls.kid_room(i["kid_id"]) for i in friends.of_person(db, inv["person"]) if i["kid_id"]]
+    friends.revoke(db, inv["person"])
+    _kick(settings, friends.identity(inv["person"]), rooms)
     return {}
+
+
+@app.put("/api/parent/invites/{code}/kids")
+def parent_invite_kids(code: str, body: InviteKids, parent: str = Depends(current_parent), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
+    """Which kids a friend may talk to. Their link stays the same."""
+    inv = db.one("SELECT * FROM invites WHERE code=? AND kind='friend'", (code,))
+    if not inv or not friends.of_person(db, inv["person"]):
+        raise HTTPException(404)
+    for k in body.kid_ids:
+        kid_or_404(settings, k)
+    gone = friends.set_kids(db, inv["person"], list(dict.fromkeys(body.kid_ids)))
+    _kick(settings, friends.identity(inv["person"]), [calls.kid_room(k) for k in gone])
+    return {"kid_ids": [i["kid_id"] for i in friends.of_person(db, inv["person"])]}
 
 
 # --------------------------------------------------------------------------- friend join
 
-def live_invite(db: DB, code: str) -> dict:
-    inv = db.one("SELECT * FROM invites WHERE code=? AND revoked=0", (code,))
-    if not inv:
-        raise HTTPException(404, "This invite link is no longer active.")
-    return inv
-
-
 @app.get("/join/{code}", response_class=HTMLResponse)
 def join_page(code: str, db: DB = Depends(get_db)):
-    live_invite(db, code)
-    return FileResponse(STATIC / "join.html")
+    friends.of_link(db, code)
+    # The page's Home Screen file belongs to this link, so the icon a friend adds opens this same page.
+    return HTMLResponse((STATIC / "join.html").read_text(encoding="utf-8").replace("LINK_CODE", code))
 
 
 @app.post("/api/voice/join/{code}")
-def voice_join(code: str, db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
-    inv = live_invite(db, code)
+def voice_join(code: str, kid: str = "", db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
+    """The friend's token for one kid's room (`kid`; without it, the first kid they are friends with)."""
+    inv = next((i for i in friends.of_link(db, code) if not kid or i["kid_id"] == kid), None)
+    if not inv:
+        raise HTTPException(404, "You can't call that person.")
     if settings.decisions.friend_verification == "discord_oauth" and not inv["verified_by"]:
         # TODO(discord_oauth): redirect the friend's parent through Discord OAuth, store their
         # Discord user id in invites.verified_by, then allow joining. Not built yet.
         raise HTTPException(403, "A parent needs to confirm this invite first.")
     if (inv.get("kind") or "friend") == "relative":
         raise HTTPException(403, "Calls aren't on for family member links yet. Messages work below.")
-    kid = kid_or_404(settings, inv["kid_id"])
-    room = f"room-{kid.id}"
+    who = kid_or_404(settings, inv["kid_id"])
+    room = calls.kid_room(who.id)
     db.x("INSERT INTO events(kid_id,kind,detail,at) VALUES(?,?,?,?)",
-         (kid.id, "friend_joined_voice", inv["friend_name"], rules.local_now(settings.timezone).isoformat(timespec="seconds")))
+         (who.id, "friend_joined_voice", inv["friend_name"], rules.local_now(settings.timezone).isoformat(timespec="seconds")))
     # Identity is tied to the invite, so revoking it lets the hub kick that friend (see voice/README).
-    return {"url": settings.livekit.url, "room": room, "kid_name": kid.name, "friend_name": inv["friend_name"],
-            "token": livekit_token(settings, f"friend-{code[:8]}", inv["friend_name"], room, ttl=3 * 3600)}
+    return {"url": settings.livekit.url, "room": room, "kid_name": who.name, "friend_name": inv["friend_name"],
+            "token": livekit_token(settings, friends.identity(inv["person"]), inv["friend_name"], room, ttl=3 * 3600)}
 
 
 
