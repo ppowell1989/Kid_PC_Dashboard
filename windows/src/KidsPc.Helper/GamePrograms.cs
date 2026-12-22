@@ -3,14 +3,13 @@ using KidsPc.Shared;
 namespace KidsPc.Helper;
 
 /// <summary>
-/// The programs that belong to the approved games on this PC: what <see cref="RunAsKid"/> and <see cref="GameFirewall"/>
-/// work on. A game's folder can hold tens of thousands of files, so each is searched when the game first shows up
+/// The programs that belong to the approved games on this PC: what <see cref="GameFirewall"/>
+/// works on. A game's folder can hold tens of thousands of files, so each is searched when the game first shows up
 /// (approved and installed) and then once an hour, because a game's update can add a program. Never while he is playing.
 /// </summary>
 public sealed class GamePrograms(GameLibrary library, ILogger<GamePrograms> log)
 {
-    // Installers and anti-cheat setup that come with a game. They need the administrator they ask for: without one they
-    // would fail, not work. The stores run them with their own background service.
+    // Installers and anti-cheat setup that come with a game: not something a friend's PC connects to.
     private static readonly string[] SetupFolders = ["_CommonRedist", "CommonRedist", "Redist", "Redistributables", "_Redist", "Prerequisites", "Installers", "DirectX",
         "EasyAntiCheat", "BattlEye", "AntiCheatExpert"];
     private static readonly string[] SetupNames = ["setup", "install", "vcredist", "vc_redist", "dxsetup", "dotnet", "redist", "prereq"];
