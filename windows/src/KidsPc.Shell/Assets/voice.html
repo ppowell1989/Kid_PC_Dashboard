@@ -18,6 +18,9 @@
     --accent: #3d6bf5; --on-accent: #fff; --ok: #1fa971; --ok-text: #17865a; --bad: #e5484d; --bad-text: #c92a2f; --off: #c5cedf;
     --r: 20px; --edge: 0 4px 16px #3a4a7820; --display: "Nunito Display"; --o2: #1fa971; --o3: #f28c28; --o4: #7c5cfc;
   }
+  body.court {
+    --bg: #e3eeff; --card: #fff; --text: #14213d; --muted: #55617f; --accent: #2f5bea; --edge: 0 4px 16px #14213d1f; --o2: #e85f3d; --o3: #14876f; --o4: #c98a00;
+  }
   body.speedway {
     --bg: #171a20; --card: #272d38; --text: #f2f4f7; --muted: #9aa4b2; --accent: #ff6a00; --ok: #2ed47a; --ok-text: #2ed47a;
     --bad: #ff4d4f; --bad-text: #ff7a7c; --off: #4a5362; --r: 10px; --edge: 0 4px 16px #0006; --display: "Russo One"; --o2: #1e90ff; --o3: #2ed47a; --o4: #b45cff;
@@ -94,8 +97,8 @@ function draw(people, micOn) {
 
 if (demo) {
   let on = true;
-  const others = family ? [{ name: "Barrett", talking: true }] : [{ name: "Max", talking: true }, { name: "Oliver", muted: true }];
-  const show = () => draw([{ name: p.get("name") || "Adam", me: true, muted: !on }, ...others], on);
+  const others = family ? [{ name: "Nora", talking: true }] : [{ name: "Max", talking: true }, { name: "Oliver", muted: true }];
+  const show = () => draw([{ name: p.get("name") || "Theo", me: true, muted: !on }, ...others], on);
   $("#mute").onclick = () => { on = !on; show(); };
   show();
 } else if (!LK) {

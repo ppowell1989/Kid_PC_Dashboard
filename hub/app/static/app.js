@@ -193,7 +193,7 @@ function loadConnections() {
   loadFamilySwitches().catch(oops);
 }
 
-// Phone alerts: the Kids PC app on a parent's iPhone signs up here by itself; this card holds the push key and
+// Phone alerts: the GameBoundaries app on a parent's iPhone signs up here by itself; this card holds the push key and
 // lets each phone pick what it hears about (push.py).
 async function loadPush() {
   const d = await api("/api/parent/push"), box = $("#pushBox");
@@ -202,7 +202,7 @@ async function loadPush() {
     ? `<p class="muted">Push key ${esc(d.key_id)} (team ${esc(d.team_id)}) <button class="ghost small" data-pushkeyoff="1">Remove</button></p>
        ${d.error ? `<div class="alert"><span>${esc(d.error)}</span></div>` : ""}`
     : `<details ${d.devices.length ? "open" : ""}><summary><b>Add the push key</b> <span class="muted">once, from the Apple developer account</span></summary>
-       <p class="muted">developer.apple.com, Certificates, IDs &amp; Profiles, Keys, +: name it "Kids PC push", tick Apple Push Notifications service, Continue, Register, Download. Pick that AuthKey_….p8 file here.</p>
+       <p class="muted">developer.apple.com, Certificates, IDs &amp; Profiles, Keys, +: name it "GameBoundaries push", tick Apple Push Notifications service, Continue, Register, Download. Pick that AuthKey_….p8 file here.</p>
        <form id="pushKey"><label>Key file <input type="file" name="file" accept=".p8"></label>
          <label>Or paste it <textarea name="p8" rows="3" placeholder="-----BEGIN PRIVATE KEY-----…"></textarea></label>
          <div class="inrow"><label>Key ID <input name="key_id" maxlength="10" required placeholder="10 letters"></label>
@@ -212,9 +212,9 @@ async function loadPush() {
       <button class="ghost small" data-pushoff="${p.id}">Remove</button></div>
       <div class="pushcats">${d.cats.map((c) => `<label class="pick"><input type="checkbox" data-pushdev="${p.id}" value="${c.key}" ${p.cats.includes(c.key) ? "checked" : ""}><span>${esc(c.label)}</span></label>`).join("")}</div></li>`;
   box.innerHTML = `<div class="card push"><h2>Phone alerts</h2>
-    <p class="muted">The Kids PC app on your iPhone gets an alert the moment a kid asks for something, a picture is held, a game is blocked or a PC crashes. Alerts go from this hub straight to Apple, and tapping one opens this dashboard.</p>
+    <p class="muted">The GameBoundaries app on your iPhone gets an alert the moment a kid asks for something, a picture is held, a game is blocked or a PC crashes. Alerts go from this hub straight to Apple, and tapping one opens this dashboard.</p>
     ${keyPart}
-    <ul class="list">${d.devices.map(phone).join("") || `<li class="muted">${inApp ? "This phone will show here in a few seconds. If it doesn't, allow notifications for Kids PC in the iPhone's Settings." : "No phones yet. Install the Kids PC app on your iPhone and sign in there; it shows here by itself."}</li>`}</ul>
+    <ul class="list">${d.devices.map(phone).join("") || `<li class="muted">${inApp ? "This phone will show here in a few seconds. If it doesn't, allow notifications for GameBoundaries in the iPhone's Settings." : "No phones yet. Install the GameBoundaries app on your iPhone and sign in there; it shows here by itself."}</li>`}</ul>
     ${d.configured && d.devices.length ? `<button class="ghost wide" id="pushTest">Send a test alert</button>` : ""}</div>`;
   const kf = $("#pushKey");
   if (kf) {
@@ -261,7 +261,7 @@ async function loadRemote() {
     <form id="remoteForm" class="inrow"><label>Outside address <input name="address" value="${esc(d.address)}" placeholder="kids.example.com" maxlength="200"></label>
       <button class="ghost">Save</button></form>` : `<p class="muted">Set in the hub's config file: ${esc(d.mode)}.</p>`}
     ${d.paused_minutes ? `<div class="alert"><span>Signing in from outside is paused for ${d.paused_minutes} more minutes after many wrong passwords.</span></div>` : ""}
-    ${on && d.address ? `<p class="muted">In the Kids PC app on your iPhone: Setup, Away from home: <b>${esc(d.address.replace("https://", ""))}</b></p>` : ""}
+    ${on && d.address ? `<p class="muted">In the GameBoundaries app on your iPhone: Setup, Away from home: <b>${esc(d.address.replace("https://", ""))}</b></p>` : ""}
     ${recent ? `<details><summary>Sign-ins from outside</summary><ul class="list">${recent}</ul></details>` : ""}
     <p class="muted">You're ${d.here === "home" ? "on the home network" : "away from home"} right now.</p></div>`;
   const save = async (mode) => {
@@ -731,10 +731,10 @@ function pcSec(key, open, title, tone, status, body) {
   return `<details class="sec" data-k="${key}" ${open.includes(key) ? "open" : ""}><summary><b>${title}</b><span class="secstat t-${tone}">${status}</span></summary>${body}</details>`;
 }
 const listWords = (a) => (a.length < 2 ? a.join("") : `${a.slice(0, -1).join(", ")} and ${a[a.length - 1]}`);
-// One program the hub keeps on the PC (a store app, Chrome, or Kids PC itself). attn: a parent has something to do;
+// One program the hub keeps on the PC (a store app, Chrome, or GameBoundaries itself). attn: a parent has something to do;
 // now: worth showing at the top although it sorts itself out (an update that is waiting).
 function appRow(a, k, p, waiting = []) {
-  const sys = { kidspc: "Kids PC", webfilter: "Web filter" }[a.app], si = (k.signins || {})[a.app];
+  const sys = { kidspc: "GameBoundaries", webfilter: "Web filter" }[a.app], si = (k.signins || {})[a.app];
   const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : "");
   let tone = "ok", text = "Ready", btn = "", now = false;
   if (a.app === "kidspc") {
@@ -756,7 +756,7 @@ function appRow(a, k, p, waiting = []) {
     }
   } else if (a.state === "manual") { tone = "needs"; text = `Has to be installed at the PC.${a.detail ? ` ${esc(a.detail)}` : ""}`; }
   else text = `Installing${a.detail ? `: ${esc(a.detail)}` : "…"}`;
-  const title = a.app === "kidspc" && now ? "Kids PC update" : esc(sys || APP_NAME[a.app] || a.app);
+  const title = a.app === "kidspc" && now ? "GameBoundaries update" : esc(sys || APP_NAME[a.app] || a.app);
   return { app: a.app, sys: !!sys, tone, now, signedOut: si === false && a.state === "installed" && a.app in SIGNIN_STORES, attn: tone !== "ok", html: pcRow(tone, title, text, btn) };
 }
 
@@ -873,7 +873,7 @@ async function loadPcs() {
         || `<li class="muted">None yet. Approve one in Games or Requests and it installs by itself.</li>`}</ul>`),
       storeRows.length ? pcSec(`apps-${p.id}`, open, "Store apps and sign-ins", worst(storeRows), count(storeRows) || "All ready",
         `<ul class="list">${storeRows.map((r) => r.html).join("")}</ul>${p.steam ? `<p class="hint steamline t-${p.steam.tone}">${esc(p.steam.text)}</p>` : ""}`) : "",
-      sysRows.length ? pcSec(`soft-${p.id}`, open, "Kids PC software", soft.tone === "bad" ? "bad" : "ok", soft.tone === "bad" ? "Update failed" : soft.now ? "Update ready" : newer ? "Update on its way" : "Up to date",
+      sysRows.length ? pcSec(`soft-${p.id}`, open, "GameBoundaries software", soft.tone === "bad" ? "bad" : "ok", soft.tone === "bad" ? "Update failed" : soft.now ? "Update ready" : newer ? "Update on its way" : "Up to date",
         `<p class="hint">Nothing to set up here: the hub installs these by itself and keeps them working.</p>
          <ul class="list">${sysRows.map((r) => r.html).join("")}${hasPc ? updates : ""}</ul>${newer ? `<p class="hint">${newer}</p>` : ""}`) : "",
       hasPc ? pcSec(`lock-${p.id}`, open, "Lockdown", L.app_control ? "ok" : "bad", L.app_control ? (L.steam_store ? "On, Steam store open" : "On") : "Anything can run",
@@ -1040,7 +1040,7 @@ async function setupDevice(kid) {
   const c = await api(`/api/parent/kids/${kid}/setup-code`, { method: "POST" });
   const when = new Date(c.expires_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   const text = `This is done once per computer, on the new PC itself (a Windows desktop or laptop).\n\n` +
-    `1. Sign in to Windows on that PC with its administrator account: the account made when Windows was first set up. This is not your Kids PC Hub sign-in.\n` +
+    `1. Sign in to Windows on that PC with its administrator account: the account made when Windows was first set up. This is not your GameBoundaries sign-in.\n` +
     `2. Right-click the Start button and choose Terminal (Admin). Say Yes when Windows asks.\n` +
     `3. Paste the whole line below, starting with "irm", and press Enter.\n\n${c.command}\n\n` +
     `It installs everything, makes ${name}'s Windows account, and restarts into ${name}'s screen, in about 10 minutes. The line works until ${when}.`;
@@ -1060,7 +1060,7 @@ $("#kidForm").onsubmit = async (e) => {
 
 const STORE = { steam: "Steam", battlenet: "Battle.net", epic: "Epic Games", minecraft: "Minecraft", gamepass: "PC Game Pass", direct: "Installed by hand" };
 // Where an approved game stands on one kid's PC, in a few words (the PCs tab has the detail and the fix).
-const INSTALL_WORDS = { installed: "On his PC", queued: "Installing soon", downloading: "Installing", installing: "Installing",
+const INSTALL_WORDS = { installed: "On the PC", queued: "Installing soon", downloading: "Installing", installing: "Installing",
   needs_signin: "Needs a sign-in", not_owned: "Not bought yet", no_space: "PC is full", failed: "Didn't install", removing: "Being removed" };
 function ago(iso) {
   if (!iso) return "";

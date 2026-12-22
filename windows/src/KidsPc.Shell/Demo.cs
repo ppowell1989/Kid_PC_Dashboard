@@ -64,14 +64,14 @@ internal sealed class DemoHelper(string scene) : IHelper
             "chat_convs" => new ChatList(
             [
                 new("family", "Family", "family", 5, 4, true),
-                new("kids", "Barrett", "kids", 12, 12, scene != "lock"),
+                new("kids", "Nora", "kids", 12, 12, scene != "lock"),
                 new("friend-demo", "Max", "friend", 25, 25, scene != "lock", scene == "lock" ? "Off while the PC is locked" : ""),
                 new("group-demo", "Minecraft crew", "group", 35, 35, scene != "lock", scene == "lock" ? "Off while the PC is locked" : "",
-                    ["Barrett", "Max", "Leo", "Grandma"]),
+                    ["Nora", "Max", "Leo", "Grandma"]),
             ], true, true, true,
-            [new("kid:barrett", "Barrett", "kid"), new("parent:Mom", "Mom", "parent"), new("parent:Dad", "Dad", "parent"),
+            [new("kid:nora", "Nora", "kid"), new("parent:Mom", "Mom", "parent"), new("parent:Dad", "Dad", "parent"),
              new("friend:a", "Max", "friend"), new("friend:b", "Sam", "friend"), new("friend:c", "Leo", "friend"), new("relative:d", "Grandma", "relative")],
-            scene == "chat-ask-group" ? new List<GroupAsk> { new(1, "Castle builders", "pending", ["Barrett", "Max"]) } : null),
+            scene == "chat-ask-group" ? new List<GroupAsk> { new(1, "Castle builders", "pending", ["Nora", "Max"]) } : null),
             "chat" => req.Detail == "0" ? Chat(req.Ref ?? "family") : new List<ChatMessage>(),
             "chat_picture_get" => new ChatPicture(DemoPicture()),
             "chat_send" or "chat_picture" or "chat_group_ask" => new { sent = true },
@@ -99,12 +99,12 @@ internal sealed class DemoHelper(string scene) : IHelper
         };
         var games = _art?.Games ?? Catalogue.Select((g, i) => new Game(i + 1, g.Title, "steam", g.Appid.ToString(), g.Rating, ArtFor(g.Appid),
             played.GetValueOrDefault(g.Appid, ""), New: g.Appid == 105600)).ToList();
-        var rules = new Rules(new KidInfo("adam", "Adam"), time, 10, games, new WebRules("filtered", []), false,
+        var rules = new Rules(new KidInfo("theo", "Theo"), time, 10, games, new WebRules("filtered", []), false,
             scene == "lock" ? new List<PendingRequest> { new(1, "time", "15", "pending", DateTime.UtcNow.ToString("u")) }
                 : new List<PendingRequest> { new(2, "game", "Minecraft", "pending", DateTime.UtcNow.ToString("u")), new(3, "game", "Golf With Your Friends", "pending", DateTime.UtcNow.ToString("u")) },
             [new Friend("demo", "Max")],
             ManagedApps: ["steam", "chrome", "battlenet", "epic", "minecraft"],   // the bar's Stores list
-            Family: [new FamilyMember("barrett", "Barrett", true, "Brawlhalla", false, InFamilyVoice: scene == "family",
+            Family: [new FamilyMember("nora", "Nora", true, "Brawlhalla", false, InFamilyVoice: scene == "family",
                 GameTitle: "Brawlhalla", JoinGame: games[0], AskRef: "")],
             Points: scene == "ask-short" ? new PointsOffer(42, 10, 15, true, "", 30, Held: 86)
                 : new PointsOffer(128, 10, 15, true, "", 30));   // Skylight chore points he can spend on time (and games)
@@ -126,7 +126,7 @@ internal sealed class DemoHelper(string scene) : IHelper
                 price.TryGetValue(appid, out var p) ? new GamePoints(p, $"${p * 35 / 100.0 - 0.01:0.00}", p <= 128) : null);
         return new Discover("E10+",
         [
-            new("Barrett has these", [H(477160, "Human: Fall Flat", "E10+", "A physics puzzle game for one to eight players.")]),
+            new("Nora has these", [H(477160, "Human: Fall Flat", "E10+", "A physics puzzle game for one to eight players.")]),
             new("Build and create",
             [
                 H(220200, "Kerbal Space Program", "E", "Build spacecraft that fly (or don't) based on realistic physics."),
@@ -154,36 +154,36 @@ internal sealed class DemoHelper(string scene) : IHelper
         {
             "kids" =>
             [
-                new(10, "Barrett", "barrett", "are you on yet", At(20), false, "kids"),
-                new(11, "Adam", "adam", "after homework. 20 min", At(18), true, "kids"),
-                new(12, "Barrett", "barrett", "ok I'll make the server", At(17), false, "kids"),
+                new(10, "Nora", "nora", "are you on yet", At(20), false, "kids"),
+                new(11, "Theo", "theo", "after homework. 20 min", At(18), true, "kids"),
+                new(12, "Nora", "nora", "ok I'll make the server", At(17), false, "kids"),
             ],
             "friend-demo" =>
             [
                 new(20, "Max", null, "did you beat the boss yet", At(15), false, "friend-demo", Friend: true),
-                new(21, "Adam", "adam", "YES look", At(12), true, "friend-demo", Picture: true),
+                new(21, "Theo", "theo", "YES look", At(12), true, "friend-demo", Picture: true),
                 new(22, "Max", null, "no way!! how", At(11), false, "friend-demo", Friend: true),
                 new(23, "Max", null, "this guide helped me www.example.com/boss-guide", At(9), false, "friend-demo", Friend: true,
                     Links: ["www.example.com/boss-guide"]),
-                new(24, "Adam", "adam", "cool, play at 4?", At(8), true, "friend-demo"),
+                new(24, "Theo", "theo", "cool, play at 4?", At(8), true, "friend-demo"),
                 new(25, "Max", null, "my best goal ever", At(5), false, "friend-demo", Friend: true, Picture: true, Video: true),
             ],
             "group-demo" =>
             [
                 new(30, "Leo", null, "who's on tonight?", At(25), false, "group-demo", Friend: true),
-                new(31, "Barrett", "barrett", "me and Adam after dinner", At(22), false, "group-demo"),
+                new(31, "Nora", "nora", "me and Theo after dinner", At(22), false, "group-demo"),
                 new(32, "Max", null, "I'll bring the diamonds", At(20), false, "group-demo", Friend: true),
-                new(33, "Adam", "adam", "we built a castle, look", At(14), true, "group-demo", Picture: true),
+                new(33, "Theo", "theo", "we built a castle, look", At(14), true, "group-demo", Picture: true),
                 new(34, "Grandma", null, "That is amazing! Can I visit it?", At(10), false, "group-demo", Relative: true),
                 new(35, "Max", null, "lol yes grandma", At(6), false, "group-demo", Friend: true),
             ],
             _ =>
             [
                 new(1, "Dad", null, "Homework done?", At(42), false),
-                new(2, "Adam", "adam", "Yes! Can I play Brawlhalla with Barrett?", At(40), true),
-                new(3, "Barrett", "barrett", "pleeease", At(39), false),
+                new(2, "Theo", "theo", "Yes! Can I play Brawlhalla with Nora?", At(40), true),
+                new(3, "Nora", "nora", "pleeease", At(39), false),
                 new(4, "Mom", null, "OK, until dinner. Be nice to each other.", At(37), false),
-                new(5, "Adam", "adam", "Thanks Mom!", At(36), true),
+                new(5, "Theo", "theo", "Thanks Mom!", At(36), true),
             ],
         };
     }

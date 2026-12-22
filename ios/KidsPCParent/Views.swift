@@ -79,7 +79,7 @@ struct SetupView: View {
                     .disabled(checking || (home.isEmpty && away.isEmpty))
                 }
             }
-            .navigationTitle("Kids PC")
+            .navigationTitle("GameBoundaries")
             .toolbar {
                 if hub.configured { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { hub.editing = false } } }
             }
@@ -96,7 +96,7 @@ struct SetupView: View {
         for u in [h, a].compactMap({ $0 }) where await HubStore.answers(u, timeout: 6) { ok = true; break }
         checking = false
         if !ok {
-            problem = "No hub answered there. On the home Wi-Fi, check the address and allow Kids PC to use the local network (iPhone Settings, Privacy, Local Network)."
+            problem = "No hub answered there. On the home Wi-Fi, check the address and allow GameBoundaries to use the local network (iPhone Settings, Privacy, Local Network)."
             return
         }
         hub.homeAddress = home.trimmingCharacters(in: .whitespaces)
@@ -112,7 +112,7 @@ struct SetupView: View {
 struct HubWebView: UIViewRepresentable {
     let base: URL
     /// The dashboard's page colour (--bg in app.css), so the edges of the screen match the page in light and dark mode.
-    static let page = Color(red: 0xf4 / 255, green: 0xf7 / 255, blue: 0xfc / 255)
+    static let page = Color(red: 0xe2 / 255, green: 0xed / 255, blue: 0xff / 255)
     @MainActor private var hub: HubStore { HubStore.shared }
 
     func makeCoordinator() -> Coordinator { Coordinator(hub: hub) }

@@ -151,7 +151,7 @@ final class HubStore: ObservableObject {
         }
         let note = UNMutableNotificationContent()
         note.title = ok ? (approve ? "Said yes" : "Said no") : "Couldn't answer"
-        note.body = ok ? what : "The hub didn't answer. Open Kids PC to answer from Requests."
+        note.body = ok ? what : "The hub didn't answer. Open GameBoundaries to answer from Requests."
         note.userInfo = ["link": "#requests"]
         note.categoryIdentifier = "OPEN"
         try? await UNUserNotificationCenter.current().add(

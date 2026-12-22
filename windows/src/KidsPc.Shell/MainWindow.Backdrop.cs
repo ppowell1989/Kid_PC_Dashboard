@@ -24,6 +24,7 @@ public partial class MainWindow
             case "blocks": DrawBlocks(w, h); break;
             case "rays": DrawRays(w, h); break;
             case "track": DrawTrack(w, h); break;
+            case "court": DrawCourt(w, h); break;
             default:
                 Backdrop.Children.Add(Glow(w * 0.92, h * 0.02, w * 0.70, "#BFD2FF", 0.55));   // blue, top right
                 Backdrop.Children.Add(Glow(w * 0.02, h * 1.00, w * 0.60, "#C4F1E0", 0.50));   // mint, bottom left
@@ -81,6 +82,26 @@ public partial class MainWindow
             };
             Backdrop.Children.Add(beam);
         }
+    }
+
+    /// <summary>A painted playground seen from above: big flat shapes edged with white court lines, kept to the
+    /// right and bottom edges so headings always sit on plain ground.</summary>
+    private void DrawCourt(double w, double h)
+    {
+        void Disc(double cx, double cy, double r, string? fill, double line)
+        {
+            var e = new Ellipse
+            {
+                Width = r * 2, Height = r * 2, Fill = fill is null ? null : new SolidColorBrush(Hex(fill)),
+                Stroke = Brushes.White, StrokeThickness = line,
+            };
+            Place(e, cx - r, cy - r);
+            Backdrop.Children.Add(e);
+        }
+        Disc(w * 1.00, h * 0.60, h * 0.62, "#BCD3FF", 9);     // the three-point arc
+        Disc(w * 1.00, h * 0.60, h * 0.34, "#FF9A7F", 9);     // the key
+        Disc(w * 0.03, h * 1.06, h * 0.30, "#FFDC82", 9);     // a corner circle
+        Box(w * 0.36, h * 0.915, w * 0.64, 9, "#FFFFFF");     // the side line
     }
 
     /// <summary>Racing stripes sweeping across the top corner and a chequered strip along the bottom edge.</summary>

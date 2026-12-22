@@ -9,7 +9,7 @@
   $hub = "__HUB__"; $code = "__CODE__"
 
   Write-Host ""
-  Write-Host "  Kids PC setup: making this __KIDNAME__'s PC" -ForegroundColor Cyan
+  Write-Host "  GameBoundaries setup: making this __KIDNAME__'s PC" -ForegroundColor Cyan
   Write-Host ""
   $me = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
   if (-not $me.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
