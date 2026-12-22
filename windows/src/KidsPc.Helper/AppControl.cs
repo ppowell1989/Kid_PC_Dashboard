@@ -203,7 +203,6 @@ public sealed class AppControl(DeviceConfig cfg, GameLibrary library, EventQueue
             changed = true;
         }
 
-        changed |= Set(root, "DefaultLevel", 0);            // anything not covered by a rule: refused
         changed |= Set(root, "TransparentEnabled", 1);      // programs only, not every DLL they load
         changed |= Set(root, "PolicyScope", 1);             // everyone except administrators
         changed |= Set(root, "AuthenticodeEnabled", 0);
@@ -212,6 +211,9 @@ public sealed class AppControl(DeviceConfig cfg, GameLibrary library, EventQueue
             root.SetValue("ExecutableTypes", ExecutableTypes, RegistryValueKind.MultiString);
             changed = true;
         }
+        // Last of all: until the scope above says "not administrators", a refusal would hit them too (it stopped a
+        // new PC's setup half way, 2026-12-22).
+        changed |= Set(root, "DefaultLevel", 0);            // anything not covered by a rule: refused
         changed |= Set(root, Marker, 1);
 
         foreach (var level in new[] { Disallowed, Unrestricted })
