@@ -1549,6 +1549,10 @@ async function loadRetention() {
     try { const r = await api(`/api/parent/history/${b.dataset.clearkind}`, { method: "DELETE" }); b.textContent = `Cleared ${r.deleted}`; b.disabled = true; } catch (err) { oops(err); }
   }));
 }
+$("#startFresh").onclick = async () => {
+  if (!await sheet({ title: "Start fresh?", text: "Every chat and all history is deleted for every kid. The dashboard can't undo it.", ok: "Start fresh", kind: "bad" })) return;
+  try { await api("/api/parent/start-fresh", { method: "POST" }); toast("All clean. A backup was saved on the hub."); } catch (err) { oops(err); }
+};
 // The iPhone app calls this after a tapped alert has changed the address.
 function goHash() { show(); }
 refresh().then(show).catch(() => {});

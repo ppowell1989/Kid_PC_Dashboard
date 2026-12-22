@@ -271,7 +271,10 @@ def _post(db: DB, settings: Settings, conv: str, sender: str, kid_id: str | None
     now = rules.local_now(settings.timezone).isoformat(timespec="seconds")
     # The picture check (screening.py): a flagged picture or video is held until a parent lets it through.
     held = screening.check(st, picture, video) if st is not None and (picture or video) and not from_parent else ""
-    return db.x("INSERT INTO chat(conv,sender,kid_id,friend,text,at,picture,video,links,flagged,held) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+    # The number is one past every message there has ever been, deleted ones too (retention._remember_chat_id).
+    return db.x("""INSERT INTO chat(id,conv,sender,kid_id,friend,text,at,picture,video,links,flagged,held)
+                   VALUES(1 + MAX(COALESCE((SELECT MAX(id) FROM chat), 0),
+                                  COALESCE((SELECT CAST(value AS INTEGER) FROM kv WHERE key='chat_last_id'), 0)),?,?,?,?,?,?,?,?,?,?,?)""",
                 (conv, sender, kid_id, int(friend), text, now, picture, video, json.dumps(links), int(is_flagged(text, settings.flag_words)), held))
 
 
