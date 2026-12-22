@@ -39,9 +39,13 @@ onto the PC is closed too.
 ## 2. Steam store closed (`SteamLock.cs`)
 
 The helper adds a marked block to `C:\Windows\System32\drivers\etc\hosts` pointing `store.steampowered.com`,
-`checkout.steampowered.com`, `help.steampowered.com`, `steamcommunity.com` and `s.team` nowhere. Steam's
-Store and Community pages (in the app and in the in-game overlay) don't load. Sign-in, the library, downloads
-and approved games use other servers and keep working. Buying stays with the parents (the dashboard's Buy).
+`checkout.steampowered.com` and `help.steampowered.com` nowhere. Steam's Store pages (in the app and in the in-game
+overlay) don't load. Sign-in, the library, downloads and approved games use other servers and keep working. Buying
+stays with the parents (the dashboard's Buy).
+
+**Steam friends and community** has its own switch and is **open** by default: Steam adds friends on
+`steamcommunity.com` (invite links on `s.team`), so with those closed the brothers couldn't become Steam friends.
+Open also means public profiles, groups and forums load, and strangers can send friend requests.
 
 Unapproved Steam games are still closed when they start (`Enforcer.cs`), and "Add a non-Steam game" can only
 add programs the allow-list already lets run.

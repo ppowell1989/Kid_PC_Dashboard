@@ -1,11 +1,13 @@
-"""Lockdown switches per kid: which programs may run on his PC, and whether the Steam store loads there.
+"""Lockdown switches per kid: which programs may run on his PC, and which Steam pages load there.
 
 - app_control (on by default): only programs in folders an administrator installed to may start in his Windows
   account (Program Files, Windows, the stores' game folders). Anything else is refused by Windows and closed by the
   helper, and shows in Activity as "tried to open ..." with an Allow button.
 - allowed: programs or folders (full Windows paths) a parent let through anyway.
-- steam_store (closed by default): when False, the Steam store and community pages don't load on his PC. The Steam
-  library, installs and approved games keep working; buying stays with the parents.
+- steam_store (closed by default): when False, the Steam store doesn't load on his PC. The Steam library, installs and
+  approved games keep working; buying stays with the parents.
+- steam_community (open by default, Patrick 2026-12-22): Steam adds friends on its community pages, so with these closed
+  the kids can't become Steam friends. False closes them, and with them public profiles and forums.
 
 Kept in the kv table as one JSON value per kid (lockdown:<kid>). The PC gets it in its rules as "lockdown".
 """
@@ -23,7 +25,7 @@ from .security import current_parent
 
 router = APIRouter()
 
-DEFAULTS = {"app_control": True, "steam_store": False, "allowed": []}
+DEFAULTS = {"app_control": True, "steam_store": False, "steam_community": True, "allowed": []}
 MAX_ALLOWED = 100
 # A full Windows path to a program or folder: C:\..., at least one folder deep, no "..".
 _PATH = re.compile(r"^[A-Za-z]:\\(?:[^<>:\"/\\|?*\x00-\x1f]+\\?)+$")
@@ -37,6 +39,7 @@ def lockdown_for(db: DB, kid_id: str) -> dict:
             saved = json.loads(row["value"] or "{}")
             out["app_control"] = bool(saved.get("app_control", True))
             out["steam_store"] = bool(saved.get("steam_store", False))
+            out["steam_community"] = bool(saved.get("steam_community", True))
             out["allowed"] = [p for p in saved.get("allowed", []) if isinstance(p, str)][:MAX_ALLOWED]
         except (ValueError, AttributeError):
             pass
@@ -80,6 +83,7 @@ def _db() -> DB:
 class LockdownIn(BaseModel):
     app_control: bool | None = None
     steam_store: bool | None = None
+    steam_community: bool | None = None
 
 
 @router.get("/api/parent/kids/{kid_id}/lockdown")
@@ -91,13 +95,15 @@ def get_lockdown(kid_id: str, parent: str = Depends(current_parent), db: DB = De
 @router.put("/api/parent/kids/{kid_id}/lockdown")
 def put_lockdown(kid_id: str, body: LockdownIn, parent: str = Depends(current_parent), db: DB = Depends(_db),
                  settings: Settings = Depends(get_settings)):
-    """Turn the program allow-list on or off, or open or close the Steam store, on this kid's PCs."""
+    """Turn the program allow-list on or off, or open or close the Steam store or community pages, on this kid's PCs."""
     kid = _kid(settings, kid_id)
     cur = lockdown_for(db, kid.id)
     if body.app_control is not None:
         cur["app_control"] = body.app_control
     if body.steam_store is not None:
         cur["steam_store"] = body.steam_store
+    if body.steam_community is not None:
+        cur["steam_community"] = body.steam_community
     return _save(db, kid.id, cur)
 
 

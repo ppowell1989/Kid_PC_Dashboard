@@ -172,6 +172,7 @@ EVENT_WORDS: dict[str, tuple[str, str]] = {
     "admin_failed": ("installs", "Approved, but it didn't run as administrator on {k}'s PC: {d}"),
     "app_control": ("parents", "Program allow-list on {k}'s PC: {d}"),
     "steam_store": ("parents", "Steam store on {k}'s PC: {d}"),
+    "steam_community": ("parents", "Steam friends and community pages on {k}'s PC: {d}"),
     "game_install_started": ("installs", "Started installing {d}"),
     "game_installed": ("installs", "{d} installed"),
     "game_removed": ("installs", "Taken off {k}'s PC: {d}"),
