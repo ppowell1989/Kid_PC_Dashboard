@@ -97,7 +97,7 @@ public sealed class StateCache
 }
 
 /// <summary>Every PollSeconds: report what is running, pull rules, enforce them.</summary>
-public sealed class HubSync(HttpClient http, DeviceConfig cfg, StateCache cache, GameLibrary library, Enforcer enforcer, ChromePolicy chrome, AppInstaller apps, EventQueue events, CommandRunner commands, Updater updater, NetworkFilter dns, GameDeployer deployer, KidLockdown lockdown, AppControl appControl, SteamLock steamLock, TimeZoneSync clock, GamePrograms gamePrograms, RunAsKid runAsKid, GameFirewall gameFirewall, AddOns addons, ILogger<HubSync> log)
+public sealed class HubSync(HttpClient http, DeviceConfig cfg, StateCache cache, GameLibrary library, Enforcer enforcer, ChromePolicy chrome, AppInstaller apps, EventQueue events, CommandRunner commands, Updater updater, NetworkFilter dns, GameDeployer deployer, KidLockdown lockdown, AppControl appControl, SteamLock steamLock, TimeZoneSync clock, GamePrograms gamePrograms, AskForAdmin askForAdmin, GameFirewall gameFirewall, AddOns addons, ILogger<HubSync> log)
     : BackgroundService
 {
     // Play the hub never heard about, because it couldn't be reached (network cable out, Wi-Fi off, hub down).
@@ -230,7 +230,7 @@ public sealed class HubSync(HttpClient http, DeviceConfig cfg, StateCache cache,
             lockdown.Tick(kidHere, Sessions.ConsoleSessionId);
             // Approved games open without a parent's password: which programs they are, their rights, and the firewall.
             gamePrograms.Tick(rulesNow, storeGame);
-            runAsKid.Tick();
+            askForAdmin.Tick();
             gameFirewall.Tick();
             appControl.ReportRefused(kidHere);
             try { addons.Tick(kidHere); }
