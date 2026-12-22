@@ -2338,6 +2338,18 @@ def parent_clear_history(kind: str, kid_id: str | None = None, parent: str = Dep
     return {"deleted": retention.clear(db, kind, kid_id=kid_id)}
 
 
+@app.post("/api/parent/start-fresh")
+def parent_start_fresh(parent: str = Depends(current_parent), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
+    """Empty the chats and history of every kid, after a backup next to the database. Settings and accounts stay."""
+    now = rules.local_now(settings.timezone)
+    folder = Path(os.environ.get("HUB_DB", "hub.db")).resolve().parent
+    try:
+        kept = retention.backup(db, folder)
+    except Exception as e:   # no backup, no deleting
+        raise HTTPException(507, f"The backup didn't work, so nothing was deleted ({e}).")
+    return {"deleted": retention.start_fresh(db, rules.day_key(now)), "backup": kept.name}
+
+
 class InviteIn(BaseModel):
     kid_id: str
     friend_name: str = Field(min_length=1, max_length=60)
