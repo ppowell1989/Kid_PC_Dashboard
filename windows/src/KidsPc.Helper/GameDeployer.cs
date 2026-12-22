@@ -69,6 +69,11 @@ public sealed partial class GameDeployer(DeviceConfig cfg, GameLibrary library, 
 
     public IReadOnlyDictionary<int, GameInstallStatus> Status { get { lock (_gate) return new Dictionary<int, GameInstallStatus>(_status); } }
 
+    public void AddNudge(string kind)
+    {
+        lock (_gate) _nudges.Add((new Nudge($"{kind}-{DateTimeOffset.Now.ToUnixTimeSeconds()}", kind), DateTimeOffset.Now));
+    }
+
     /// <summary>Things for the shell to do in the kid's session. Each stays on offer for two minutes; the shell does each Id once.</summary>
     public List<Nudge> Nudges()
     {

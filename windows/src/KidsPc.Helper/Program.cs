@@ -30,6 +30,7 @@ builder.Services.AddSingleton<ChromePolicy>();
 builder.Services.AddSingleton<AppInstaller>();
 builder.Services.AddSingleton<GameDeployer>();
 builder.Services.AddSingleton<EventQueue>();
+builder.Services.AddSingleton<AddOns>();
 builder.Services.AddSingleton<CommandRunner>();
 builder.Services.AddSingleton<Diagnostics>();
 builder.Services.AddSingleton<NetworkFilter>();
