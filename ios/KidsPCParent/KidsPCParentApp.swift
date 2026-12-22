@@ -53,25 +53,41 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 }
 
 /// What happens when an alert arrives with the app open, or the parent taps it (or its Yes / No).
+///
+/// These use the completion-handler forms on purpose. iOS calls this delegate on a background queue, and the
+/// `async` forms then finish (call iOS back) off the main thread, which crashed the app every time an alert was
+/// tapped. Here every bit of work hops to the main thread, and iOS is called back from the main thread too.
 final class NotificationHandler: NSObject, UNUserNotificationCenterDelegate {
     static let yes = "YES", no = "NO"
 
     // An alert that arrives while the app is open still shows as a banner, and the dashboard refreshes.
-    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        await MainActor.run { HubStore.shared.reloadIfShowing() }
-        return [.banner, .list, .sound, .badge]
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        DispatchQueue.main.async {
+            HubStore.shared.reloadIfShowing()
+            completionHandler([.banner, .list, .sound, .badge])
+        }
     }
 
-    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        let content = response.notification.request.content
-        let link = content.userInfo["link"] as? String ?? ""
-        let rid = (content.userInfo["request_id"] as? NSNumber)?.intValue
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        let info = response.notification.request.content.userInfo
+        let link = info["link"] as? String ?? ""
+        // The hub sends the id as a JSON number; accept a string too rather than dropping the Yes / No.
+        let rid = (info["request_id"] as? NSNumber)?.intValue ?? (info["request_id"] as? String).flatMap { Int($0) }
         let action = response.actionIdentifier
-        let title = content.title
+        let title = response.notification.request.content.title
+        let done: @Sendable () -> Void = { DispatchQueue.main.async { completionHandler() } }
         if (action == Self.yes || action == Self.no), let rid {
-            await HubStore.shared.answer(request: rid, approve: action == Self.yes, what: title)
+            Task { @MainActor in
+                await HubStore.shared.answer(request: rid, approve: action == Self.yes, what: title)
+                done()
+            }
         } else {
-            await MainActor.run { HubStore.shared.open(link: link) }
+            DispatchQueue.main.async {
+                HubStore.shared.open(link: link)
+                completionHandler()
+            }
         }
     }
 }
