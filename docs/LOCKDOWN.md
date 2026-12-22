@@ -51,12 +51,21 @@ filter, not Chrome's allow-list), and Steam friends chat works. The robust fix f
 child account** for each kid, with Store, Community and Chat turned off in the family's parental controls.
 That needs a parent to set it up on store.steampowered.com/account/familymanagement.
 
-## Games that ask for administrator rights (`RunAsKid.cs`)
+## Approved games open without a parent's password (`GamePrograms.cs`, `RunAsKid.cs`, `GameFirewall.cs`)
 
-Marvel Rivals' launcher demands an administrator. With a parent's password it runs as the parent while Steam runs as
-the kid, and the game stops at "Failed to initialize Steam". The helper sets such a game's own programs to
-`RunAsInvoker` in the kid's registry, so they run with his ordinary rights and ask for no password. Only the games
-listed in that file; add a game's Steam id there if another one asks. "Check the PC" shows it under `run_as_kid`.
+The boys stay standard accounts. The two things that made Windows ask for a parent's password when a game opened:
+
+- **A game's own program demands an administrator** (Marvel Rivals' launcher does). With a parent's password it runs as
+  the parent while Steam runs as the kid, and the game stops at "Failed to initialize Steam". The helper sets the
+  programs of every approved Steam, Epic, Battle.net and "direct" game that demand it to `RunAsInvoker` in the kid's
+  registry: they run with his ordinary rights and ask for nothing. Installers and anti-cheat setup that come with a game
+  are left alone, because they do need an administrator.
+- **Windows Firewall's question** ("has blocked some features of this app"), the first time a game waits for incoming
+  connections. The firewall stays on, its question is switched off, and each approved game gets a rule that lets it
+  through (group "Kids PC games", removed with the game). Block rules left by an earlier question are taken off.
+
+"Check the PC" shows both (`run_as_kid`, `firewall`), and under `admin_boxes` each time Windows still asked for an
+administrator, with the game and what had just started.
 
 ## 3. The kid screen stays up (`ShellWatchdog.cs`, `KidLockdown.cs`, the shell itself)
 

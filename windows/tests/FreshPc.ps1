@@ -180,6 +180,10 @@ function StartGameAsKid {
   return $p.ExitCode
 }
 if ($ok -eq "exit 0") {
+  Invoke-RestMethod "$hub/api/parent/games" -Method Post -WebSession $s -ContentType application/json -Body (@{ title = "Marvel Rivals"; launcher = "steam"; launch_ref = "2767030"; approved_for = @($KidUser) } | ConvertTo-Json) | Out-Null
+  # What Windows leaves behind when a standard user meets the firewall's question: a rule that blocks the game.
+  $netsh = "TCP Query User{0A1B2C3D-0000-4000-8000-000000000002}$launcher"
+  netsh advfirewall firewall add rule name="$netsh" dir=in action=block program="$launcher" protocol=TCP | Out-Null
   $before = StartGameAsKid
   Check "before: Windows wants an administrator for the game" ($before -eq 740) $before
   # Only now does the helper learn the game is installed. His registry is there while a program of his runs.
@@ -192,6 +196,14 @@ if ($ok -eq "exit 0") {
   $after = StartGameAsKid
   Check "after: the game starts as the kid, no administrator needed" ($after -eq 7) $after
   $stay | Stop-Process -Force -ErrorAction SilentlyContinue
+
+  # The firewall stays on, stops asking, and lets the approved game through.
+  $fw = $null
+  for ($i = 0; $i -lt 12; $i++) { $fw = Get-NetFirewallRule -Group "Kids PC games" -ErrorAction SilentlyContinue; if ($fw) { break }; Start-Sleep 5 }
+  $prof = Get-NetFirewallProfile
+  Check "the firewall no longer asks" (-not ($prof | Where-Object NotifyOnListen -ne "False")) ($prof | Format-Table Name, Enabled, NotifyOnListen | Out-String)
+  Check "the approved game is let through" ($fw | Where-Object { $_.DisplayName -eq "Kids PC game: $launcher" -and $_.Action -eq "Allow" -and $_.Direction -eq "Inbound" }) ($fw | Out-String)
+  Check "the block Windows' question left is gone" (-not (Get-NetFirewallRule -DisplayName $netsh -ErrorAction SilentlyContinue))
 }
 
 # A parent switches both off on the dashboard: the rules come off the PC again.
