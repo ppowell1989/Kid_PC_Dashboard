@@ -206,6 +206,31 @@ if ($ok -eq "exit 0") {
   Check "the block Windows' question left is gone" (-not (Get-NetFirewallRule -DisplayName $netsh -ErrorAction SilentlyContinue))
 }
 
+# ------------------------------------------------------------------ the Microsoft components Steam's games bring along
+# The helper installs them ahead of Steam and writes down that they are done, so Steam doesn't ask for an administrator.
+# Real folder layout and Microsoft's real Visual C++ 2013 setup; the 2012 one is a fake, like a kid could put there.
+$redist = "${env:ProgramFiles(x86)}\Steam\steamapps\common\Steamworks Shared\_CommonRedist"
+$done = "HKLM:\SOFTWARE\WOW6432Node\Valve\Steam\Apps\CommonRedist"
+function Redist($folder, $key, $name) {
+  New-Item -ItemType Directory "$redist\$folder" -Force | Out-Null
+  $k = "HKEY_LOCAL_MACHINE\Software\Valve\Steam\Apps\CommonRedist\$key".Replace("\", "\\")
+  "`"InstallScript`"`n{`n`t`"Run Process`"`n`t{`n`t`t`"$name`"`n`t`t{`n`t`t`t`"HasRunKey`"`t`t`"$k`"`n`t`t`t`"process 1`"`t`t`"x.cmd`"`n`t`t}`n`t}`n}" | Set-Content "$redist\$folder\installscript.vdf"
+}
+New-Item -ItemType Directory "$redist\vcredist\2013", "$redist\vcredist\2012" -Force | Out-Null
+Invoke-WebRequest "https://aka.ms/highdpimfc2013x86enu" -OutFile "$redist\vcredist\2013\vcredist_x86.exe" -UseBasicParsing
+"class F { static void Main() { System.IO.File.WriteAllText(@`"$work\fake-ran.txt`", `"x`"); } }" | Set-Content "$work\f.cs"
+& "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo "/out:$redist\vcredist\2012\vcredist_x86.exe" "$work\f.cs" | Out-Host
+Redist "vcredist\2012" "vcredist\2012" "x86 Update 4"
+Redist "DotNet\4.8" ".NET\4.8" "4.8"
+Redist "vcredist\2013" "vcredist\2013" "x86 12.0.30501"
+$vc = $null
+for ($i = 0; $i -lt 36; $i++) { $vc = (Get-ItemProperty "$done\vcredist\2013" -ErrorAction SilentlyContinue)."x86 12.0.30501"; if ($vc) { break }; Start-Sleep 5 }
+Check "a game's Visual C++ is installed before Steam asks" ($vc -eq 1 -and (Test-Path "$env:SystemRoot\SysWOW64\msvcr120.dll")) $vc
+Check "what Windows already has is marked as done" ((Get-ItemProperty "$done\.NET\4.8" -ErrorAction SilentlyContinue)."4.8" -eq 1)
+Start-Sleep 5
+Check "a setup that isn't Microsoft's is not run" (-not (Test-Path "$work\fake-ran.txt") -and -not (Get-ItemProperty "$done\vcredist\2012" -ErrorAction SilentlyContinue)."x86 Update 4")
+Check "no setup files stay behind" (-not (Get-ChildItem $env:ProgramFiles -Filter "KidsPc-setup-*"))
+
 # A parent switches both off on the dashboard: the rules come off the PC again.
 Invoke-RestMethod "$hub/api/parent/kids/$KidUser/lockdown" -Method Put -WebSession $s -ContentType application/json -Body '{"app_control":false,"steam_store":true}' | Out-Null
 for ($i = 0; $i -lt 18; $i++) { if (-not (Test-Path $safer) -and -not ((Get-Content $hostsFile -Raw) -match "steampowered")) { break }; Start-Sleep 5 }
