@@ -27,7 +27,7 @@ builder.Services.AddSingleton<KidLockdown>();
 builder.Services.AddSingleton<AppControl>();
 builder.Services.AddSingleton<SteamLock>();
 builder.Services.AddSingleton<GamePrograms>();
-builder.Services.AddSingleton<RunAsKid>();
+builder.Services.AddSingleton<AskForAdmin>();
 builder.Services.AddSingleton<GameFirewall>();
 builder.Services.AddSingleton<SteamRuntimes>();
 builder.Services.AddSingleton<AdminRequests>();

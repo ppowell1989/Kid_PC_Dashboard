@@ -66,13 +66,17 @@ start. The helper now runs the same installers ahead of time and marks them as d
 to a folder the kid can't write in and only runs it if Microsoft signed it. DirectX and a game's own extras (such as an
 anti-cheat) are not covered: those go to the parents' phones. "Check the PC" shows it under `steam_components`.
 
-## Marvel Rivals runs as the kid (`RunAsKid.cs`)
+## Marvel Rivals needs an administrator (`AskForAdmin.cs`)
 
-Its launcher demands an administrator. With a parent's password it runs as the parent while Steam runs as the kid, and
-the game stops at "Failed to initialize Steam". The helper sets it to `RunAsInvoker` in the kid's registry, so it runs with
-his ordinary rights and asks for nothing. Only for the games listed in that file: running without the rights it asks for
-can break a game's launcher, so any other game that asks goes to the parents' phones (next section), where "Allow every
-time" settles it. "Check the PC" shows it under `run_as_kid`.
+Its launcher needs administrator rights and has to run as the kid's own account:
+
+- With a parent's password it runs as the parent while Steam runs as the kid: "Failed to initialize Steam".
+- With the kid's ordinary rights (`RunAsInvoker`, tried first) it won't start the game: "Game files cannot be restored at
+  this time". The game's files and the internet are fine when it says that.
+- With administrator rights on his own account it works. That is what a parent's yes does (next section). "Allow every
+  time" settles it until the launcher gets an update.
+
+The helper only takes the old `RunAsInvoker` setting off. "Check the PC" shows what is left under `run_as_kid`: empty is right.
 
 ## What wants an administrator asks the parents' phones (`AdminRequests.cs`, `hub/app/adminask.py`)
 
