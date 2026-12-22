@@ -30,6 +30,10 @@ public sealed class CallCard : Window
         SizeToContent = SizeToContent.WidthAndHeight;
 
         Brush Paint(string key, Color fallback) => look.TryFindResource(key) as Brush ?? new SolidColorBrush(fallback);
+        // Some themes have see-through cards and light greens: over a game the card must be solid, and its Answer readable.
+        Brush Solid(Brush b) => b is SolidColorBrush { Color: var c } ? new SolidColorBrush(Color.FromRgb(c.R, c.G, c.B)) : b;
+        Brush ReadableOn(Brush b) => b is SolidColorBrush { Color: var c } && c.R * 0.299 + c.G * 0.587 + c.B * 0.114 > 150 ? new SolidColorBrush(Color.FromRgb(0x12, 0x16, 0x1F)) : Brushes.White;
+        var good = Paint("Good", Colors.SeaGreen);
         var body = look.TryFindResource("Body") as FontFamily ?? FontFamily;
         var display = look.TryFindResource("Display") as FontFamily ?? body;
         TextBlock Words(string text, double size, Brush colour, FontFamily font) =>
@@ -54,7 +58,7 @@ public sealed class CallCard : Window
         }
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(20, 0, 0, 0) };
         buttons.Children.Add(Choice("Not now", Paint("Well", Colors.WhiteSmoke), Paint("Text", Colors.Black), decline));
-        buttons.Children.Add(Choice("Answer", Paint("Good", Colors.SeaGreen), Brushes.White, answer));
+        buttons.Children.Add(Choice("Answer", good, ReadableOn(good), answer));
 
         var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Width = 250 };
         words.Children.Add(Words(name, 27, Paint("Text", Colors.Black), display));
@@ -64,7 +68,7 @@ public sealed class CallCard : Window
         Content = new Border
         {
             Margin = new Thickness(12), Padding = new Thickness(22, 18, 22, 18), CornerRadius = new CornerRadius(18),
-            Background = Paint("Card", Colors.White), BorderBrush = Paint("Good", Colors.SeaGreen), BorderThickness = new Thickness(4),
+            Background = Solid(Paint("Card", Colors.White)), BorderBrush = good, BorderThickness = new Thickness(4),
             Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { orb, words, buttons } },
         };
 

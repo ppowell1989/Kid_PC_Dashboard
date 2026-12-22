@@ -68,6 +68,7 @@ internal sealed class DemoHelper(string scene) : IHelper
                 new("friend-demo", "Max", "friend", 25, 25, scene != "lock", scene == "lock" ? "Off while the PC is locked" : ""),
                 new("group-demo", "Minecraft crew", "group", 35, 35, scene != "lock", scene == "lock" ? "Off while the PC is locked" : "",
                     ["Barrett", "Max", "Leo", "Grandma"]),
+                .. scene == "friends" ? new ChatConv[] { new("friend-leo", "Leo", "friend", 0, 0, true), new("friend-sam", "Sam", "friend", 0, 0, true), new("friend-oli", "Oliver", "friend", 0, 0, true) } : [],
             ], true, true, true,
             [new("kid:barrett", "Barrett", "kid"), new("parent:Mom", "Mom", "parent"), new("parent:Dad", "Dad", "parent"),
              new("friend:a", "Max", "friend"), new("friend:b", "Sam", "friend"), new("friend:c", "Leo", "friend"), new("relative:d", "Grandma", "relative")],
