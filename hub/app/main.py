@@ -768,6 +768,12 @@ class Event(BaseModel):
 @app.post("/api/device/events", status_code=204)
 def device_events(events: list[Event], kid: Kid = Depends(current_device), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
     for e in events[:100]:
+        if e.kind == "site_blocked":   # a site Chrome refused to open: it belongs with the pages on his Web page
+            host = e.detail.strip().lower()
+            if host:
+                db.x("INSERT INTO visits(kid_id,source,domain,title,blocked,at) VALUES(?,'chrome',?,?,1,?)",
+                     (kid.id, host, host, _hub_time(e.at, settings.timezone)))
+            continue
         if e.kind in SAME_AS_LAST_SKIPPED:
             last = db.one("SELECT detail FROM events WHERE kid_id=? AND kind=? ORDER BY at DESC, id DESC LIMIT 1", (kid.id, e.kind))
             if last and last["detail"] == e.detail:

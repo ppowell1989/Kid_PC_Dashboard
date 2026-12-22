@@ -37,6 +37,23 @@ public partial class TaskBar : Window
     /// <summary>"Close" on a program's button (right-click).</summary>
     public event Action<IntPtr, string>? CloseRequested;
 
+    /// <summary>A Chrome window that shows only a site's name, which is what a page that didn't open looks like.</summary>
+    public event Action<string>? SiteSeen;
+
+    private readonly Dictionary<IntPtr, string> _siteIn = [];   // the site each Chrome window was last seen stuck on
+
+    private void WatchForBlockedSites(List<OpenWindow> open)
+    {
+        foreach (var gone in _siteIn.Keys.Where(h => open.All(w => w.Handle != h)).ToList()) _siteIn.Remove(gone);
+        foreach (var w in open.Where(w => w.Process.Equals("chrome", StringComparison.OrdinalIgnoreCase)))
+        {
+            if (KidsPc.Shared.BlockedSites.SiteInTitle(w.Title) is not { } site) { _siteIn.Remove(w.Handle); continue; }
+            if (_siteIn.GetValueOrDefault(w.Handle) == site) continue;
+            _siteIn[w.Handle] = site;
+            SiteSeen?.Invoke(site);
+        }
+    }
+
     private IntPtr _hungWindow;
     private DateTime _hungSince;
     private readonly HashSet<IntPtr> _hungShown = [];
@@ -311,6 +328,7 @@ public partial class TaskBar : Window
             try { open = OpenWindows.List(); front = OpenWindows.Foreground(); }
             catch { return; }
             try { WatchForFreeze(front); } catch { /* only a convenience */ }
+            try { WatchForBlockedSites(open); } catch { /* only for the parents' Web page */ }
         }
         var voice = Application.Current.Windows.OfType<VoiceWindow>().FirstOrDefault(w => w.IsVisible);
 

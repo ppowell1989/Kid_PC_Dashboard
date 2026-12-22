@@ -152,6 +152,18 @@ if ($ep.data.action -eq "wait") {
 }
 $oops = Pipe @{ op = "problem"; detail = "Chrome could not start: The system cannot find the file specified." }
 Check "the shell can report something that would not start" $oops.ok ($oops | ConvertTo-Json)
+# The titles Chrome gave on a real kid PC (2026-12-22) for blocked pages, and pages that did open.
+Add-Type -Path (Resolve-Path "$BuildDir\Helper\KidsPc.Shared.dll").Path
+$read = { param($t) [KidsPc.Shared.BlockedSites]::SiteInTitle($t) }
+Check "blocked page: the site is read from Chrome's title" ((& $read "www.youtube.com - Google Chrome") -eq "youtube.com" -and (& $read "example.com - Google Chrome") -eq "example.com")
+Check "opened pages and new tabs aren't taken for blocked ones" (-not (& $read "Christmas - Wikipedia - Google Chrome") -and -not (& $read "New Tab - Google Chrome") -and -not (& $read "example.com"))
+$only = [KidsPc.Shared.WebRules]::new("allowlist", [Collections.Generic.List[string]]@("google.com", "epicgames.com/id"), $null, $null)
+$open = [KidsPc.Shared.WebRules]::new("filtered", [Collections.Generic.List[string]]@(), $null, $null)
+$shutFor = { param($r, $h) [KidsPc.Shared.BlockedSites]::IsBlocked($r, $h) }
+Check "blocked sites follow the rules" ((& $shutFor $only "youtube.com") -and (& $shutFor $only "notgoogle.com") -and (& $shutFor $only "epicgames.com") -and
+  -not (& $shutFor $only "maps.google.com") -and -not (& $shutFor $only "www.google.com") -and -not (& $shutFor $open "youtube.com"))
+# Blocked websites: the shell passes on the site's name from Chrome's title; only one the rules keep shut is reported.
+foreach ($site in "youtube.com", "en.wikipedia.org") { Pipe @{ op = "site_seen"; detail = $site } | Out-Null }
 $bad = Pipe @{ op = "install"; gameId = 9999 }
 Check "install unapproved game refused" ($bad.data.action -eq "refused")
 
@@ -202,6 +214,8 @@ $srch = @(); for ($i = 0; $i -lt 10 -and $srch.Count -eq 0; $i++) { Start-Sleep 
 Check "chrome history: search reached the hub and is flagged" (@($srch | Where-Object { $_.term -eq "sexy pics" -and $_.flagged -eq 1 }).Count -eq 1) (Get-Content "$work\helper.out.log" -Tail 20 | Out-String)
 $pages = Invoke-RestMethod "$hub/api/parent/visits/adam" -WebSession $s
 Check "chrome history: page visit reached the hub" (@($pages | Where-Object { $_.domain -eq "en.wikipedia.org" }).Count -ge 1)
+$shut = @(); for ($i = 0; $i -lt 10 -and $shut.Count -eq 0; $i++) { $shut = @(Invoke-RestMethod "$hub/api/parent/visits/adam" -WebSession $s | Where-Object { $_.blocked -eq 1 }); if ($shut.Count -eq 0) { Start-Sleep 3 } }
+Check "blocked website reached the hub, an allowed one is not called blocked" ($shut.Count -eq 1 -and $shut[0].domain -eq "youtube.com") ($shut | ConvertTo-Json)
 $cp2 = Get-ItemProperty "HKLM:\SOFTWARE\Policies\Google\Chrome"
 Check "chrome search goes to Google Web results (no AI Overview)" ($cp2.DefaultSearchProviderSearchURL -like "*udm=14*")
 
