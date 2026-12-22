@@ -302,7 +302,7 @@ public partial class MainWindow
     /// <summary>One line of the controls: the keys as keycaps, then what they do.</summary>
     private void KeyRow(string does, params string[] keys)
     {
-        var caps = new StackPanel { Orientation = Orientation.Horizontal, Width = 270 };
+        var caps = new StackPanel { Orientation = Orientation.Horizontal, Width = 325 };
         foreach (var k in keys)
         {
             var name = new TextBlock { Text = k, FontSize = 18, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
