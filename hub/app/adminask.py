@@ -2,7 +2,7 @@
 
 Windows would ask for a parent's password at the PC. Instead the PC's helper reads which program is asking, closes that
 box and tells the hub (POST /api/device/admin-asks). It becomes a normal request (kind 'admin'), so the alert with Yes and
-No, the Requests page and the badge all work as for more time. On a yes the hub sends the PC one command (run_admin, the
+No, Home and the badge all work as for more time. On a yes the hub sends the PC one command (run_admin, the
 request's number); the helper starts exactly the program it asked about, checking its fingerprint again first. The kid's
 account stays a standard one and no password is typed or sent.
 

@@ -6,7 +6,7 @@ for a parent to let through or remove. Nothing is sent anywhere: the model (Nude
 bundled with the package) runs on the hub's CPU in a few tens of milliseconds per picture.
 
 Pictures from a parent are not checked. If the detector isn't installed or fails, nothing is held (the hub logs
-it and the Connections page says the check is off), so chat keeps working.
+it and Settings says the check is off), so chat keeps working.
 """
 from __future__ import annotations
 

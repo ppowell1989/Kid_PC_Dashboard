@@ -237,7 +237,7 @@ def steam_line(acct: dict | None, info: dict, has_key: bool, kid_name: str) -> d
     also = f" (sign-in {acct['login']})" if acct.get("login") and acct.get("name") and acct["login"] != acct["name"] else ""
     base = f"Steam account: {who}{also}" + (", set by you" if acct.get("source") == "parent" else ", signed in on the PC")
     if not has_key:
-        return {"text": f"{base}. Add a Steam Web API key under Connections and the hub can check which games it owns.", "tone": "off", "id": acct["id"]}
+        return {"text": f"{base}. Add a Steam Web API key in Settings, Steam accounts, and the hub can check which games it owns.", "tone": "off", "id": acct["id"]}
     if info.get("private"):
         return {"text": f"{base}. Steam keeps its games private, so the hub can't check what it owns. Signed in as that account, "
                 "set Edit Profile, Privacy Settings, Game details to Public.", "tone": "needs", "id": acct["id"]}

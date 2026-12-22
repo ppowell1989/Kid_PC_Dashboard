@@ -77,7 +77,7 @@ class Updates(BaseModel):
 
 
 class Consoles(BaseModel):
-    # Game consoles a parent links on the Playtimes tab share each kid's daily time. Nothing happens until
+    # Game consoles a parent links in Settings share each kid's daily time. Nothing happens until
     # an account is linked. False turns the feature off entirely (no Nintendo sign-in, no polling).
     enabled: bool = True
     poll_seconds: int = 180

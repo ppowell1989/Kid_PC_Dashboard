@@ -123,10 +123,11 @@ struct HubWebView: UIViewRepresentable {
         cfg.applicationNameForUserAgent = "KidsPCParent/1"
         cfg.allowsInlineMediaPlayback = true
         cfg.mediaTypesRequiringUserActionForPlayback = []
+        cfg.userContentController.add(PageMessages(), name: "kidspc")
         let wv = WKWebView(frame: .zero, configuration: cfg)
         wv.navigationDelegate = context.coordinator
         wv.uiDelegate = context.coordinator
-        wv.allowsBackForwardNavigationGestures = false
+        wv.allowsBackForwardNavigationGestures = true   // every page of the dashboard has its own address, so a swipe from the edge goes back
         wv.isOpaque = false                             // no white flash before the page paints, none when pulling past an edge
         wv.backgroundColor = UIColor(Self.page)
         wv.scrollView.backgroundColor = UIColor(Self.page)
@@ -151,6 +152,19 @@ struct HubWebView: UIViewRepresentable {
         }
     }
 
+    /// What the dashboard asks the app for: a small tap when something was done, and the hub's address screen
+    /// (Settings, This iPhone).
+    final class PageMessages: NSObject, WKScriptMessageHandler {
+        func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+            guard message.frameInfo.isMainFrame, let what = message.body as? String else { return }
+            switch what {
+            case "tap": UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            case "setup": HubStore.shared.editing = true
+            default: break
+            }
+        }
+    }
+
     private func start() -> URL {
         let link = hub.takePendingLink() ?? ""
         return URL(string: base.absoluteString + "/" + link) ?? base
@@ -163,7 +177,10 @@ struct HubWebView: UIViewRepresentable {
         init(hub: HubStore) { self.hub = hub }
 
         @objc func pulled(_ sender: UIRefreshControl) {
-            hub.webView?.reload()
+            // Fresh data for the page on screen, without losing the place on it; a full reload if the page didn't load.
+            hub.webView?.evaluateJavaScript("typeof loadPage === 'function' ? (loadPage(), true) : false") { [weak self] done, _ in
+                if done as? Bool != true { self?.hub.webView?.reload() }
+            }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { sender.endRefreshing() }
         }
 

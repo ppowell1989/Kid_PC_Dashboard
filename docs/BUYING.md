@@ -7,7 +7,7 @@ It never sees card details, store passwords or receipts.
 ## The flow
 
 1. **Buy** appears on a kid's game request ("Approve & buy"), on any approved game his account doesn't have
-   (Family & Devices, Requests → Stuck installs, Games), and its steps can be reopened while a purchase is open.
+   (Home, the kid's page under PC, Games), and its steps can be reopened while a purchase is open.
 2. Pressing it **approves the game** (so it's on his PC's install list) and **opens a purchase** in the hub: kid, game,
    store, the price the hub showed (Steam only), who pressed Buy. If it came from a request, the kid gets
    "Yes! … is approved. Patrick is getting it for you now."
@@ -19,7 +19,7 @@ It never sees card details, store passwords or receipts.
    - **PC Game Pass**: nothing to buy; the Microsoft account on his PC needs the subscription.
    - Free games (Steam free-to-play, Overwatch 2, Hearthstone, Fortnite, Rocket League…) open no purchase.
 4. **The hub notices it arrived** and closes the purchase:
-   - Steam: his account lists it (Steam Web API key under Connections). While a Steam purchase is open the hub reads his
+   - Steam: his account lists it (Steam Web API key in Settings, Steam accounts). While a Steam purchase is open the hub reads his
      games every 90 seconds instead of every 20 minutes.
    - Epic: his PC reports it in his Epic library.
    - Any store: his PC reports it actually downloading (more than 0 bytes) or installed. This is how a Steam Family
@@ -31,7 +31,7 @@ It never sees card details, store passwords or receipts.
 
 ## Paying with Skylight chore points
 
-When Skylight is linked (Connections), a kid can pay for a game with his chore points. The rate is a parent setting on
+When Skylight is linked (Settings, Skylight), a kid can pay for a game with his chore points. The rate is a parent setting on
 the Skylight card, **100 points = $35** by default, rounded up: a $29.99 game is 86 points.
 
 1. On "Get more games", a game whose price the hub knows shows its points price on the tile. That is a Steam game

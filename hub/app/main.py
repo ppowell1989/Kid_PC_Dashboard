@@ -373,7 +373,7 @@ class Heartbeat(BaseModel):
     offline_minutes: int = Field(default=0, ge=0, le=24 * 60)
     games: dict[int, GameInstallState] = Field(default_factory=dict)   # approved games by catalogue id: where each stands on this PC
     disk_free_gb: float | None = Field(default=None, ge=0)              # free space on the drive games go to
-    computer: clipped(64) = ""                                          # Windows' computer name, for Family & Devices
+    computer: clipped(64) = ""                                          # Windows' computer name, for the kid's PC page
     steam_account: SteamAccountIn | None = None                         # who Steam on the PC is signed in as
     # Games on the PC's Epic account, sent when the list changes. Checked one by one (EpicGameIn) in the heartbeat,
     # so one odd entry from Epic's files never makes the PC's whole check-in fail.
@@ -1177,7 +1177,7 @@ async def parent_decide(rid: int, d: Decision, parent: str = Depends(current_par
     return db.one("SELECT * FROM requests WHERE id=?", (rid,))
 
 
-def grant_time(db: DB, settings: Settings, kid: Kid, minutes: int, parent: str) -> None:
+def grant_time(db: DB, settings: Settings, kid: Kid, minutes: int, parent: str) -> int:
     now = rules.local_now(settings.timezone)
     st = today_state(db, settings, kid, now)
     until = ""
@@ -1185,8 +1185,8 @@ def grant_time(db: DB, settings: Settings, kid: Kid, minutes: int, parent: str) 
     # the grant also lets him play past the stop until the minutes are used.
     if st.lock_reason in ("bedtime", "outside_hours") or st.minutes_to_stop < minutes:
         until = (now + timedelta(minutes=minutes)).isoformat()
-    db.x("INSERT INTO grants(kid_id,day,minutes,by,until) VALUES(?,?,?,?,?)",
-         (kid.id, rules.day_key(now), minutes, parent, until))
+    return db.x("INSERT INTO grants(kid_id,day,minutes,by,until) VALUES(?,?,?,?,?)",
+                (kid.id, rules.day_key(now), minutes, parent, until))
 
 
 class Grant(BaseModel):
@@ -1196,7 +1196,18 @@ class Grant(BaseModel):
 @app.post("/api/parent/kids/{kid_id}/grant")
 def parent_grant(kid_id: str, g: Grant, parent: str = Depends(current_parent), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
     kid = kid_or_404(settings, kid_id)
-    grant_time(db, settings, kid, g.minutes, parent)
+    gid = grant_time(db, settings, kid, g.minutes, parent)
+    return {**today_state(db, settings, kid).__dict__, "grant_id": gid}
+
+
+@app.delete("/api/parent/kids/{kid_id}/grant/{grant_id}")
+def parent_undo_grant(kid_id: str, grant_id: int, parent: str = Depends(current_parent), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
+    """Undo: take back extra time this parent just gave by hand (never minutes a kid paid for with Skylight points)."""
+    kid = kid_or_404(settings, kid_id)
+    day = rules.day_key(rules.local_now(settings.timezone))
+    if not db.one("SELECT 1 FROM grants WHERE id=? AND kid_id=? AND day=? AND by=?", (grant_id, kid.id, day, parent)):
+        raise HTTPException(404, "That time can't be taken back any more.")
+    db.x("DELETE FROM grants WHERE id=?", (grant_id,))
     return today_state(db, settings, kid).__dict__
 
 
@@ -2190,7 +2201,7 @@ async def parent_buy(body: BuyIn, parent: str = Depends(current_parent), db: DB 
         cfg = skylight.load(db)
         member = cfg["members"].get(kid.id, "")
         if not skylight.linked(cfg) or not member:
-            raise HTTPException(400, f"Skylight isn't linked for {kid.name}, so his points can't be taken. Buy it without points, or link Skylight on Connections.")
+            raise HTTPException(400, f"Skylight isn't linked for {kid.name}, so his points can't be taken. Buy it without points, or link Skylight in Settings.")
         try:
             bal = (await skylight.balances(db, fresh=True)).get(member)
         except skylight.SkylightError:

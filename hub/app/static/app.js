@@ -34,6 +34,26 @@ function sheet({ title, text = "", input = null, ok = "OK", cancel = "Cancel", k
 }
 const oops = (err) => sheet({ title: "That didn't work", text: err.message || String(err), cancel: "" });
 
+// Says what a tap just did, for a few seconds; `undo` adds a button that takes it back.
+function toast(text, undo = null) {
+  const t = $("#toast"), b = $("#toast button");
+  $("#toast span").textContent = text; b.hidden = !undo; t.hidden = false;
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => (t.hidden = true), undo ? 7000 : 3500);
+  b.onclick = async () => { t.hidden = true; try { await undo(); } catch (err) { oops(err); } };
+  try { window.webkit.messageHandlers.kidspc.postMessage("tap"); } catch {}   // the iPhone app answers with a small tap
+}
+// A short list of actions. Resolves to the picked id, or "" when closed.
+function menu(title, items) {
+  return new Promise((resolve) => {
+    const d = $("#menuSheet");
+    $("#menuTitle").textContent = title;
+    $("#menuItems").innerHTML = items.map((i) => `<button value="${esc(i.id)}" class="${i.kind || ""}">${esc(i.label)}</button>`).join("");
+    d.returnValue = ""; d.onclose = () => resolve(d.returnValue); d.showModal();
+  });
+}
+// A switch that looks like one. The data attributes say what it changes; `label` is read out by screen readers.
+const switchBtn = (on, label, attrs) => `<button type="button" class="toggle" role="switch" aria-checked="${!!on}" aria-label="${esc(label)}" ${attrs}></button>`;
+
 function showLogin() { $("#login").hidden = false; $("#app").hidden = true; }
 function showApp() { $("#login").hidden = true; $("#app").hidden = false; }
 
@@ -42,28 +62,107 @@ $("#loginForm").onsubmit = async (e) => {
   const f = new FormData(e.target);
   try {
     await api("/api/parent/login", { method: "POST", body: { name: f.get("name"), password: f.get("password") } });
-    showApp(); refresh().then(goHash).catch(() => {});
+    showApp(); refresh().then(show).catch(() => {});
   } catch (err) { $("#loginErr").textContent = err.message; }
 };
 
-// Pages. On a phone the bottom bar has room for Home, Requests, Activity and Messages; "More" opens the rest.
-// On a phone, Messages shows the chats too (on a laptop they are the bar docked bottom right).
-const LOADERS = {
-  home: () => refresh().catch(() => {}), requests: () => loadRequests().catch(oops), activity: () => loadFeed().catch(oops),
-  screentime: () => loadScreenTime().catch(oops), web: () => loadWeb(), games: () => loadGames(),
-  messages: () => { loadInvites(); if (!wide.matches) { chatSeen(); loadChat().catch(() => {}); loadConvs().catch(() => {}); } },
-  connections: () => loadConnections(), family: () => loadPcs(),
-};
-function go(tab) {
-  document.querySelectorAll("nav button[data-tab]").forEach((x) => x.classList.toggle("on", x.dataset.tab === tab));
-  document.querySelectorAll("[data-panel]").forEach((p) => (p.hidden = !(p.dataset.panel === tab || (tab === "messages" && p.dataset.panel === "chat" && !wide.matches))));
-  document.body.classList.remove("more-open"); $("#moreBtn").setAttribute("aria-expanded", "false");
-  $("#moreBtn").classList.toggle("on", !!document.querySelector(`nav button.extra.on`));
-  window.scrollTo(0, 0);
-  (LOADERS[tab] || (() => {}))();
+// Pages. Every page has an address after the #, so Back (and swiping back in the iPhone app) works and a reload stays put:
+//   home · activity · kid/<id>/<activity|time|web|pc> · games[/add|/ideas] · messages[/<chat>] · settings[/<page>]
+const KID_TABS = { activity: "Activity", time: "Screen time", web: "Web", pc: "PC" };
+const KID_PANEL = { activity: "activity", time: "screentime", web: "web", pc: "family" };
+// Addresses from before the redesign: alerts already on a phone still open the right page.
+const OLD = { requests: "home", screentime: "kid//time", web: "kid//web", family: "kid//pc", connections: "settings/away" };
+const route = { page: "home", kid: "", tab: "activity", sub: "" };
+const wide = window.matchMedia("(min-width: 900px)");
+const panel = (name) => $(`[data-panel="${name}"]`);
+
+function go(to) {
+  if (location.hash === `#${to}`) show(); else location.hash = to;
 }
+function show() {
+  if ($("#app").hidden) return;
+  let h = decodeURIComponent(location.hash.slice(1));
+  h = OLD[h] || h;
+  const [page, a = "", b = ""] = h.split("/"), was = JSON.stringify(route);
+  route.page = ["home", "activity", "kid", "games", "messages", "settings"].includes(page) ? page : "home";
+  route.sub = "";
+  if (route.page === "kid") {
+    route.kid = state.kids.some((k) => k.id === a) ? a : route.kid || (state.kids[0] || {}).id || "";
+    if (b in KID_TABS) route.tab = b;
+  } else route.sub = h.slice(page.length + 1);   // a chat's id can have a slash of its own
+  const on = new Set({
+    home: ["home"], activity: ["activity"], games: ["games"], kid: ["kid", KID_PANEL[route.tab]],
+    messages: wide.matches ? ["messages", "chat"] : [route.sub ? "chat" : "messages"],
+    settings: wide.matches ? ["settings", "setting"] : [route.sub ? "setting" : "settings"],
+  }[route.page]);
+  document.querySelectorAll("[data-panel]").forEach((p) => (p.hidden = !on.has(p.dataset.panel)));
+  document.body.dataset.page = route.page;
+  document.body.classList.toggle("in-chat", route.page === "messages" && !!route.sub);
+  const tab = route.page === "activity" ? "home" : route.page;
+  document.querySelectorAll("nav button[data-tab]").forEach((x) => x.classList.toggle("on", x.dataset.tab === tab));
+  drawKidNav();
+  if (was !== JSON.stringify(route)) window.scrollTo(0, 0);
+  drawChatHead(); loadPage();
+}
+// What the page on screen needs from the hub. Pulling down in the iPhone app runs this too.
+const LOADERS = {
+  home: () => { refresh().catch(() => {}); loadRequests().catch(oops); loadLatest().catch(() => {}); },
+  activity: () => { feedState.kid = ""; loadFeed().catch(oops); },
+  kid: () => {
+    drawKidPage(); refresh().catch(() => {});
+    if (!route.kid) return;
+    if (route.tab === "activity") { feedState.kid = route.kid; loadFeed().catch(oops); }
+    else if (route.tab === "time") { pt.kid = route.kid; loadScreenTime().catch(oops); }
+    else if (route.tab === "web") loadWeb().catch(oops);
+    else loadPcs();
+  },
+  games: () => {
+    const sub = route.sub || "library";
+    document.querySelectorAll("[data-games]").forEach((x) => (x.hidden = x.dataset.games !== sub));
+    markTabs("#gameTabs", "route", route.sub ? `games/${route.sub}` : "games");
+    if (sub === "ideas") loadIdeas().catch(oops); else loadGames().catch(oops);
+  },
+  messages: () => {
+    markTabs("#msgTabs", "msgtab", msgState.tab);
+    document.querySelectorAll("[data-msg]").forEach((x) => (x.hidden = x.dataset.msg !== msgState.tab));
+    loadInvites().catch(oops);
+    const open = route.sub || (wide.matches ? chat.conv : "");
+    if (open) openConv(open);
+    loadConvs().catch(() => {});
+  },
+  settings: () => { loadSettingsMenu(); const s = route.sub || (wide.matches ? "alerts" : ""); if (s) openSetting(s); },
+};
+function loadPage() { LOADERS[route.page](); }
+function markTabs(root, key, value) {
+  $(root).querySelectorAll("button").forEach((b) => { const on = b.dataset[key] === value; b.classList.toggle("on", on); b.setAttribute("aria-selected", on); });
+}
+document.addEventListener("click", (e) => {
+  const r = e.target.closest("[data-route]"), back = e.target.closest("[data-back]");
+  if (r) go(r.dataset.route); else if (back) go(back.dataset.back);
+});
 document.querySelectorAll("nav button[data-tab]").forEach((b) => (b.onclick = () => go(b.dataset.tab)));
-$("#moreBtn").onclick = () => $("#moreBtn").setAttribute("aria-expanded", document.body.classList.toggle("more-open"));
+window.addEventListener("hashchange", show);
+wide.addEventListener("change", () => show());   // a window dragged from phone width to laptop width, or a phone turned
+
+// Each kid keeps one colour everywhere.
+const kidColour = (id) => `c${Math.max(0, state.kids.findIndex((k) => k.id === id)) % 4}`;
+const avatar = (k, cls = "") => `<span class="avatar ${kidColour(k.id)} ${cls}">${esc(k.name.slice(0, 1))}</span>`;
+function drawKidNav() {
+  const html = state.kids.map((k) => `<button type="button" class="${route.page === "kid" && route.kid === k.id ? "on" : ""}" data-route="kid/${esc(k.id)}/${route.tab}">${avatar(k, k.online ? "" : "off")}<span>${esc(k.name)}</span></button>`).join("");
+  if (drawKidNav.last !== html) $("#sideKids").innerHTML = drawKidNav.last = html;
+}
+// The top of a kid's page: who, the same card as on Home, and the four tabs.
+function drawKidPage() {
+  const k = state.kids.find((x) => x.id === route.kid);
+  $("#kidSwitch").hidden = state.kids.length < 2;
+  $("#kidSwitch").innerHTML = state.kids.map((x) => `<button type="button" role="tab" aria-selected="${x.id === route.kid}" class="${x.id === route.kid ? "on" : ""}" data-route="kid/${esc(x.id)}/${route.tab}">${avatar(x, "mini")}${esc(x.name)}</button>`).join("");
+  $("#kidTitle").textContent = k ? k.name : "Kids";
+  $("#kidTabs").innerHTML = k ? Object.entries(KID_TABS).map(([t, w]) => `<button type="button" role="tab" aria-selected="${t === route.tab}" class="${t === route.tab ? "on" : ""}" data-route="kid/${esc(k.id)}/${t}">${w}</button>`).join("") : "";
+  const html = k ? kidCard(k, false) : `<div class="card"><p class="muted">No kids yet. <button class="text" data-route="settings/kids">Add one</button></p></div>`;
+  if (drawKidPage.last === html) return;
+  drawKidPage.last = html;
+  $("#kidCard").innerHTML = html; wireKidCards($("#kidCard"));
+}
 
 // What each kid is doing right now, from the hub's "now" (his PC's last check-in): the line under his name,
 // and a strip with the game's art, how long he's been at it, the page he's on and who he's talking to.
@@ -89,83 +188,86 @@ function nowCard(k) {
 
 function fmtMin(m) { return m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ""}` : `${m}m`; }
 
+// One kid's card: what they are doing, the time left, and the controls used every day. Tapping the top opens their page.
+function kidCard(k, link = true) {
+  const t = k.time, total = t.allowance + t.granted, left = total ? Math.max(0, Math.min(100, (t.minutes_left / total) * 100)) : 0;
+  const reason = { time: "Out of time", bedtime: "Bedtime", paused: "Paused by you", outside_hours: "Not play time" }[t.lock_reason] || t.lock_reason;
+  const lock = t.locked ? `<span class="tagline bad">${esc(reason)}</span> ` : "";
+  const facts = [`Played ${fmtMin(t.used)} of ${fmtMin(total)}`, t.next_play ? `next play time ${esc(nextPlay(t.next_play))}` : ""].filter(Boolean).join(" · ");
+  const head = `${avatar(k, k.online ? "" : "off")}
+      <span class="kidname">${link ? `<b>${esc(k.name)}</b><span class="status">${lock || nowLine(k)}</span>` : `<span class="status">${lock}<b>${esc((k.now || {}).text || (k.online ? "On the home screen" : "Offline"))}</b></span><span class="muted">${facts}</span>`}</span>
+      <span class="timeleft"><b class="big">${fmtMin(t.minutes_left)}</b><span class="muted">left today</span></span>`;
+  return `<div class="card kid ${k.online ? "online" : ""}">
+      ${link ? `<button type="button" class="kidhead" data-route="kid/${esc(k.id)}/activity" aria-label="Open ${esc(k.name)}'s page">${head}<span class="chev"></span></button>` : `<div class="kidhead">${head}</div>`}
+      ${link ? nowCard(k) : ""}
+      <div class="fuel ${t.locked || left <= 12 ? "empty" : left <= 34 ? "low" : ""}"><div style="width:${left}%"></div></div>
+      ${link ? `<div class="muted">${facts}</div>` : ""}
+      ${link && (k.consoles || []).length ? `<div class="muted">Includes ${k.consoles.map((c) => `${fmtMin(c.minutes)} on ${esc(c.device)}${c.games.length ? ` (${c.games.slice(0, 3).map((g) => esc(g.name)).join(", ")})` : ""}`).join(" and ")}.</div>` : ""}
+      ${k.flagged_today ? `<button type="button" class="alert" data-route="kid/${esc(k.id)}/web"><span>${k.flagged_today} flagged search${k.flagged_today > 1 ? "es" : ""} today</span><span class="chev"></span></button>` : ""}
+      <div class="controls">
+        <div class="join" role="group" aria-label="Add time for ${esc(k.name)}">${[15, 30, 60].map((m) => `<button data-grant="${k.id}" data-min="${m}" aria-label="Add ${m} minutes">+${m === 60 ? "1h" : `${m}m`}</button>`).join("")}</div>
+        ${t.lock_reason === "paused" ? `<button class="good" data-resume="${k.id}">Resume</button>` : `<button class="ghost" data-pause="${k.id}">Pause</button>`}
+        <button class="ghost" data-msg="${k.id}">Message</button>
+      </div>
+    </div>`;
+}
+function wireKidCards(root) {
+  root.querySelectorAll("[data-grant]").forEach((b) => (b.onclick = async () => {
+    const id = b.dataset.grant, path = `/api/parent/kids/${id}/grant`;
+    b.disabled = true;
+    try {
+      const r = await api(path, { method: "POST", body: { minutes: +b.dataset.min } });
+      toast(`${kidName(id)} got ${fmtMin(+b.dataset.min)} more`, async () => { await api(`${path}/${r.grant_id}`, { method: "DELETE" }); refresh(); });
+    } catch (err) { oops(err); }
+    b.disabled = false; refresh().catch(() => {});
+  }));
+  const pause = async (id, on) => {
+    try { await api(`/api/parent/kids/${id}/pause`, on ? { method: "POST", body: { minutes: 0 } } : { method: "DELETE" }); } catch (err) { return oops(err); }
+    toast(on ? `${kidName(id)}'s PC is locked until you press Resume, or midnight` : `${kidName(id)} can play again`, on ? () => pause(id, false) : null);
+    refresh().catch(() => {});
+  };
+  root.querySelectorAll("[data-pause]").forEach((b) => (b.onclick = () => pause(b.dataset.pause, true)));
+  root.querySelectorAll("[data-resume]").forEach((b) => (b.onclick = () => pause(b.dataset.resume, false)));
+  root.querySelectorAll("[data-msg]").forEach((b) => (b.onclick = async () => {
+    const name = kidName(b.dataset.msg);
+    const text = await sheet({ title: `Message for ${name}`, text: "It pops up on the screen, even over a game.", input: "Dinner in 5!", ok: "Send" });
+    if (!text) return;
+    try { await api(`/api/parent/kids/${b.dataset.msg}/commands`, { method: "POST", body: { kind: "message", arg: text } }); toast(`Sent to ${name}'s screen`); } catch (err) { oops(err); }
+  }));
+}
+
 async function refresh() {
   const o = await api("/api/parent/overview");
   showApp();
   state.kids = o.kids; state.overview = o;
   const pending = o.kids.reduce((n, k) => n + k.pending, 0), stuck = o.kids.reduce((x, k) => x + ((k.installs || {}).needs || 0), 0);
-  const held = o.held_pictures || 0, groups = o.group_asks || 0;
-  $("#reqCount").textContent = pending + stuck + held + groups || "";
-  // One strip for everything waiting on a parent. The details live in Requests only.
-  $("#needs").innerHTML = pending + stuck + held + groups ? `<button class="card needs" data-go="requests"><b>Needs you</b><span>${[
-      pending ? `${pending} request${pending > 1 ? "s" : ""} from the kids` : "", groups ? `${groups} group chat${groups > 1 ? "s" : ""} to OK` : "", held ? `${held} held picture${held > 1 ? "s" : ""}` : "", stuck ? `${stuck} stuck install${stuck > 1 ? "s" : ""}` : ""]
-      .filter(Boolean).join(" · ")}</span><span class="go">Open Requests</span></button>` : "";
-  const html = o.kids.map((k) => {
-    const t = k.time, total = t.allowance + t.granted, left = total ? Math.max(0, Math.min(100, (t.minutes_left / total) * 100)) : 0;
-    const status = nowLine(k);
-    const reason = { time: "out of time", bedtime: "bedtime", paused: "paused", outside_hours: "not play time" }[t.lock_reason] || t.lock_reason;
-    const lock = t.locked ? `<span class="tagline bad">Locked: ${esc(reason)}</span>` : (t.warn ? `<span class="warn">Under 10 minutes left.</span>` : "");
-    return `<div class="card kid ${k.online ? "online" : ""}">
-      <div class="kidhead">
-        <div class="avatar">${esc(k.name.slice(0, 1))}</div>
-        <div class="kidname"><h2>${esc(k.name)}</h2><div class="status"><span class="dot ${k.online ? "on" : ""}"></span>${status}</div></div>
-        <div class="timeleft"><div class="big">${fmtMin(t.minutes_left)}</div><div class="muted">left today</div></div>
-      </div>
-      ${nowCard(k)}
-      <div class="fuel ${t.locked || left <= 12 ? "empty" : left <= 34 ? "low" : ""}"><div style="width:${left}%"></div></div>
-      <div class="muted">Played ${fmtMin(t.used)} of ${fmtMin(total)} today. ${lock}${t.next_play ? ` Next play time ${esc(nextPlay(t.next_play))}.` : ""}</div>
-      ${(k.consoles || []).length ? `<div class="muted">Includes ${k.consoles.map((c) => `${fmtMin(c.minutes)} on ${esc(c.device)}${c.games.length ? ` (${c.games.slice(0, 3).map((g) => esc(g.name)).join(", ")})` : ""}`).join(" and ")}.</div>` : ""}
-      ${k.flagged_today ? `<div class="alert"><span>${k.flagged_today} flagged search${k.flagged_today > 1 ? "es" : ""} today</span><button class="bad small" data-seesearch="${k.id}">See</button></div>` : ""}
-      <div class="actions even">
-        ${[15, 30, 60].map((m) => `<button class="ghost" data-grant="${k.id}" data-min="${m}">+${m}m</button>`).join("")}
-      </div>
-      <div class="actions even">
-        ${t.lock_reason === "paused"
-          ? `<button class="good" data-resume="${k.id}">Resume</button>`
-          : `<button class="hot" data-pause="${k.id}" title="Locks the PC now, until you press Resume or midnight">Pause now</button>`}
-        <button data-msg="${k.id}">Message</button>
-      </div>
-      <button class="ghost small linkish" data-feedkid="${k.id}">See ${esc(k.name)}'s activity</button>
-    </div>`;
-  }).join("") || `<div class="card"><h2>No kids yet</h2><p class="muted">Add one on Family &amp; Devices.</p></div>`;
-  fillKidSelects();
+  const waiting = pending + stuck + (o.held_pictures || 0) + (o.group_asks || 0);
+  $("#reqCount").textContent = waiting || "";
+  $("#needsTitle").hidden = !waiting;
+  fillKidSelects(); drawKidNav();
+  if (route.page === "kid") drawKidPage();
+  if (route.page !== "home") return;
   loadFamily().catch(() => {});
   loadCodes().catch(() => {});
   // This runs every 10 seconds: leave the cards alone when nothing changed, so nothing jumps or closes.
+  const html = o.kids.map((k) => kidCard(k)).join("") || `<div class="card"><h2>No kids yet</h2><button data-route="settings/kids">Add a kid</button></div>`;
   if (html === refresh.last) return;
   refresh.last = html;
   $("#kids").innerHTML = html;
-  document.querySelectorAll("[data-go]").forEach((b) => (b.onclick = () => go(b.dataset.go)));
-  document.querySelectorAll("[data-grant]").forEach((b) => (b.onclick = async () => {
-    await api(`/api/parent/kids/${b.dataset.grant}/grant`, { method: "POST", body: { minutes: +b.dataset.min } });
-    refresh();
-  }));
-  document.querySelectorAll("[data-pause]").forEach((b) => (b.onclick = async () => {
-    await api(`/api/parent/kids/${b.dataset.pause}/pause`, { method: "POST", body: { minutes: 0 } }); refresh();
-  }));
-  document.querySelectorAll("[data-resume]").forEach((b) => (b.onclick = async () => {
-    await api(`/api/parent/kids/${b.dataset.resume}/pause`, { method: "DELETE" }); refresh();
-  }));
-  document.querySelectorAll("[data-msg]").forEach((b) => (b.onclick = async () => {
-    const text = await sheet({ title: `Message for ${kidName(b.dataset.msg)}`, text: "It pops up on the screen, even over a game.", input: "Dinner in 5!", ok: "Send" });
-    if (text) { await api(`/api/parent/kids/${b.dataset.msg}/commands`, { method: "POST", body: { kind: "message", arg: text } }); b.textContent = "Sent"; }
-  }));
-  document.querySelectorAll("[data-seesearch]").forEach((b) => (b.onclick = () => { $("#webKid").value = b.dataset.seesearch; go("web"); }));
-  document.querySelectorAll("[data-feedkid]").forEach((b) => (b.onclick = () => { feedState.kid = b.dataset.feedkid; go("activity"); }));
+  wireKidCards($("#kids"));
 }
 
-// Home: what the kids are doing together. The switches for it are on Connections.
+// Home: what the kids are doing together. The switches for it are in Settings.
 async function loadFamily() {
   const f = await api("/api/parent/family");
   if (f.kids.length < 2) { $("#family").innerHTML = ""; return; }
   const on = f.kids.filter((k) => k.online);
   const names = (ks) => ks.map((k) => esc(k.name)).join(" and ");
   const voice = f.kids.filter((k) => k.in_family_voice);
-  const together = f.playing_together ? `${names(on.filter((k) => k.running))} are playing <b>${esc(on.find((k) => k.running).running)}</b> together.`
-    : on.length ? on.map((k) => `${esc(k.name)}: ${k.locked ? "done for today" : k.running === "Chrome" ? "on the web" : k.running ? `playing <b>${esc(k.running)}</b>` : "home screen"}`).join(" · ")
-    : "Nobody's PC is on.";
-  const html = `<div class="card family"><h2>Together</h2><p>${together}</p>
-    <div class="muted">${voice.length ? `In family voice: <b>${names(voice)}</b>` : "Nobody is in family voice."}</div></div>`;
+  // Only when there is something to say: each kid's own card already has what they are doing alone.
+  const lines = [f.playing_together ? `${names(on.filter((k) => k.running))} are playing <b>${esc(on.find((k) => k.running).running)}</b> together.` : "",
+    voice.length ? `In family voice: <b>${names(voice)}</b>` : ""].filter(Boolean);
+  const html = lines.length ? `<div class="card family">${lines.map((x) => `<div>${x}</div>`).join("")}</div>` : "";
   if ($("#family").innerHTML !== html) $("#family").innerHTML = html;
 }
 async function loadFamilySwitches() {
@@ -173,7 +275,7 @@ async function loadFamilySwitches() {
   const sw = (key, label, hint) => `<label class="switch"><input type="checkbox" data-family="${key}" ${f.settings[key] ? "checked" : ""}>
       <span><b>${label}</b><small class="muted">${hint}</small></span></label>`;
   $("#familySwitches").innerHTML = `<div class="card family">
-    <h2>Between the kids at home</h2>
+    <h2>Playing together</h2>
     ${sw("see", "See each other", "Each PC shows what the others are playing.")}
     ${sw("join", "Join each other's games", "One tap starts the same game, only if it's approved for both.")}
     ${sw("voice", "Family voice", "A voice room just for the kids at home, no invite link. Turning it off ends a call.")}
@@ -182,22 +284,58 @@ async function loadFamilySwitches() {
     try { await api("/api/parent/family", { method: "PUT", body: { [c.dataset.family]: c.checked } }); } catch (err) { c.checked = !c.checked; oops(err); }
   }));
 }
-function loadConnections() {
-  loadPush().catch(oops);
-  loadRemote().catch(oops);
-  loadConsoles();
-  if (typeof loadSkylight === "function") loadSkylight();
-  loadMail().catch(oops);
-  loadSteamLink();
-  loadChatSettings().catch(oops);
-  loadFamilySwitches().catch(oops);
+// Settings: a short list, each line with how it stands in a word or two, and a page behind it.
+const inApp = /KidsPCParent/.test(navigator.userAgent);
+const onOff = (x) => (x ? "On" : "Off");
+const SETTINGS = [
+  ["Phone and access", [
+    ["alerts", "Phone alerts", async () => { const d = await api("/api/parent/push"); return !d.configured ? "Not set up" : d.devices.length ? `${d.devices.length} phone${d.devices.length > 1 ? "s" : ""}` : "No phones"; }],
+    ["away", "Away from home", async () => onOff(["parents", "public"].includes((await api("/api/parent/remote")).mode))]]],
+  ["Rules for every kid", [
+    ["sites", "Allowed websites", async () => { const d = await api("/api/parent/sites"); return d.mode === "allowlist" ? `Only these ${d.sites.length}` : "Filtered web"; }],
+    ["chat", "Chat rules", async () => { const c = (await api("/api/parent/chats")).settings; return c.friends ? "Friends allowed" : c.kids ? "Kids at home only" : "Family chat only"; }],
+    ["together", "Playing together", async () => { const c = (await api("/api/parent/family")).settings; return `${["see", "join", "voice"].filter((x) => c[x]).length} of 3 on`; }]]],
+  ["Linked accounts", [
+    ["consoles", "Nintendo and Xbox", async () => { const c = await api("/api/parent/consoles"); return [c.nintendo && "Nintendo", c.xbox && "Xbox"].filter(Boolean).join(", ") || "Not linked"; }],
+    ["steam", "Steam accounts", async () => ((await api("/api/parent/steam")).has_key ? "Linked" : "No key")],
+    ["skylight", "Skylight points", async () => ((await api("/api/parent/skylight")).linked ? "Linked" : "Not linked")],
+    ["codes", "Sign-in codes from email", async () => { const d = await api("/api/parent/mail"), n = Object.keys(d.gmail.kids).length; return n ? `${n} Gmail${n > 1 ? "s" : ""}` : d.linked ? "Linked" : "Not linked"; }]]],
+  ["Family and hub", [
+    ["kids", "Add a kid", async () => ""],
+    ["history", "History and clean-up", async () => ""],
+    ["hub", "The hub", async () => { const h = (await api("/api/parent/installs")).hub; return h && ["rolled_back", "build_failed", "down"].includes(h.result) ? "Update failed" : h && h.self_update ? "Updates itself" : ""; }]]],
+];
+const SETTING_LOAD = {
+  alerts: () => loadPush(), away: () => loadRemote(), consoles: () => loadConsoles(), steam: () => loadSteamLink(), skylight: () => loadSkylight(), codes: () => loadMail(),
+  sites: () => loadSites(), chat: () => loadChatSettings(), together: () => loadFamilySwitches(), kids: async () => {}, history: () => loadRetention(),
+  hub: async () => { $("#hubCard").innerHTML = hubCard((await api("/api/parent/installs")).hub) || `<div class="card"><p class="muted">Nothing to show yet.</p></div>`; },
+};
+const settingWords = {};
+function loadSettingsMenu() {
+  const cur = route.sub || (wide.matches ? "alerts" : "");
+  $("#settingsMenu").innerHTML = SETTINGS.map(([head, rows]) => `<h2 class="sub">${head}</h2><ul class="list links">${rows.map(([key, name]) =>
+    `<li><button type="button" class="${key === cur ? "on" : ""}" data-route="settings/${key}"><span>${name}</span><span class="val" data-word="${key}">${esc(settingWords[key] || "")}</span></button></li>`).join("")}</ul>`).join("")
+    + (window.webkit?.messageHandlers?.kidspc ? `<h2 class="sub">This iPhone</h2><ul class="list links"><li><button type="button" id="appSetup"><span>Hub address in the app</span></button></li></ul>` : "");
+  if ($("#appSetup")) $("#appSetup").onclick = () => window.webkit.messageHandlers.kidspc.postMessage("setup");
+  // Some of these ask the linked service (Skylight, the mailbox): fill each in when it answers, at most once a minute.
+  if (Date.now() - (loadSettingsMenu.at || 0) < 60000) return;
+  loadSettingsMenu.at = Date.now();
+  SETTINGS.flatMap(([, rows]) => rows).forEach(async ([key, , word]) => {
+    try { settingWords[key] = await word(); } catch { settingWords[key] = ""; }
+    const el = $(`[data-word="${key}"]`); if (el) el.textContent = settingWords[key];
+  });
+}
+function openSetting(key) {
+  if (!SETTING_LOAD[key]) key = "alerts";
+  document.querySelectorAll("[data-setting]").forEach((x) => (x.hidden = x.dataset.setting !== key));
+  loadSettingsMenu.at = 0;   // something may change here: read the words again on the way back
+  Promise.resolve(SETTING_LOAD[key]()).catch(oops);
 }
 
 // Phone alerts: the Kids PC app on a parent's iPhone signs up here by itself; this card holds the push key and
 // lets each phone pick what it hears about (push.py).
 async function loadPush() {
   const d = await api("/api/parent/push"), box = $("#pushBox");
-  const inApp = /KidsPCParent/.test(navigator.userAgent);
   const keyPart = d.configured
     ? `<p class="muted">Push key ${esc(d.key_id)} (team ${esc(d.team_id)}) <button class="ghost small" data-pushkeyoff="1">Remove</button></p>
        ${d.error ? `<div class="alert"><span>${esc(d.error)}</span></div>` : ""}`
@@ -281,7 +419,7 @@ async function loadRemote() {
 
 function fillKidSelects() {
   const opts = state.kids.map((k) => `<option value="${k.id}">${esc(k.name)}</option>`).join("");
-  for (const sel of ["#webKid", "#inviteKid"]) if ($(sel).options.length !== state.kids.length) { const v = $(sel).value; $(sel).innerHTML = opts; if (v) $(sel).value = v; }
+  for (const sel of ["#inviteKid"]) if ($(sel).options.length !== state.kids.length) { const v = $(sel).value; $(sel).innerHTML = opts; if (v) $(sel).value = v; }
   if ($("#gameKids").querySelectorAll("input").length !== state.kids.length) {
     $("#gameKids").querySelectorAll("label").forEach((l) => l.remove());
     $("#gameKids").insertAdjacentHTML("beforeend", state.kids.map((k) => `<label><input type="checkbox" name="kid" value="${k.id}" checked>${esc(k.name)}</label>`).join(""));
@@ -297,9 +435,10 @@ const localTime = (utc) => new Date(utc.replace(" ", "T") + (utc.endsWith("Z") |
 
 async function loadStuck() {
   const d = await api("/api/parent/installs");
-  const rows = d.pcs.flatMap((p) => p.games.filter((g) => ["needs", "bad"].includes(g.plain.tone)).map((g) =>
-    `<div class="card"><div class="who">${esc(p.name)}'s PC</div><ul class="list">${installRow(g, p)}</ul></div>`));
-  $("#stuck").innerHTML = rows.join("") || `<p class="muted">Nothing stuck. Approved games are installing by themselves.</p>`;
+  // One card however many there are; open by itself only when nothing else is waiting.
+  const rows = d.pcs.flatMap((p) => p.games.filter((g) => ["needs", "bad"].includes(g.plain.tone)).map((g) => installRow(g, p, true)));
+  const was = $("#stuck details"), open = was ? was.open : rows.length < 3;
+  $("#stuck").innerHTML = rows.length ? `<details class="card fold" ${open ? "open" : ""}><summary><b>${rows.length} game${rows.length > 1 ? "s" : ""} can't install yet</b></summary><ul class="list">${rows.join("")}</ul></details>` : "";
   wireInstalls($("#stuck"), () => { loadStuck(); refresh().catch(() => {}); });
 }
 // Pictures and videos the picture check held (screening.py): look, then let through or remove.
@@ -347,7 +486,7 @@ async function loadRequests() {
   const [reqs, games] = await Promise.all([api("/api/parent/requests"), api("/api/parent/games")]);
   state.shownSig = "";   // the next check takes the page as it is now
   $("#requests").innerHTML = reqs.length ? reqs.map((r) => {
-    const what = r.kind === "time" ? `${esc(r.detail)} more minutes` : r.kind === "game" ? `Game: ${esc(r.detail)}` : r.kind === "admin" ? `Run ${esc(r.detail)} as administrator` : `Site: ${esc(r.detail)}`;
+    const what = r.kind === "time" ? `${fmtMin(+r.detail) || esc(r.detail)} more time` : r.kind === "game" ? `Game: ${esc(r.detail)}` : r.kind === "admin" ? `Run ${esc(r.detail)} as administrator` : `Site: ${esc(r.detail)}`;
     const gamePick = r.kind === "game"
       ? `<select data-gamefor="${r.id}"><option value="">Choose the game…</option>
            <optgroup label="Already in the catalogue">${games.map((g) => `<option value="${g.id}">${esc(g.title)}</option>`).join("")}</optgroup>
@@ -364,13 +503,14 @@ async function loadRequests() {
     const actions = a
       ? `<button class="good" data-decide="${r.id}" data-ok="1">Allow once</button><button class="good" data-decide="${r.id}" data-ok="1" data-always="1">Allow every time</button>`
       : pts
-      ? `<button class="hot" data-buyreq="${r.id}" data-kid="${esc(r.kid_id)}">Buy with his ${r.points} points</button><button class="good" data-decide="${r.id}" data-ok="1">Approve, no points</button>`
-      : `<button class="good" data-decide="${r.id}" data-ok="1">Approve</button>${r.kind === "game" ? `<button class="hot" data-buyreq="${r.id}" data-kid="${esc(r.kid_id)}">Approve &amp; buy</button>` : ""}`;
-    return `<div class="card req"><div class="who">${esc(kidName(r.kid_id))}${a ? "'s PC asks to" : " asks for"}</div><div class="what">${what}</div>
+      ? `<button class="hot" data-buyreq="${r.id}" data-kid="${esc(r.kid_id)}">Buy with ${r.points} points</button><button class="good" data-decide="${r.id}" data-ok="1">Approve, no points</button>`
+      : `<button class="good" data-decide="${r.id}" data-ok="1">${r.kind === "time" ? `Give ${fmtMin(+r.detail)}` : "Approve"}</button>${r.kind === "game" ? `<button class="hot" data-buyreq="${r.id}" data-kid="${esc(r.kid_id)}">Approve &amp; buy</button>` : ""}`;
+    const asked = +r.detail, give = r.kind === "time" ? `<div class="join" role="group" aria-label="How much time to give">${[...new Set([15, 30, 60, asked])].sort((x, y) => x - y).map((m) => `<button type="button" data-give="${r.id}" data-min="${m}" class="${m === asked ? "on" : ""}">${m === 60 ? "1h" : fmtMin(m)}</button>`).join("")}</div>` : "";
+    return `<div class="card req"><div class="who">${esc(kidName(r.kid_id))}${a ? "'s PC asks to" : " asks for"}<span class="muted">${esc(localTime(r.created_at))}</span></div><div class="what">${what}</div>
       ${paid}${admin}${r.note ? `<div class="note">"${esc(r.note)}"</div>` : ""}
-      <div class="muted">${esc(localTime(r.created_at))}</div>${gamePick}
-      <div class="actions even">${actions}<button class="bad" data-decide="${r.id}" data-ok="0">Decline</button></div></div>`;
-  }).join("") : `<p class="muted">No requests waiting. When a kid asks for one, it shows here.</p>`;
+      ${gamePick}${give}
+      <div class="actions even"><button class="ghost no" data-decide="${r.id}" data-ok="0">Decline</button>${actions}</div></div>`;
+  }).join("") : "";
   // Fill each game request with matches from every store and preselect the best one.
   reqs.filter((r) => r.kind === "game").forEach(async (r) => {
     const group = $(`[data-steamfor="${r.id}"]`), sel = $(`[data-gamefor="${r.id}"]`), img = $(`[data-artfor="${r.id}"]`);
@@ -406,10 +546,16 @@ async function loadRequests() {
     else if (!sel.value && hits.length) sel.value = refOf(hits[0]);
     sel.onchange = showArt; showArt();
   });
+  document.querySelectorAll("[data-give]").forEach((b) => (b.onclick = () => {
+    const card = b.closest(".req"), ok = card.querySelector('[data-decide][data-ok="1"]');
+    card.querySelectorAll("[data-give]").forEach((x) => x.classList.toggle("on", x === b));
+    ok.dataset.minutes = b.dataset.min; ok.textContent = `Give ${fmtMin(+b.dataset.min)}`;
+  }));
   document.querySelectorAll("[data-decide]").forEach((b) => (b.onclick = async () => {
     const pick = $(`[data-gamefor="${b.dataset.decide}"]`);
     const body = { approve: b.dataset.ok === "1" };
     if (b.dataset.always) body.always = true;
+    if (body.approve && b.dataset.minutes) body.minutes = +b.dataset.minutes;
     if (!body.approve) {
       const reason = await sheet({ title: `Tell ${kidName(reqs.find((r) => String(r.id) === b.dataset.decide)?.kid_id)} why?`, text: "Optional. It shows on his screen.", input: "Maybe when you're older", ok: "Decline", kind: "bad" });
       if (reason === null) return;
@@ -420,6 +566,7 @@ async function loadRequests() {
       if (pick.value.includes(":")) body.ref = pick.value; else body.game_id = +pick.value;
     }
     try { await api(`/api/parent/requests/${b.dataset.decide}`, { method: "POST", body }); } catch (err) { return oops(err); }
+    toast(body.approve ? `Approved for ${kidName(reqs.find((r) => String(r.id) === b.dataset.decide)?.kid_id)}` : "Declined");
     loadRequests(); refresh();
   }));
   document.querySelectorAll("[data-buyreq]").forEach((b) => (b.onclick = async () => {
@@ -482,7 +629,7 @@ function buySheet(g, p) {
   });
 }
 function reloadBuyViews() {
-  if (!$('[data-panel="requests"]').hidden) loadRequests().catch(() => {});
+  if (!panel("home").hidden) loadRequests().catch(() => {});
   if (!$('[data-panel="games"]').hidden) loadGames();
   if (!$('[data-panel="family"]').hidden) loadPcs();
 }
@@ -521,12 +668,9 @@ async function loadFeed() {
   const q = new URLSearchParams({ kid: feedState.kid, days: feedState.days, group: feedState.group });
   const [f, all] = await Promise.all([api(`/api/parent/feed?${q}`), feedState.group ? api(`/api/parent/feed?${new URLSearchParams({ kid: feedState.kid, days: feedState.days })}`) : null]);
   const counts = (all || f).counts, total = Object.values(counts).reduce((a, b) => a + b, 0);
-  $("#feedWho").innerHTML = [["", "Everyone"], ...state.kids.map((k) => [k.id, k.name])]
-    .map(([id, name]) => `<button type="button" class="${feedState.kid === id ? "on" : ""}" data-fwho="${esc(id)}">${esc(name)}</button>`).join("");
-  $("#feedGroups").innerHTML = Object.entries(GROUP_WORDS).map(([g, w]) => {
-    const n = g ? counts[g] : total;
-    return `<button type="button" class="chip ${feedState.group === g ? "on" : ""} g-${g || "all"}" data-fgroup="${g}" ${n || g === "" ? "" : "disabled"}>${w}${n ? ` ${n}` : ""}</button>`;
-  }).join("");
+  $("#feedTitle").hidden = !!feedState.kid;
+  $("#feedGroup").innerHTML = Object.entries(GROUP_WORDS).filter(([g]) => !g || counts[g] || g === feedState.group)
+    .map(([g, w]) => `<option value="${g}" ${g === feedState.group ? "selected" : ""}>${w} (${g ? counts[g] || 0 : total})</option>`).join("");
   const byDay = [];
   for (const i of f.items) {
     const d = new Date(i.at), key = d.toDateString();
@@ -535,49 +679,86 @@ async function loadFeed() {
     day.items.push(i);
   }
   const t = (iso) => new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  $("#feed").innerHTML = byDay.map((d) => `<h3 class="feedday">${esc(d.label)}</h3><ul class="list feed">${d.items.map((i) => `<li class="g-${i.group}">
-      <span class="gdot" aria-hidden="true"></span>
+  $("#feed").innerHTML = byDay.map((d) => `<h3 class="feedday">${esc(d.label)}</h3><ul class="list feed">${d.items.map((i) => feedRow(i, t)).join("")}</ul>`).join("")
+    || `<div class="card"><p class="muted">Nothing ${feedState.days == 1 ? "today" : `in the last ${feedState.days} days`}${feedState.group ? " of this kind" : ""} yet.</p></div>`;
+  document.querySelectorAll("[data-allowapp]").forEach((b) => (b.onclick = () => allowProgram(b.dataset.kid, b.dataset.allowapp).then((ok) => ok && loadFeed()).catch(oops)));
+}
+
+// One line of the feed: what happened, when, and (for a stopped program) the button that lets it run.
+function feedRow(i, t) {
+  return `<li class="g-${i.group}"><span class="gdot" aria-hidden="true"></span>
       <div><div>${esc(i.text)}${i.minutes ? ` <span class="pill">${fmtMin(i.minutes)}</span>` : ""}</div>
       <div class="muted">${esc(t(i.at))}${i.until && i.minutes > 1 ? ` to ${esc(t(i.until))}` : ""}${!feedState.kid && state.kids.length > 1 && !i.text.includes(kidName(i.kid_id)) ? ` · ${esc(kidName(i.kid_id))}` : ""}</div>
-      ${i.path ? `<div class="muted small">${esc(i.path)}</div>${i.allowed ? "" : `<button class="ghost small" data-allowapp="${esc(i.path)}" data-kid="${esc(i.kid_id)}">Allow this program</button>`}` : ""}</div></li>`).join("")}</ul>`).join("")
-    || `<div class="card"><p class="muted">Nothing ${feedState.days == 1 ? "today" : `in the last ${feedState.days} days`}${feedState.group ? " of this kind" : ""} yet.</p></div>`;
-  document.querySelectorAll("[data-fwho]").forEach((b) => (b.onclick = () => { feedState.kid = b.dataset.fwho; loadFeed().catch(oops); }));
-  document.querySelectorAll("[data-fgroup]").forEach((b) => (b.onclick = () => { feedState.group = b.dataset.fgroup; loadFeed().catch(oops); }));
-  document.querySelectorAll("[data-allowapp]").forEach((b) => (b.onclick = () => allowProgram(b.dataset.kid, b.dataset.allowapp).then((ok) => ok && loadFeed()).catch(oops)));
+      ${i.path ? `<div class="muted small">${esc(i.path)}</div>${i.allowed ? "" : `<button class="ghost small" data-allowapp="${esc(i.path)}" data-kid="${esc(i.kid_id)}">Allow this program</button>`}` : ""}</div></li>`;
+}
+// Home: the last few things that happened, for every kid.
+async function loadLatest() {
+  const f = await api("/api/parent/feed?days=2");
+  const t = (at) => `${ago(at).replace(/^./, (c) => c.toUpperCase())} ${new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
+  const html = f.items.length ? `<h2 class="sub split">Lately <button class="text" data-route="activity">See all</button></h2>
+    <ul class="list feed">${f.items.slice(0, 5).map((i) => feedRow({ ...i, path: "", until: "" }, t)).join("")}</ul>` : "";
+  if (loadLatest.last !== html) $("#latest").innerHTML = loadLatest.last = html;
 }
 
 // A program the PC stopped because it isn't in a folder an administrator installed to (the app allow-list).
 async function allowProgram(kid, path) {
   const name = path.split("\\").pop().replace(/\.(exe|com|bat|cmd|msi|scr)$/i, "");
   if (!await sheet({ title: `Let ${name} run on ${kidName(kid)}'s PC?`, ok: "Allow it",
-    text: `Only allow programs you know. It sits in ${path.slice(0, path.length - path.split("\\").pop().length) || path}, which isn't a folder programs get installed to, so anyone could have put it there. It can start after the PC's next restart or sign-in (Windows reads its rules then). You can take it back on Family & Devices.` })) return false;
+    text: `Only allow programs you know. It sits in ${path.slice(0, path.length - path.split("\\").pop().length) || path}, which isn't a folder programs get installed to, so anyone could have put it there. It can start after the PC's next restart or sign-in (Windows reads its rules then). You can take it back under PC on the kid's page.` })) return false;
   await api(`/api/parent/kids/${kid}/allowed-apps`, { method: "POST", body: { path } });
   return true;
 }
+$("#feedGroup").onchange = (e) => { feedState.group = e.target.value; loadFeed().catch(oops); };
 $("#feedDays").onchange = (e) => { feedState.days = +e.target.value; loadFeed().catch(oops); };
 
+// Web: one kid's searches and pages, a few at first and the rest on "Show all".
+const webAll = { searches: false, visits: false };
 async function loadWeb() {
-  const kid = $("#webKid").value, src = $("#webSource").value, days = $("#webDays").value;
+  const kid = route.kid, src = $("#webSource").value, days = $("#webDays").value;
   const [visits, sites, searches] = await Promise.all([
     api(`/api/parent/visits/${kid}?limit=200&days=${days}${src ? `&source=${src}` : ""}`), api("/api/parent/sites"), api(`/api/parent/searches/${kid}?limit=100&days=${days}`),
   ]);
-  const none = { 1: "today", 7: "in the last 7 days", 0: "kept" }[days];
-  $("#searches").innerHTML = searches.map((q) => `<li>${q.flagged ? '<span class="tagline bad">Flagged</span> ' : ""}${esc(q.term)}
-    <div class="muted">${esc(new Date(q.at).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }))}</div></li>`).join("") || `<li class="muted">No searches ${none}.</li>`;
-  $("#visits").innerHTML = visits.map((v) => `<li>${v.blocked ? '<span class="tagline bad">Blocked</span> ' : ""}<b>${esc(v.title || v.domain)}</b>
-    <div class="muted">${esc(v.url || v.domain)}</div><div class="muted">${esc(when(v.at))} · ${v.source === "chrome" ? "Chrome" : "network"}</div></li>`).join("") || `<li class="muted">No pages ${none}.</li>`;
-  $("#webMode").textContent = sites.mode === "allowlist" ? "(allow-list mode: only these load)" : "(filtered mode: list is informational)";
-  $("#sites").innerHTML = sites.sites.map((d) => `<li class="split">${esc(d)} <button class="ghost small" data-delsite="${esc(d)}">Remove</button></li>`).join("");
-  document.querySelectorAll("[data-delsite]").forEach((b) => (b.onclick = async () => { await api(`/api/parent/sites/${encodeURIComponent(b.dataset.delsite)}`, { method: "DELETE" }); loadWeb(); }));
+  if (kid !== route.kid) return;   // switched while this was on its way
+  const none = { 1: "today", 7: "in the last 7 days", 0: "kept" }[days], allow = sites.mode === "allowlist";
+  const some = (key, rows, empty) => {
+    const cut = !webAll[key] && rows.length > 8;
+    $(`#${key}`).innerHTML = (cut ? rows.slice(0, 7) : rows).join("") + (cut ? `<li class="moreline"><button class="text" data-weball="${key}">Show all ${rows.length}</button></li>` : "") || `<li class="muted">${empty}</li>`;
+  };
+  some("searches", searches.map((q) => `<li>${q.flagged ? '<span class="tagline bad">Flagged</span> ' : ""}${esc(q.term)}<div class="muted">${esc(when(q.at))}</div></li>`), `No searches ${none}.`);
+  some("visits", visits.map((v) => `<li class="split"><span>${v.blocked ? '<span class="tagline bad">Blocked</span> ' : ""}<b>${esc(v.title || v.domain)}</b>
+    <span class="muted line url">${esc((v.url || v.domain).replace(/^https?:\/\/(www\.)?/, ""))}</span><span class="muted line">${esc(when(v.at))} · ${v.source === "chrome" ? "Chrome" : "network"}</span></span>
+    ${v.blocked && allow && !sites.sites.includes(v.domain) ? `<button class="soft small" data-allowsite="${esc(v.domain)}">Allow</button>` : ""}</li>`), `No pages ${none}.`);
+  $("#webMode").textContent = allow ? `Only these ${sites.sites.length}` : "Filtered web";
+  document.querySelectorAll("[data-weball]").forEach((b) => (b.onclick = () => { webAll[b.dataset.weball] = true; loadWeb().catch(oops); }));
+  document.querySelectorAll("[data-allowsite]").forEach((b) => (b.onclick = async () => {
+    const d = b.dataset.allowsite;
+    if (!await sheet({ title: `Allow ${d}?`, text: "It opens for every kid, from their next page load.", ok: "Allow" })) return;
+    try { await api("/api/parent/sites", { method: "POST", body: { domain: d } }); toast(`${d} is allowed`); } catch (err) { oops(err); }
+    loadWeb().catch(oops);
+  }));
 }
-$("#webKid").onchange = $("#webSource").onchange = $("#webDays").onchange = loadWeb;
+// Settings: the websites every kid may open.
+async function loadSites() {
+  const d = await api("/api/parent/sites");
+  $("#sitesMode").textContent = d.mode === "allowlist" ? "The kids can open these websites and nothing else." : "The web is open to the kids, with a filter. These are sites you picked out; they don't limit anything in this mode.";
+  $("#sites").innerHTML = d.sites.map((x) => `<li class="split"><span>${esc(x)}</span><button class="ghost small" data-delsite="${esc(x)}">Remove</button></li>`).join("") || `<li class="muted">None yet.</li>`;
+  document.querySelectorAll("[data-delsite]").forEach((b) => (b.onclick = async () => {
+    try { await api(`/api/parent/sites/${encodeURIComponent(b.dataset.delsite)}`, { method: "DELETE" }); toast(`${b.dataset.delsite} removed`, async () => { await api("/api/parent/sites", { method: "POST", body: { domain: b.dataset.delsite } }); loadSites(); }); } catch (err) { oops(err); }
+    loadSites().catch(oops);
+  }));
+}
+$("#webSource").onchange = $("#webDays").onchange = () => { webAll.searches = webAll.visits = false; loadWeb().catch(oops); };
 document.querySelectorAll("[data-clearweb]").forEach((b) => (b.onclick = async () => {
-  const kid = $("#webKid").value, what = b.dataset.clearweb === "searches" ? "searches" : "pages and sites";
+  const kid = route.kid, what = b.dataset.clearweb === "searches" ? "searches" : "pages and sites";
   if (!await sheet({ title: `Clear ${kidName(kid)}'s ${what}?`, text: "This deletes all of them from the hub, not just the ones showing.", ok: "Clear", kind: "bad" })) return;
   try { await api(`/api/parent/history/${b.dataset.clearweb}?kid_id=${encodeURIComponent(kid)}`, { method: "DELETE" }); } catch (err) { return oops(err); }
   loadWeb();
 }));
-$("#siteForm").onsubmit = async (e) => { e.preventDefault(); await api("/api/parent/sites", { method: "POST", body: { domain: new FormData(e.target).get("domain") } }); e.target.reset(); loadWeb(); };
+$("#siteForm").onsubmit = async (e) => {
+  e.preventDefault();
+  try { await api("/api/parent/sites", { method: "POST", body: { domain: new FormData(e.target).get("domain") } }); e.target.reset(); } catch (err) { oops(err); }
+  loadSites().catch(oops);
+};
 
 // The label on the kid's tile for how the brothers can play a game together.
 const TOGETHER = [["", "One player"], ["online", "Play together online"], ["same_screen", "Same screen"]];
@@ -608,7 +789,7 @@ function gameNote() {
   note.textContent = (shown ? "Tap a store to choose where he gets it." : "Every match is rated above your limit.")
     + (hidden ? ` ${hidden} game${hidden > 1 ? "s" : ""} rated above ${$("#gameMax").selectedOptions[0].textContent.replace(/^Up to |^Rated | only$/g, "")} hidden.` : "");
 }
-const SEARCH_NOTE = "Searches Steam, Battle.net, Epic Games and PC Game Pass together. Pick a game and the hub works out the rest.";
+const SEARCH_NOTE = "Searches Steam, Battle.net, Epic Games and PC Game Pass together.";
 function renderGameHits() {
   $("#gameResults").innerHTML = gameHits.map((h, i) => {
     if (overCap(h)) return "";
@@ -625,7 +806,7 @@ function renderGameHits() {
     const h = gameHits[b.dataset.addhit], p = h.platforms[h.pick ?? h.default];
     const kids = [...document.querySelectorAll(`[data-hitkid="${b.dataset.addhit}"]:checked`)].map((c) => c.value);
     try { await api("/api/parent/games/from-search", { method: "POST", body: { ref: `${p.launcher}:${p.launch_ref}`, approved_for: kids } }); } catch (err) { return oops(err); }
-    b.textContent = "Added"; b.disabled = true; loadGames();
+    b.textContent = "Added"; b.disabled = true; toast(`${h.title} is approved and installs by itself`);
   }));
 }
 $("#gameSearch").onsubmit = async (e) => {
@@ -645,9 +826,9 @@ $("#gameSearch").q.oninput = (e) => { if (!e.target.value.trim()) { gameHits = [
 // The rating menu filters what is already showing; no new search needed.
 $("#gameMax").onchange = () => { renderGameHits(); gameNote(); };
 
-// PCs: like an IT office's view of its computers, in plain words. Every approved game on every PC, how far
+// PC: like an IT office's view of its computers, in plain words. Every approved game on every PC, how far
 // along it is, and the one thing to do when it's stuck. The hub writes the words (installs.py).
-// Store apps a parent can open the sign-in of from the PCs page, and which account to use there.
+// Store apps a parent can open the sign-in of from the PC page, and which account to use there.
 const SIGNIN_STORES = { steam: "his Steam account (a Steam Family child account is best)", battlenet: "a Blizzard account", epic: "his own Epic account", minecraft: "his Microsoft account (the one that has Minecraft)" };
 const APP_NAME = { steam: "Steam", battlenet: "Battle.net", epic: "Epic Games", minecraft: "Minecraft Launcher", gamingservices: "Xbox Gaming Services", xbox: "Xbox app", curseforge: "CurseForge", chrome: "Chrome" };
 let pcTimer = 0;
@@ -666,12 +847,11 @@ function hubCard(h) {
     if (h.result === "fetch_failed") { tone = "attn"; line += ` ${esc(h.message)}`; }
   }
   const behind = h.behind && !tone ? `<div class="muted">On its way to the hub: ${esc(h.behind.title || h.behind.version.slice(0, 7))}.</div>` : "";
-  return `<div class="card pc hub ${tone}"><div class="pchead"><div class="avatar">H</div>
-    <div><h2>The hub</h2><div class="status">${line}</div></div></div>${behind}</div>`;
+  return `<div class="card hub ${tone}"><h2>The hub</h2><p class="muted status">${line}</p>${behind}</div>`;
 }
 function gb(n) { return n == null ? "" : n >= 100 ? `${Math.round(n)} GB free` : `${n.toFixed(1)} GB free`; }
 // One approved game on one PC: where it stands, and the one thing to do when it's stuck (installs.py writes the words).
-function installRow(g, p) {
+function installRow(g, p, who = false) {
   const t = g.plain, pct = t.percent ?? null;
   const btn = t.fix === "buy" ? `<button class="small hot" data-pcbuy="${g.game_id}" data-kid="${p.id}">Buy</button><button class="ghost small" data-pcretry="${g.game_id}" data-kid="${p.id}">Try again</button>`
     : t.fix === "bought" ? `<button class="small" data-bought="${t.purchase_id}">I bought it</button><button class="ghost small" data-pcsteps="${g.game_id}" data-kid="${p.id}">Steps</button>`
@@ -681,7 +861,7 @@ function installRow(g, p) {
     : t.fix === "remove" || t.can_remove ? `<button class="ghost small" data-pcremove="${g.game_id}" data-kid="${p.id}" data-title="${esc(g.title)}">${t.tone === "ok" ? "Remove" : "Remove from PC"}</button>` : "";
   return `<li class="inst t-${t.tone}">
     ${g.image_url ? `<img src="${esc(g.image_url)}" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('span'), { className: 'noart' }))">` : `<span class="noart" aria-hidden="true"></span>`}
-    <div class="what"><b>${esc(g.title)}</b> <span class="pill t-${t.tone}">${esc(t.label)}</span>
+    <div class="what"><b>${esc(g.title)}</b>${who ? ` <span class="muted">on ${esc(p.name)}'s PC</span>` : ""} <span class="pill t-${t.tone}">${esc(t.label)}</span>
       ${pct !== null ? `<div class="bar"><div style="width:${pct}%"></div></div>` : t.tone === "busy" ? `<div class="bar busy"><div></div></div>` : ""}
       <div class="muted">${esc(t.text.slice(0, 1).toUpperCase() + t.text.slice(1))}</div>${t.since ? `<div class="since">${esc(t.since)}</div>` : ""}
       ${g.store_log && t.tone !== "ok" ? `<details class="storelog"><summary>What ${esc(APP_NAME[g.launcher] || "the store")} said</summary><code>${esc(g.store_log)}</code></details>` : ""}</div>
@@ -766,7 +946,7 @@ const FIX_WHO = { admin: "As administrator", kid: "In his account", screen: "Pic
 const FIX_STATE = { pending: "Waiting for the PC", running: "Running now", done: "Done", failed: "Didn't work", cancelled: "Cancelled" };
 function fixSwitch(p, f) {
   return pcRow(f.on ? "needs" : "ok", "Troubleshooting access", f.on ? `On since ${esc(when(f.since))}, turned on by ${esc(f.by)}` : "Off. Nobody can run commands on this PC",
-    `<button class="${f.on ? "" : "ghost "}small" data-fix="${p.id}" data-on="${f.on ? 1 : 0}">${f.on ? "Turn off" : "Turn on"}</button>`);
+    switchBtn(f.on, "Troubleshooting access", `data-fix="${p.id}" data-on="${f.on ? 1 : 0}"`));
 }
 function fixBody(p, f, key) {
   const jobs = (f.jobs || []).map((j) => pcRow(j.state === "failed" ? "bad" : "ok", esc(j.why), `${FIX_WHO[j.who] || ""} · ${esc(j.by)} · ${esc(localTime(j.created_at))} · ${FIX_STATE[j.state] || ""}`, "",
@@ -806,15 +986,17 @@ function wireFix(root) {
   }));
 }
 
-// Family & Devices: each kid, his devices and their software, the games installing, and the parents' remote controls.
+// PC: one kid's devices and their software, the games installing, and the parents' remote controls.
 // Like an IT office's view of its computers, in plain words.
 async function loadPcs() {
   clearTimeout(pcTimer);
-  if (document.querySelector('[data-panel="family"]').hidden) return;
+  if (panel("family").hidden) return;
+  const kid = route.kid;
   let d, o, devs;
   let hw = {}, fx = {}, fixKey = { exists: false };
   try {
     [d, o, devs] = await Promise.all([api("/api/parent/installs"), api("/api/parent/overview"), api("/api/parent/devices")]);
+    d.pcs = d.pcs.filter((p) => p.id === kid);
     const got = await Promise.all(d.pcs.map((p) => api(`/api/parent/kids/${p.id}/hwtest?samples=false`).catch(() => null)));
     d.pcs.forEach((p, i) => (hw[p.id] = got[i]));
     const fixes = await Promise.all(d.pcs.map((p) => api(`/api/parent/kids/${p.id}/fix`)));
@@ -822,9 +1004,8 @@ async function loadPcs() {
     fixKey = await api("/api/parent/fix-key");
   }
   catch (err) { if (err.message !== "login") $("#pcs").innerHTML = `<p class="muted">${esc(err.message)}</p>`; return; }
-  state.kids = o.kids; fillKidSelects();
+  if (panel("family").hidden || kid !== route.kid) return;   // moved on while this was on its way
   const open = [...document.querySelectorAll("#pcs details[open]")].map((x) => x.dataset.k);
-  $("#pcSummary").textContent = d.summary;
   $("#pcs").innerHTML = d.pcs.map((p) => {
     const k = o.kids.find((x) => x.id === p.id) || { apps: [] }, dv = (devs[p.id] || {}).devices || [];
     const seen = p.online ? "On now" : p.seen_at ? `Off. Last on ${new Date(p.seen_at).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}` : "No device set up yet";
@@ -836,22 +1017,23 @@ async function loadPcs() {
     const hasPc = sysRows.some((r) => r.app === "kidspc");
     // Lockdown: which programs may start, and the Steam store (lockdown.py on the hub, AppControl/SteamLock on the PC).
     const L = k.lockdown || { app_control: true, steam_store: false, steam_community: true, allowed: [] };
-    const lockApps = pcRow(L.app_control ? "ok" : "bad", "Programs that can run", L.app_control ? "Installed ones only" : "Anything can run",
-      `<button class="ghost small" data-lockapps="${p.id}" data-on="${L.app_control ? 1 : 0}">Change</button>`);
+    const lockApps = pcRow(L.app_control ? "ok" : "bad", "Only installed programs can run", L.app_control ? "Anything else is stopped" : "Off: anything can run",
+      switchBtn(L.app_control, "Only installed programs can run", `data-lockapps="${p.id}" data-on="${L.app_control ? 1 : 0}"`));
     const lockStore = pcRow("ok", "Steam store", L.steam_store ? "Open" : "Closed",
-      `<button class="ghost small" data-lockstore="${p.id}" data-open="${L.steam_store ? 1 : 0}">Change</button>`);
+      switchBtn(L.steam_store, "Steam store", `data-lockstore="${p.id}" data-open="${L.steam_store ? 1 : 0}"`));
     const lockCommunity = pcRow("ok", "Steam friends and community", L.steam_community ? "Open" : "Closed",
-      `<button class="ghost small" data-lockcommunity="${p.id}" data-open="${L.steam_community ? 1 : 0}">Change</button>`);
+      switchBtn(L.steam_community, "Steam friends and community", `data-lockcommunity="${p.id}" data-open="${L.steam_community ? 1 : 0}"`));
     const allowed = (L.allowed || []).map((a) => pcRow("ok", esc(a.split("\\").pop()), `Allowed by you: ${esc(a)}`,
       `<button class="ghost small" data-unallow="${esc(a)}" data-kid="${p.id}">Remove</button>`)).join("");
     const pc = (k.apps || []).find((a) => a.app === "kidspc"), B = o.builds || {}, b = B.building;
     let newer = "";
     if (pc && b) newer = `${b.waiting_minutes >= 15 ? "A newer build should have arrived by now" : "A newer build is being made"}${b.title ? `: ${esc(b.title)}` : ""}.`;
     else if (pc && k.online && B.published && !pc.detail.includes(B.published.slice(0, 8))) newer = `A newer build${B.published_title ? ` (${esc(B.published_title)})` : ""} is on its way.`;
-    const updates = pcRow("ok", "When updates go in", k.auto_update ? "Right away" : "At the next restart",
-      `<button class="ghost small" data-autoupdate="${p.id}" data-on="${k.auto_update ? 1 : 0}">Change</button>`);
+    const updates = pcRow("ok", "Install updates right away", k.auto_update ? "They sign the PC out for a minute" : "Off: they wait for the next restart",
+      switchBtn(k.auto_update, "Install updates right away", `data-autoupdate="${p.id}" data-on="${k.auto_update ? 1 : 0}"`));
     const done = p.games.filter((g) => g.plain.tone === "ok"), moving = p.games.filter((g) => g.plain.tone === "busy"),
-      stuck = p.games.filter((g) => !["ok", "busy"].includes(g.plain.tone) && !folded.includes(g));
+      stuck = p.games.filter((g) => ["needs", "bad"].includes(g.plain.tone) && !folded.includes(g)),
+      later = p.games.filter((g) => !["ok", "busy", "needs", "bad"].includes(g.plain.tone));   // approved, and fine to leave off the PC
     const devices = dv.map((x) => pcRow("ok", esc(x.name || x.computer),
         `${x.name ? `${esc(x.computer)} · ` : ""}${x.last_seen ? `last on ${esc(ago(x.last_seen))}` : `set up ${esc(ago(x.set_up_at))}`}`,
         `<button class="ghost small" data-namedev="${esc(x.computer)}" data-kid="${p.id}" data-name="${esc(x.name)}">${x.name ? "Rename" : "Name it"}</button>`)).join("")
@@ -871,8 +1053,8 @@ async function loadPcs() {
     const soft = sysRows.find((r) => r.app === "kidspc") || {};
     const hwt = hasPc ? hwCard(p, k, hw[p.id]) : null;
     const secs = [
-      pcSec(`games-${p.id}`, open, "Installed games", "ok", `${done.length}`, `<ul class="list">${done.map((g) => installRow(g, p)).join("")
-        || `<li class="muted">None yet. Approve one in Games or Requests and it installs by itself.</li>`}</ul>`),
+      pcSec(`games-${p.id}`, open, "Games", "ok", `${done.length} installed`, `<ul class="list">${[...done, ...later].map((g) => installRow(g, p)).join("")
+        || `<li class="muted">None yet. Approve one in Games and it installs by itself.</li>`}</ul>`),
       storeRows.length ? pcSec(`apps-${p.id}`, open, "Store apps and sign-ins", worst(storeRows), count(storeRows) || "All ready",
         `<ul class="list">${storeRows.map((r) => r.html).join("")}</ul>${p.steam ? `<p class="hint steamline t-${p.steam.tone}">${esc(p.steam.text)}</p>` : ""}`) : "",
       sysRows.length ? pcSec(`soft-${p.id}`, open, "Kids PC software", soft.tone === "bad" ? "bad" : "ok", soft.tone === "bad" ? "Update failed" : soft.now ? "Update ready" : newer ? "Update on its way" : "Up to date",
@@ -886,15 +1068,13 @@ async function loadPcs() {
         `${devices ? `<ul class="list">${devices}</ul>` : ""}<div class="actions"><button class="ghost small" data-setup="${p.id}">+ Add a device</button></div>`),
     ].join("");
     return `<div class="card pc ${p.online ? "online" : ""}">
-      <div class="pchead"><div class="avatar">${esc(p.name.slice(0, 1))}</div>
-        <div><h2>${esc(p.name)}</h2><div class="status"><span class="dot ${p.online ? "on" : ""}"></span>${esc(seen)}${p.disk_free_gb != null ? ` · ${gb(p.disk_free_gb)}` : ""}</div></div>
+      <div class="pchead"><div><h2>${esc(p.name)}'s PC</h2><div class="status"><span class="dot ${p.online ? "on" : ""}"></span>${esc(seen)}${p.disk_free_gb != null ? ` · ${gb(p.disk_free_gb)}` : ""}</div></div>
         ${needs ? `<span class="pill t-needs">${needs} need${needs === 1 ? "s" : ""} you</span>` : hasPc ? `<span class="pill t-ok">All good</span>` : ""}</div>
       ${first.length ? `<h3>${needs ? "Needs you" : "Happening now"}</h3><ul class="list">${first.join("")}</ul>` : ""}
       ${controls}
       <div class="secs">${secs}</div>
     </div>`;
   }).join("");
-  $("#hubCard").innerHTML = hubCard(d.hub);
   const root = $("#pcs");
   wireInstalls(root, loadPcs);
   wireFix(root);
@@ -1062,14 +1242,14 @@ $("#kidForm").onsubmit = async (e) => {
   try { k = await api("/api/parent/kids", { method: "POST", body: { name } }); } catch (err) { return oops(err); }
   e.target.reset();
   await refresh().catch(() => {});
-  await loadPcs();
-  if (await sheet({ title: `${k.name} is added`, text: `Next, set up ${k.name}'s computer. You can also do it later from this page with "Add a device".`, ok: "Set up a device now", cancel: "Later" }))
+  go(`kid/${k.id}/pc`);
+  if (await sheet({ title: `${k.name} is added`, text: `Next, set up ${k.name}'s computer. You can also do it later from this page, under Device.`, ok: "Set up a device now", cancel: "Later" }))
     setupDevice(k.id).catch(oops);
 };
 
 const STORE = { steam: "Steam", battlenet: "Battle.net", epic: "Epic Games", minecraft: "Minecraft", gamepass: "PC Game Pass", direct: "Installed by hand" };
-// Where an approved game stands on one kid's PC, in a few words (the PCs tab has the detail and the fix).
-const INSTALL_WORDS = { installed: "On his PC", queued: "Installing soon", downloading: "Installing", installing: "Installing",
+// Where an approved game stands on one kid's PC, in a few words (the PC page has the detail and the fix).
+const INSTALL_WORDS = { installed: "On the PC", queued: "Installing soon", downloading: "Installing", installing: "Installing",
   needs_signin: "Needs a sign-in", not_owned: "Not bought yet", no_space: "PC is full", failed: "Didn't install", removing: "Being removed" };
 function ago(iso) {
   if (!iso) return "";
@@ -1083,49 +1263,71 @@ function cover(g, cls = "cover") {
   const hue = [...(g.title || "")].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
   return `<div class="${cls} noart" style="--h:${hue}">${esc((g.title || "?")[0])}</div>`;
 }
-const games = { all: [], who: "", filter: "" };
+const games = { all: [], who: "", filter: "", open: 0 };
 async function loadGames() {
   games.all = await api("/api/parent/games");
   renderGames();
-  loadIdeas().catch(() => {});
   loadBought().catch(() => { $("#boughtCard").hidden = true; });
 }
+const GAME_STUCK = ["needs_signin", "not_owned", "no_space", "failed"];
+// Allow a game for a kid, or stop it, with Undo.
+async function setApproved(gid, kid, on) {
+  const g = games.all.find((x) => x.id === gid);
+  try { await api(`/api/parent/games/${gid}/kids/${kid}`, { method: "PUT", body: { approved: on } }); } catch (err) { return oops(err); }
+  toast(on ? `${g.title} is approved for ${kidName(kid)} and installs by itself` : `${kidName(kid)} can't start ${g.title} any more`, () => setApproved(gid, kid, !on));
+  await loadGames();
+}
 function renderGames() {
-  $("#gameWho").innerHTML = [["", "Everyone"], ...state.kids.map((k) => [k.id, k.name])]
-    .map(([id, name]) => `<button type="button" class="${games.who === id ? "on" : ""}" data-who="${esc(id)}">${esc(name)}</button>`).join("");
-  document.querySelectorAll("[data-who]").forEach((b) => (b.onclick = () => { games.who = b.dataset.who; renderGames(); }));
+  const who = [["", "Everyone"], ...state.kids.map((k) => [k.id, k.name])];
+  $("#gameWho").innerHTML = who.map(([id, name]) => `<option value="${esc(id)}" ${games.who === id ? "selected" : ""}>${esc(name)}</option>`).join("");
   const f = games.filter.toLowerCase();
   let list = games.all.filter((g) => (!games.who || g.approved_for.includes(games.who)) && (!f || g.title.toLowerCase().includes(f)));
   if (games.who) list = [...list].sort((a, b) => (b.kids[games.who].last_played || "").localeCompare(a.kids[games.who].last_played || "") || a.title.localeCompare(b.title));
-  const kidRow = (g, k) => {
-    const on = g.approved_for.includes(k.id), st = g.kids[k.id] || {};
-    const words = !on ? "Not approved" : [st.buying && st.install !== "installed" ? "Being bought" : INSTALL_WORDS[st.install] || "", st.minutes ? `${fmtMin(st.minutes)} played` : "Not played yet",
-      st.last_played ? `last ${ago(st.last_played)}` : ""].filter(Boolean).join(" · ");
-    const tone = !on ? "off" : ["needs_signin", "not_owned", "no_space", "failed"].includes(st.install) ? "attn" : "";
-    const buyBtn = on && !st.buying && st.install !== "installed" && (st.install === "not_owned" || (st.owned === false && !st.free)) && g.launcher !== "direct" ? ` <button class="small hot" data-gbuy="${g.id}" data-kid="${k.id}">Buy</button>` : "";
-    return `<li class="${tone}"><label><input type="checkbox" data-appr="${g.id}" data-kid="${k.id}" ${on ? "checked" : ""}> ${esc(k.name)}</label><span>${esc(words)}${buyBtn}</span></li>`;
-  };
-  $("#games").innerHTML = list.map((g) => `<li class="game">${cover(g)}
-      <div class="gbody"><b class="gtitle">${esc(g.title)}</b>
-        <div class="meta">${g.rating ? `<span class="tagline rating">${esc(g.rating)}</span>` : ""} ${esc(STORE[g.launcher] || g.launcher)}
-          <select class="small" data-together="${g.id}" aria-label="Play together">${TOGETHER.map(([v, w]) => `<option value="${v}" ${(g.together || "") === v ? "selected" : ""}>${w}</option>`).join("")}</select></div>
-        <ul class="perkid">${state.kids.map((k) => kidRow(g, k)).join("")}</ul>
-        <button class="ghost small" data-delgame="${g.id}" data-title="${esc(g.title)}">Remove from catalogue</button></div></li>`).join("")
-    || `<li class="muted">${games.all.length ? "No games match." : "No games yet. Search for one, or pick from the ideas below."}</li>`;
-  document.querySelectorAll("[data-gbuy]").forEach((b) => (b.onclick = () => buy({ kid_id: b.dataset.kid, game_id: +b.dataset.gbuy }, b).then(loadGames)));
-  document.querySelectorAll("[data-together]").forEach((s) => (s.onchange = async () => {
-    try { await api(`/api/parent/games/${s.dataset.together}`, { method: "PATCH", body: { together: s.value } }); } catch (err) { oops(err); }
-  }));
-  document.querySelectorAll("[data-appr]").forEach((c) => (c.onchange = async () => {
-    try { await api(`/api/parent/games/${c.dataset.appr}/kids/${c.dataset.kid}`, { method: "PUT", body: { approved: c.checked } }); } catch (err) { oops(err); }
-    loadGames();
-  }));
-  document.querySelectorAll("[data-delgame]").forEach((b) => (b.onclick = async () => {
-    if (!await sheet({ title: `Remove ${b.dataset.title}?`, text: "It comes off the catalogue for every kid, and they can't start it from their home screen any more. It stays installed on their PCs.", ok: "Remove", kind: "bad" })) return;
-    try { await api(`/api/parent/games/${b.dataset.delgame}`, { method: "DELETE" }); } catch (err) { return oops(err); }
-    loadGames();
-  }));
+  $("#games").innerHTML = list.map((g) => {
+    const stuck = state.kids.filter((k) => g.approved_for.includes(k.id) && !(g.kids[k.id] || {}).buying && GAME_STUCK.includes((g.kids[k.id] || {}).install));
+    return `<li><button type="button" class="gopen" data-game="${g.id}" aria-label="More about ${esc(g.title)}">${cover(g, "thumb")}<span><b>${esc(g.title)}</b>
+        <span class="muted">${g.rating ? `${esc(g.rating)} · ` : ""}${esc(STORE[g.launcher] || g.launcher)}</span>
+        ${stuck.map((k) => `<span class="warn">${esc(k.name)}: ${esc(INSTALL_WORDS[g.kids[k.id].install].toLowerCase())}</span>`).join("")}</span></button>
+      <span class="allow">${state.kids.map((k) => { const on = g.approved_for.includes(k.id);
+        return `<button type="button" class="namepill ${on ? "on" : ""}" aria-pressed="${on}" aria-label="${esc(k.name)} may play ${esc(g.title)}" data-appr="${g.id}" data-kid="${k.id}">${esc(k.name)}</button>`; }).join("")}</span></li>`;
+  }).join("") || `<li class="muted">${games.all.length ? "No games match." : "No games yet. Add one, or pick from Ideas."}</li>`;
+  document.querySelectorAll("#games [data-appr]").forEach((b) => (b.onclick = () => { b.classList.toggle("on"); setApproved(+b.dataset.appr, b.dataset.kid, b.classList.contains("on")); }));
+  document.querySelectorAll("[data-game]").forEach((b) => (b.onclick = () => gameSheet(+b.dataset.game)));
+  if ($("#gameSheet").open) gameSheet(games.open);
 }
+// One game: each kid's line (allowed, on the PC, how much they play it), how it is played together, and Remove.
+function gameSheet(gid) {
+  const g = games.all.find((x) => x.id === gid), d = $("#gameSheet"), box = $("#gameSheetBody");
+  if (!g) return d.open && d.close();
+  games.open = gid;
+  const kidRow = (k) => {
+    const on = g.approved_for.includes(k.id), st = g.kids[k.id] || {};
+    const words = !on ? "Not allowed" : [st.buying && st.install !== "installed" ? "Being bought" : INSTALL_WORDS[st.install] || "", st.minutes ? `${fmtMin(st.minutes)} played` : "Not played yet",
+      st.last_played ? `last ${ago(st.last_played)}` : ""].filter(Boolean).join(" · ");
+    const buyBtn = on && !st.buying && st.install !== "installed" && (st.install === "not_owned" || (st.owned === false && !st.free)) && g.launcher !== "direct" ? `<button class="small" data-gbuy="${g.id}" data-kid="${k.id}">Buy</button>` : "";
+    return `<li class="split"><span><b>${esc(k.name)}</b><span class="muted line ${on && GAME_STUCK.includes(st.install) ? "warn" : ""}">${esc(words)}</span></span>
+      <span class="do">${buyBtn}${switchBtn(on, `${k.name} may play ${g.title}`, `data-sheetappr="${k.id}" data-on="${on ? 1 : 0}"`)}</span></li>`;
+  };
+  box.innerHTML = `${cover(g)}<h2>${esc(g.title)}</h2>
+    <p class="muted">${g.rating ? `Rated ${esc(g.rating)} · ` : ""}${esc(STORE[g.launcher] || g.launcher)}</p>
+    <ul class="list">${state.kids.map(kidRow).join("")}</ul>
+    <label>How the kids play it together <select data-together="${g.id}">${TOGETHER.map(([v, w]) => `<option value="${v}" ${(g.together || "") === v ? "selected" : ""}>${w}</option>`).join("")}</select></label>
+    <div class="actions rev"><button type="button" data-closegame>Done</button><button type="button" class="ghost no" data-delgame>Remove</button></div>`;
+  box.querySelectorAll("[data-sheetappr]").forEach((b) => (b.onclick = () => setApproved(gid, b.dataset.sheetappr, b.dataset.on !== "1")));
+  box.querySelectorAll("[data-gbuy]").forEach((b) => (b.onclick = () => { d.close(); buy({ kid_id: b.dataset.kid, game_id: gid }, b).then(loadGames); }));
+  box.querySelector("[data-together]").onchange = async (e) => {
+    try { await api(`/api/parent/games/${gid}`, { method: "PATCH", body: { together: e.target.value } }); g.together = e.target.value; toast("Saved"); } catch (err) { oops(err); }
+  };
+  box.querySelector("[data-closegame]").onclick = () => d.close();
+  box.querySelector("[data-delgame]").onclick = async () => {
+    if (!await sheet({ title: `Remove ${g.title}?`, text: "It leaves the library for every kid, and they can't start it from their home screen any more. It stays installed on their PCs.", ok: "Remove", kind: "bad" })) return;
+    try { await api(`/api/parent/games/${gid}`, { method: "DELETE" }); } catch (err) { return oops(err); }
+    d.close(); loadGames();
+  };
+  if (!d.open) d.showModal();
+}
+$("#gameSheet").onclick = (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); };   // a tap beside it closes it
+$("#gameWho").onchange = (e) => { games.who = e.target.value; renderGames(); };
 $("#gameFilter").oninput = (e) => { games.filter = e.target.value.trim(); renderGames(); };
 
 const CAP_WORDS = { off: "Don't show ideas", E: "Rated E only", "E10+": "Up to E10+", T: "Up to T", M: "Up to M" };
@@ -1141,12 +1343,13 @@ async function loadIdeas() {
   $("#ideas").innerHTML = shelves.map((sh) => `<h3>${esc(sh.title)}</h3><ul class="ideagrid">${sh.ideas.map((i) => `<li>${cover(i, "icover")}
       <b>${esc(i.title)}</b><div class="meta">${i.esrb ? `<span class="tagline rating">${esc(i.esrb)}</span>` : ""} ${esc(i.store)}</div>
       <div class="who">${state.kids.map((k) => i.approved_for.includes(k.id)
-        ? `<span class="yes">${esc(k.name)}</span>`
-        : `<button type="button" class="small ghost" data-idea="${esc(i.ref)}" data-kid="${esc(k.id)}">+ ${esc(k.name)}</button>`).join("")}</div></li>`).join("")}</ul>`).join("");
+        ? `<span class="namepill on">${esc(k.name)}</span>`
+        : `<button type="button" class="namepill" data-idea="${esc(i.ref)}" data-kid="${esc(k.id)}">${esc(k.name)}</button>`).join("")}</div></li>`).join("")}</ul>`).join("");
   document.querySelectorAll("[data-idea]").forEach((b) => (b.onclick = async () => {
     b.disabled = true; b.textContent = "Adding…";
-    try { await api("/api/parent/games/from-search", { method: "POST", body: { ref: b.dataset.idea, approved_for: [b.dataset.kid] } }); } catch (err) { b.disabled = false; return oops(err); }
-    loadGames();
+    try { await api("/api/parent/games/from-search", { method: "POST", body: { ref: b.dataset.idea, approved_for: [b.dataset.kid] } }); } catch (err) { b.disabled = false; b.textContent = kidName(b.dataset.kid); return oops(err); }
+    toast(`Approved for ${kidName(b.dataset.kid)}. It installs by itself`);
+    b.textContent = kidName(b.dataset.kid); b.classList.add("on");
   }));
 }
 $("#gameForm").onsubmit = async (e) => {
@@ -1157,7 +1360,7 @@ $("#gameForm").onsubmit = async (e) => {
       title: f.get("title"), launcher: f.get("launcher"), launch_ref: f.get("launch_ref"), rating: f.get("rating"), approved_for: f.getAll("kid"),
     } });
   } catch (err) { oops(err); return; }
-  e.target.reset(); loadGames();
+  e.target.reset(); toast("Added to the library"); go("games");
 };
 $("#gameForm [name=launcher]").onchange = (e) => {
   const steam = e.target.value === "steam";
@@ -1180,103 +1383,88 @@ async function copyText(text) {
 }
 
 // Messages and calls: approved friends (standing links), what each has done lately, and invites -----------
-const msgState = { kid: "" };
+const msgState = { tab: "chats", keep: null };
+$("#msgTabs").querySelectorAll("button").forEach((b) => (b.onclick = () => { msgState.tab = b.dataset.msgtab; LOADERS.messages(); }));
 async function loadInvites() {
   const [inv, fr, keep, calls, chats, rel] = await Promise.all([api("/api/parent/invites"), api("/api/parent/friends"), api("/api/parent/retention").catch(() => null),
-    api(`/api/parent/calls?days=30${msgState.kid ? `&kid=${msgState.kid}` : ""}`).catch(() => []), api("/api/parent/chats"), api("/api/parent/relatives").catch(() => [])]);
+    api("/api/parent/calls?days=30").catch(() => []), api("/api/parent/chats"), api("/api/parent/relatives").catch(() => [])]);
   msgState.people = { friends: fr, relatives: rel, parents: chats.parents || [], me: chats.me };
-  const K = msgState.kid, mineK = (ids) => !K || (ids || []).includes(K);
-  $("#msgWho").innerHTML = [["", "Everyone"], ...state.kids.map((k) => [k.id, k.name])]
-    .map(([id, name]) => `<button type="button" class="${K === id ? "on" : ""}" data-mwho="${esc(id)}">${esc(name)}</button>`).join("");
-  $("#msgWho").querySelectorAll("[data-mwho]").forEach((b) => (b.onclick = () => { msgState.kid = b.dataset.mwho; loadInvites().catch(oops); }));
-
-  // Chats: newest first, each with who is in it and what you can do.
-  const live = fr;   // approved friends, for "Add someone"
-  const convs = chats.convs.filter((c) => mineK(c.kid_ids || (c.kid_id ? [c.kid_id] : []))).filter((c) => c.count || c.active)
-    .sort((a, b) => (b.last_at || "").localeCompare(a.last_at || ""));
-  $("#chatList").innerHTML = convs.map((c) => {
-    const people = c.kind === "family" ? "Mom, Dad and the kids" : c.kind === "kids" ? "Just the kids" : (c.people || []).join(", ");
-    const youWrite = c.can_send && c.kind !== "family" ? ` <span class="tagline">You're in it</span>` : "";
-    const lastLine = c.last ? `${esc(c.last.sender)}: ${esc((c.last.text || "").slice(0, 80))}` : "No messages yet";
-    const group = c.kind === "friend" || c.kind === "group";
-    return `<li><div class="split"><span><b>${esc(c.title)}</b> ${c.kind === "group" ? `<span class="tagline">Group</span>` : ""}${youWrite}${c.active ? "" : ` <span class="tagline bad">Ended</span>`}</span>
-        <span class="muted">${c.last_at ? esc(ago(c.last_at)) : ""}</span></div>
-      <div class="muted">${c.named || c.kind === "family" ? `${esc(people)} · ` : ""}${c.count} message${c.count === 1 ? "" : "s"}${c.pictures ? ` · ${c.pictures} picture${c.pictures > 1 ? "s" : ""}` : ""}</div>
-      <div class="muted lastmsg">${lastLine}</div>
-      <div class="actions"><button class="ghost small" data-readconv="${esc(c.id)}">Read chat</button>
-        ${group && c.active ? `<button class="ghost small" data-addto="${esc(c.id)}">Add someone</button>` : ""}
-        ${(group && c.active) || c.kind === "kids" ? `<button class="ghost small" data-rename="${esc(c.id)}" data-name="${esc(c.named ? c.title : "")}">Rename</button>` : ""}
-        ${c.started && c.active ? `<button class="ghost small" data-endgroup="${esc(c.id)}" data-name="${esc(c.title)}">End group</button>` : ""}</div>
-      ${(c.members || []).length ? `<div class="chips">${c.members.map((m) => `<span class="chip">${esc(m.name)} <button class="ghost small" data-unmember="${esc(c.id)}|${m.kind}|${esc(m.who)}" title="Take ${esc(m.name)} out of this chat">×</button></span>`).join("")}</div>` : ""}</li>`;
-  }).join("") || `<li class="muted">No chats yet.</li>`;
 
   // Voice calls: who was on, who joined, how long.
   const t = (iso) => new Date(iso).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   $("#calls").innerHTML = calls.slice(0, 20).map((c) => `<li><div class="split"><span><b>${esc(kidName(c.kid_id))}</b> <span class="muted">${esc(c.room)}</span></span><span class="pill">${fmtMin(c.minutes)}</span></div>
       <div>${c.with.length ? `With ${esc(c.with.join(", "))}` : `<span class="muted">Nobody else joined</span>`}</div><div class="muted">${esc(t(c.started_at))}</div></li>`).join("")
-    || `<li class="muted">No calls in the last 30 days${K ? ` for ${esc(kidName(K))}` : ""}.</li>`;
+    || `<li class="muted">No calls yet.</li>`;
 
   // Approved friends
-  const past = inv.filter((i) => i.revoked && mineK([i.kid_id])), links = Object.fromEntries(inv.map((i) => [i.code, i.link]));
+  const past = inv.filter((i) => i.revoked), links = Object.fromEntries(inv.map((i) => [i.code, i.link]));
   const days = keep ? keep.days.invites : 7;
   const last = (f) => [f.last_call ? `last call ${ago(f.last_call)}` : "no calls yet", f.messages ? `${f.messages} message${f.messages > 1 ? "s" : ""}, last ${ago(f.last_message)}` : "no messages yet"].join(" · ");
-  $("#invites").innerHTML = fr.filter((f) => mineK([f.kid_id])).map((f) => `<li><div class="split"><span><b>${esc(f.friend_name)}</b> <span class="muted">with ${esc(kidName(f.kid_id))}</span></span>
+  $("#invites").innerHTML = fr.map((f) => `<li><div class="split"><span><b>${esc(f.friend_name)}</b> <span class="muted">with ${esc(kidName(f.kid_id))}</span></span>
       <span class="muted">since ${esc(ago(f.added))}</span></div>
     <div class="muted">${esc(last(f))}</div>
     <div class="actions"><button class="ghost small" data-readconv="${esc(f.conv)}">Read chat</button><button class="small" data-copy="${esc(links[f.code] || "")}">Copy link</button>
       <button class="ghost small" data-revoke="${esc(f.code)}" data-name="${esc(f.friend_name)}">Revoke</button></div></li>`).join("")
-    || `<li class="muted">No approved friends${K ? ` for ${esc(kidName(K))}` : ""} yet. Invite one below.</li>`;
+    || `<li class="muted">No friends yet. Invite one below.</li>`;
   if (past.length) $("#invites").insertAdjacentHTML("beforeend", `<li class="past"><details>
       <summary>Revoked (${past.length})</summary>
       <p class="muted">These links no longer work. ${days ? `They are deleted ${days === 1 ? "a day" : `${days} days`} after you revoke them.` : "They are kept until you clear them."}</p>
       <ul class="list">${past.map((i) => `<li><b>${esc(i.friend_name)}</b> with ${esc(kidName(i.kid_id))} <span class="tagline bad">Revoked</span>
         <div class="muted">${i.revoked_at ? `Revoked ${esc(localTime(i.revoked_at))}` : ""}</div></li>`).join("")}</ul>
       <button class="ghost small" id="clearInvites">Clear revoked links</button></details></li>`);
-  if (K) $("#inviteKid").value = K;
 
-  const panel = document.querySelector('[data-panel="messages"]');
-  panel.querySelectorAll("#invites [data-copy]").forEach((b) => (b.onclick = async () => { b.textContent = (await copyText(b.dataset.copy)) ? "Copied" : "Couldn't copy: press and hold the link"; }));
-  panel.querySelectorAll("[data-readconv]").forEach((b) => (b.onclick = () => {
-    if (wide.matches) { if (!document.body.classList.contains("chat-open")) $('[data-panel="chat"] > .title').click(); }
-    else window.scrollTo(0, 0);
-    switchConv(b.dataset.readconv);
-  }));
-  panel.querySelectorAll("[data-addto]").forEach((b) => (b.onclick = () => addToChat(chats.convs.find((c) => c.id === b.dataset.addto), live).catch(oops)));
-  panel.querySelectorAll("[data-endgroup]").forEach((b) => (b.onclick = async () => {
-    if (!await sheet({ title: `End ${b.dataset.name}?`, text: "Nobody can write in it any more and it leaves the kids' PCs and their friends' pages. You can still read it here.", ok: "End group", kind: "bad" })) return;
-    try { await api(`/api/parent/groups/${encodeURIComponent(b.dataset.endgroup)}`, { method: "DELETE" }); } catch (err) { return oops(err); }
-    loadInvites(); loadConvs().catch(() => {});
-  }));
+  const box = panel("messages");
+  box.querySelectorAll("#invites [data-copy]").forEach((b) => (b.onclick = async () => { b.textContent = (await copyText(b.dataset.copy)) ? "Copied" : "Couldn't copy: press and hold the link"; }));
+  box.querySelectorAll("[data-readconv]").forEach((b) => (b.onclick = () => go(`messages/${b.dataset.readconv}`)));
 
   // Family members outside the house: their links and the groups they are in.
   $("#relatives").innerHTML = rel.map((r) => `<li><div class="split"><span><b>${esc(r.name)}</b></span><span class="muted">since ${esc(ago(r.added))}</span></div>
-      <div class="muted">${r.groups.length ? `In ${esc(r.groups.join(", "))}` : "Not in a group yet: start one above."}${r.last_message ? ` · last wrote ${esc(ago(r.last_message))}` : ""}</div>
+      <div class="muted">${r.groups.length ? `In ${esc(r.groups.join(", "))}` : "Not in a group yet: press New group."}${r.last_message ? ` · last wrote ${esc(ago(r.last_message))}` : ""}</div>
       <div class="actions"><button class="small" data-copy="${esc(r.link)}">Copy link</button>
         <button class="ghost small" data-revoke="${esc(r.code)}" data-name="${esc(r.name)}">Revoke</button></div></li>`).join("")
-    || `<li class="muted">No family members yet. Add one below, then put them in a group.</li>`;
-  panel.querySelectorAll("#relatives [data-copy]").forEach((b) => (b.onclick = async () => { b.textContent = (await copyText(b.dataset.copy)) ? "Copied" : "Couldn't copy: press and hold the link"; }));
-  panel.querySelectorAll("#relatives [data-revoke]").forEach((b) => (b.onclick = async () => {
+    || `<li class="muted">No relatives yet. Add one below, then put them in a group.</li>`;
+  box.querySelectorAll("#relatives [data-copy]").forEach((b) => (b.onclick = async () => { b.textContent = (await copyText(b.dataset.copy)) ? "Copied" : "Couldn't copy: press and hold the link"; }));
+  box.querySelectorAll("#relatives [data-revoke]").forEach((b) => (b.onclick = async () => {
     if (!await sheet({ title: `Revoke ${b.dataset.name}'s link?`, text: "The link stops working straight away and they leave every group. You can still read what they wrote.", ok: "Revoke", kind: "bad" })) return;
     await api(`/api/parent/invites/${b.dataset.revoke}`, { method: "DELETE" }); loadInvites();
   }));
-  panel.querySelectorAll("[data-rename]").forEach((b) => (b.onclick = async () => {
-    const name = await sheet({ title: "Name this chat", text: "Everyone in it sees the new name. Leave it empty to go back to the list of names.",
-      input: { value: b.dataset.name, placeholder: "Minecraft crew" }, ok: "Save" });
-    if (name == null) return;
-    try { await api(`/api/parent/chats/${encodeURIComponent(b.dataset.rename)}/name`, { method: "PUT", body: { name } }); } catch (err) { return oops(err); }
-    loadInvites(); loadConvs().catch(() => {});
-  }));
-  panel.querySelectorAll("[data-unmember]").forEach((b) => (b.onclick = async () => {
-    const [conv, kind, who] = b.dataset.unmember.split("|");
-    if (!await sheet({ title: "Take them out of this chat?", text: "They stop seeing it straight away. Their own chats aren't touched.", ok: "Take out", kind: "bad" })) return;
-    await api(`/api/parent/chats/${encodeURIComponent(conv)}/members/${kind}/${encodeURIComponent(who)}`, { method: "DELETE" }); loadInvites();
-  }));
-  panel.querySelectorAll("#invites [data-revoke]").forEach((b) => (b.onclick = async () => {
+  box.querySelectorAll("#invites [data-revoke]").forEach((b) => (b.onclick = async () => {
     if (!await sheet({ title: `Revoke ${b.dataset.name}'s link?`, text: "The link stops working straight away, they are dropped from a call they are in, and their chat ends. You can still read it.", ok: "Revoke", kind: "bad" })) return;
     await api(`/api/parent/invites/${b.dataset.revoke}`, { method: "DELETE" }); loadInvites();
   }));
   const clr = $("#clearInvites");
   if (clr) clr.onclick = async () => { await api("/api/parent/history/invites", { method: "DELETE" }); loadInvites(); };
+}
+
+// Everything a parent can do with a chat, behind the "..." at its top.
+$("#chatMore").onclick = async () => {
+  const c = chat.convs.find((x) => x.id === chat.conv);
+  if (!c) return;
+  if (!msgState.people) await loadInvites();
+  const url = `/api/parent/chats/${encodeURIComponent(c.id)}`, after = () => { loadConvs().catch(() => {}); loadInvites().catch(() => {}); };
+  const pick = await menu(c.title, chatActions(c));
+  try {
+    if (pick === "add") return await addToChat(c);
+    if (pick === "rename") {
+      const name = await sheet({ title: "Name this chat", text: "Everyone in it sees the new name. Leave it empty to go back to the list of names.",
+        input: { value: c.named ? c.title : "", placeholder: "Minecraft crew" }, ok: "Save" });
+      if (name === null) return;
+      await api(`${url}/name`, { method: "PUT", body: { name } }); after();
+    } else if (pick === "end") {
+      if (!await sheet({ title: `End ${c.title}?`, text: "Nobody can write in it any more and it leaves the kids' PCs and their friends' pages. You can still read it here.", ok: "End group", kind: "bad" })) return;
+      await api(`/api/parent/groups/${encodeURIComponent(c.id)}`, { method: "DELETE" }); after();
+    } else if (pick.startsWith("out|")) {
+      const [, kind, who] = pick.split("|");
+      if (!await sheet({ title: "Take them out of this chat?", text: "They stop seeing it straight away. Their own chats aren't touched.", ok: "Take out", kind: "bad" })) return;
+      await api(`${url}/members/${kind}/${encodeURIComponent(who)}`, { method: "DELETE" }); after();
+    }
+  } catch (err) { oops(err); }
+};
+function chatActions(c) {
+  const group = (c.kind === "friend" || c.kind === "group") && c.active;
+  return [group && { id: "add", label: "Add someone" }, (group || c.kind === "kids") && { id: "rename", label: "Rename" },
+    ...(c.members || []).map((m) => ({ id: `out|${m.kind}|${m.who}`, label: `Take ${m.name} out`, kind: "no" })),
+    c.started && c.active && { id: "end", label: "End this group", kind: "no" }].filter(Boolean);
 }
 
 // Everyone a parent may put in a group: the kids, the parents, family members with a link, approved friends.
@@ -1285,7 +1473,7 @@ function groupChoices(skip = new Set()) {
   return [
     ...state.kids.map((k) => ({ kind: "kid", who: k.id, label: k.name, head: "Kids" })),
     ...P.parents.map((n) => ({ kind: "parent", who: n, label: n === P.me ? `${n} (you)` : n, head: "Parents" })),
-    ...P.relatives.map((r) => ({ kind: "relative", who: r.code, label: r.name, head: "Family members" })),
+    ...P.relatives.map((r) => ({ kind: "relative", who: r.code, label: r.name, head: "Relatives" })),
     ...P.friends.map((f) => ({ kind: "friend", who: f.code, label: `${f.friend_name} (${kidName(f.kid_id)}'s friend)`, head: "Approved friends" })),
   ].filter((x) => !skip.has(`${x.kind}|${x.who}`));
 }
@@ -1299,9 +1487,9 @@ function pickHtml(choices, type, checked = () => false) {
 $("#newGroup").onclick = async () => {
   if (!msgState.people) await loadInvites();
   const choices = groupChoices(), box = $("#addPick");
-  box.innerHTML = pickHtml(choices, "checkbox", (x) => x.kind === "kid" && (!msgState.kid || x.who === msgState.kid));
+  box.innerHTML = pickHtml(choices, "checkbox", (x) => x.kind === "kid");
   box.hidden = false;
-  const name = await sheet({ title: "New group chat", text: "Pick at least one kid and anyone else. Friends and family members need their own link first (below). You can write in it if you put yourself in.",
+  const name = await sheet({ title: "New group chat", text: "Pick at least one kid and anyone else. Friends and relatives need their own link first (under People). You can write in it if you put yourself in.",
     input: { placeholder: "Group name (optional), e.g. Minecraft crew" }, ok: "Start group" });
   box.hidden = true;
   if (name === null) return;
@@ -1316,7 +1504,7 @@ async function addToChat(c) {
   const own = (msgState.people.friends || []).find((f) => f.conv === c.id);
   const skip = new Set([...(c.members || []).map((m) => `${m.kind}|${m.who}`), ...(c.started ? [] : (c.kid_ids || []).map((k) => `kid|${k}`)), own ? `friend|${own.code}` : ""]);
   const choices = groupChoices(skip);
-  if (!choices.length) return sheet({ title: "Nobody else to add", text: "Everyone at home, every family member and every approved friend is already in this chat. Invite a friend or add a family member first.", cancel: "" });
+  if (!choices.length) return sheet({ title: "Nobody else to add", text: "Everyone at home, every relative and every friend is already in this chat. Invite a friend or add a relative first, under People.", cancel: "" });
   const box = $("#addPick");
   box.innerHTML = pickHtml(choices, "radio", (x, i) => !i);
   box.hidden = false;
@@ -1333,7 +1521,7 @@ $("#relativeForm").onsubmit = async (e) => {
   let made;
   try { made = await api("/api/parent/relatives", { method: "POST", body: { name } }); } catch (err) { return oops(err); }
   e.target.reset(); loadInvites();
-  sheet({ title: `${name}'s link is ready`, text: "Copy it from the list and send it to them. Then put them in a group (New group chat, or Add someone on a group).", cancel: "" });
+  sheet({ title: `${name}'s link is ready`, text: "Copy it from the list and send it to them. Then put them in a group (New group, or Add someone at the top of a group).", cancel: "" });
   return made;
 };
 $("#inviteForm").onsubmit = async (e) => {
@@ -1345,7 +1533,7 @@ $("#inviteForm").onsubmit = async (e) => {
   if (made.length > 1) sheet({ title: `${made.length} links made`, text: "Send each friend's parent their own link (Copy link on each). They all join the same call with " + kidName(f.get("kid_id")) + ".", cancel: "" });
 };
 
-// History and clean-up (Now tab) ---------------------------------------------
+// History and clean-up (Settings) ---------------------------------------------
 const keepLabel = (d) => (d === 0 ? "Forever" : d === 1 ? "1 day" : d === 365 ? "1 year" : `${d} days`);
 async function loadRetention() {
   const r = await api("/api/parent/retention");
@@ -1361,18 +1549,15 @@ async function loadRetention() {
     try { const r = await api(`/api/parent/history/${b.dataset.clearkind}`, { method: "DELETE" }); b.textContent = `Cleared ${r.deleted}`; b.disabled = true; } catch (err) { oops(err); }
   }));
 }
-$("#historyCard").ontoggle = () => { if ($("#historyCard").open) loadRetention().catch(oops); };
-
-$("#needs").onclick = (e) => { if (e.target.closest("[data-go]")) go("requests"); };
-// An alert in the phone app opens the dashboard at #requests, #activity and so on.
-function goHash() { const t = location.hash.slice(1); if (t && LOADERS[t] && !$("#app").hidden) go(t); }
-window.addEventListener("hashchange", goHash);
-refresh().then(goHash).catch(() => {});
-setInterval(() => { if (!$("#app").hidden && !$('[data-panel="home"]').hidden) refresh().catch(() => {}); }, 10000);
-// Requests open on the screen: a new ask from a kid, a newly stuck install or a held picture shows up by itself,
+// The iPhone app calls this after a tapped alert has changed the address.
+function goHash() { show(); }
+refresh().then(show).catch(() => {});
+setInterval(() => { if (!$("#app").hidden && !document.hidden && ["home", "kid"].includes(route.page)) refresh().catch(() => {}); }, 10000);
+setInterval(() => { if (!$("#app").hidden && !document.hidden && route.page === "home") loadLatest().catch(() => {}); }, 60000);
+// Home on the screen: a new ask from a kid, a newly stuck install or a held picture shows up by itself,
 // without wiping a game a parent is choosing (the page only redraws when one of those changes).
 setInterval(async () => {
-  if ($("#app").hidden || $('[data-panel="requests"]').hidden || document.hidden) return;
+  if ($("#app").hidden || panel("home").hidden || document.hidden) return;
   try {
     const [reqs, o] = await Promise.all([api("/api/parent/requests"), api("/api/parent/overview")]);
     const sig = reqs.map((r) => r.id).join(",") + "|" + o.kids.map((k) => (k.installs || {}).needs || 0).join(",") + "|" + (o.held_pictures || 0);
@@ -1381,9 +1566,9 @@ setInterval(async () => {
   } catch {}
 }, 10000);
 
-// Playtimes -----------------------------------------------------------------
+// Screen time ---------------------------------------------------------------
 const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
-const pt = { data: null, kid: null, day: 0 };
+const pt = { data: null, kid: null, day: 0, view: "dates" };
 
 // "15:30" -> "3:30 PM" in the phone's own style.
 const clock = (hhmm) => {
@@ -1602,7 +1787,7 @@ async function loadMail() {
   };
 }
 // Steam accounts: each PC says which account it's signed in to; with a Web API key the hub reads what that account
-// owns, so the PCs page can say "not on his account" before anyone waits on a download.
+// owns, so a kid's PC page can say "not on his account" before anyone waits on a download.
 async function loadSteamLink() {
   let d;
   try { d = await api("/api/parent/steam"); } catch { $("#steamLink").innerHTML = ""; return; }
@@ -1631,18 +1816,21 @@ async function loadSteamLink() {
     await api("/api/parent/steam", { method: "DELETE" }); loadSteamLink();
   };
 }
-async function loadPlaytimes() { return loadScreenTime(); }
 async function loadScreenTime() {
   const [w, p] = await Promise.all([api(`/api/parent/screentime${pt.start ? `?start=${pt.start}` : ""}`), api("/api/parent/playtimes")]);
   pt.st = w; pt.data = p; pt.start = w.start;
+  document.querySelectorAll("[data-stview]").forEach((b) => (b.onclick = () => { pt.view = b.dataset.stview; loadScreenTime().catch(oops); }));
+  markTabs("#stView", "stview", pt.view);
+  $("#stDates").hidden = pt.view !== "dates"; $("#stUsual").hidden = pt.view !== "usual";
   if (!pt.kid || !p.kids.some((k) => k.id === pt.kid)) pt.kid = p.kids[0]?.id;
   renderPlaytimes();
   renderWeek();
 }
+// One day as a line on a phone and a column on a laptop: how long, between which times, and bedtime.
 function dayFacts(d) {
   const wins = d.windows.length ? d.windows.map((x) => `${clock(x.start)}–${clock(x.end)}`).join(", ") : d.bedtime ? "Any time before bed" : "Any time";
-  return d.daily_minutes ? `<span class="lim">${fmtMin(d.daily_minutes)}</span><span>${esc(wins)}</span><span>${d.bedtime ? `Bed ${esc(clock(d.bedtime))}` : "No bedtime"}</span>`
-    : `<span class="lim">No play</span>`;
+  return d.daily_minutes ? `<span class="facts"><b class="lim">${fmtMin(d.daily_minutes)}</b><span>${esc(wins)}</span></span><span class="bed">${d.bedtime ? `Bed ${esc(clock(d.bedtime))}` : "No bedtime"}</span>`
+    : `<span class="facts"><b class="lim">No play</b></span><span class="bed"></span>`;
 }
 function renderWeek() {
   const k = pt.st.kids.find((x) => x.id === pt.kid);
@@ -1650,10 +1838,9 @@ function renderWeek() {
   const mon = parseDay(pt.st.start), sun = parseDay(pt.st.start); sun.setDate(sun.getDate() + 6);
   $("#stWeekName").textContent = `${mon.toLocaleDateString([], { month: "short", day: "numeric" })} – ${sun.toLocaleDateString([], { month: "short", day: "numeric" })}`;
   $("#stToday").hidden = pt.st.start <= pt.st.today && pt.st.today <= iso(sun);
-  $("#stWeek").innerHTML = k.week.map((d) => `<button class="card day ${d.changed ? "changed" : ""} ${d.date === pt.st.today ? "today" : ""} ${d.date < pt.st.today ? "past" : ""}" data-stday="${d.date}">
-      <div class="dayhead"><b>${DAY_NAMES[d.weekday].slice(0, 3)} ${parseDay(d.date).getDate()}</b>${d.date === pt.st.today ? `<span class="tagline">Today</span>` : ""}</div>
-      ${d.changed ? `<div class="tag">${esc(d.label || "Changed")}</div>` : ""}
-      <div class="facts">${dayFacts(d)}</div></button>`).join("");
+  $("#stWeek").innerHTML = k.week.map((d) => `<button class="day ${d.changed ? "changed" : ""} ${d.date === pt.st.today ? "today" : ""} ${d.date < pt.st.today ? "past" : ""}" data-stday="${d.date}">
+      <span class="dayname"><b>${DAY_NAMES[d.weekday].slice(0, 3)} ${parseDay(d.date).getDate()}</b>${d.date === pt.st.today ? `<small>Today</small>` : ""}</span>
+      ${dayFacts(d)}${d.changed ? `<span class="why">${esc(d.label || "Changed")}</span>` : ""}</button>`).join("");
   document.querySelectorAll("[data-stday]").forEach((b) => (b.onclick = () => editDate(b.dataset.stday)));
   $("#stUpcoming").innerHTML = k.upcoming.length ? `<div class="card"><h2>Coming up</h2><ul class="list">${k.upcoming.map((u) =>
       `<li class="split"><span><b>${esc(u.label || "Changed")}</b> <span class="muted">${u.days > 1 ? `${shortDate(u.from)} to ${shortDate(u.to)}` : shortDate(u.from)} · ${u.daily_minutes ? `${fmtMin(u.daily_minutes)} a day` : "no play"}</span></span>
@@ -1778,22 +1965,10 @@ async function connectNintendo() {
 }
 
 function renderPlaytimes() {
-  const kids = pt.data.kids, kid = kids.find((k) => k.id === pt.kid);
-  $("#ptKids").hidden = kids.length < 2;
-  $("#ptKids").innerHTML = kids.map((k) => `<button role="tab" aria-selected="${k.id === pt.kid}" class="${k.id === pt.kid ? "on" : ""}" data-ptkid="${k.id}">${esc(k.name)}</button>`).join("");
-  document.querySelectorAll("[data-ptkid]").forEach((b) => (b.onclick = () => { pt.kid = b.dataset.ptkid; renderPlaytimes(); renderWeek(); }));
+  const kid = pt.data.kids.find((k) => k.id === pt.kid);
   if (!kid) { $("#ptDays").innerHTML = `<p class="muted">No kids set up yet.</p>`; return; }
-  $("#ptDays").innerHTML = kid.days.map((d) => {
-    const wins = d.windows.length
-      ? d.windows.map((w) => `<span class="win">${esc(clock(w.start))} – ${esc(clock(w.end))}</span>`).join("")
-      : `<span class="win any">Any time${d.bedtime ? " before bedtime" : ""}</span>`;
-    const limit = d.daily_minutes ? `${fmtMin(d.daily_minutes)} a day` : "No play";
-    return `<button class="card day ${d.day === pt.data.today ? "today" : ""}" data-ptday="${d.day}" aria-label="Edit ${DAY_NAMES[d.day]}">
-      <div class="dayhead"><b>${DAY_NAMES[d.day]}</b>${d.day === pt.data.today ? `<span class="tagline">Today</span>` : ""}<span class="edit">Edit</span></div>
-      <div class="facts"><span>${limit}</span><span>${d.bedtime ? `Bedtime ${esc(clock(d.bedtime))}` : "No bedtime"}</span></div>
-      ${d.daily_minutes ? `<div class="wins">${wins}</div>` : ""}
-    </button>`;
-  }).join("");
+  $("#ptDays").innerHTML = kid.days.map((d) => `<button class="day ${d.day === pt.data.today ? "today" : ""}" data-ptday="${d.day}" aria-label="Edit ${DAY_NAMES[d.day]}">
+      <span class="dayname"><b>${DAY_NAMES[d.day].slice(0, 3)}</b>${d.day === pt.data.today ? `<small>Today</small>` : ""}</span>${dayFacts(d)}</button>`).join("");
   document.querySelectorAll("[data-ptday]").forEach((b) => (b.onclick = () => editPlaytime(+b.dataset.ptday)));
 }
 
@@ -1827,6 +2002,14 @@ function editPlaytime(day) {
   $("#ptTitle").textContent = `${kid.name}'s usual ${DAY_NAMES[day]}`;
   $("#ptSheet").showModal();
 }
+// The time limit: the box holds minutes, the words beside it say the same in hours.
+function setMinutes(m) {
+  const f = $("#ptForm");
+  f.daily_minutes.value = Math.max(0, Math.min(1440, m)); minutesWords();
+}
+function minutesWords() { const m = +$("#ptForm").daily_minutes.value; $("#ptHours").textContent = m ? `min${m >= 60 ? ` (${fmtMin(m)})` : ""}` : "No play"; }
+$("#ptForm").daily_minutes.oninput = minutesWords;
+document.querySelectorAll("#ptForm [data-step]").forEach((b) => (b.onclick = () => setMinutes(+$("#ptForm").daily_minutes.value + +b.dataset.step)));
 function fillEditor(kid, d, mode, day = 0) {
   const f = $("#ptForm");
   pt.mode = mode; pt.day = day;
@@ -1834,7 +2017,8 @@ function fillEditor(kid, d, mode, day = 0) {
   f.from.required = f.to.required = mode === "date";
   f.daily_minutes.value = d.daily_minutes;
   $("#ptQuick").innerHTML = [0, 30, 60, 90, 120, 180].map((m) => `<button type="button" class="ghost small" data-quick="${m}">${m ? fmtMin(m) : "No play"}</button>`).join("");
-  $("#ptQuick").querySelectorAll("[data-quick]").forEach((b) => (b.onclick = () => (f.daily_minutes.value = b.dataset.quick)));
+  $("#ptQuick").querySelectorAll("[data-quick]").forEach((b) => (b.onclick = () => setMinutes(+b.dataset.quick)));
+  setMinutes(d.daily_minutes);
   f.bedtime.value = d.bedtime || "20:30"; f.nobed.checked = !d.bedtime; f.bedtime.disabled = !d.bedtime;
   f.nobed.onchange = () => (f.bedtime.disabled = f.nobed.checked);
   $("#ptWindows").innerHTML = d.windows.map(windowRow).join(""); wireWindows();
@@ -1898,12 +2082,11 @@ $("#ptSave").onclick = async (e) => {
 // and "Pictures & links", every picture and link sent in any of them. Parents can remove a message: the kids
 // and the friend then see that a parent removed it, and the parents keep seeing what it was.
 const chat = { conv: "family", last: 0, seen: {}, convs: [], started: false };
-// On a phone chat is a tab. On a laptop (same 900px as app.css) it is a bar docked in the bottom right corner
-// that opens over whatever tab is showing: body.chat-open while it is open, body.chat-unread for the red dot.
-const wide = window.matchMedia("(min-width: 900px)");
+// On a phone a chat opens over the list on Messages. On a laptop it sits beside the list there, and on every other
+// page it is a bar docked in the bottom right corner (same 900px as app.css) that opens over the page: body.chat-open while it is open, body.chat-unread for the red dot.
 function chatOpen() {
   if ($("#app").hidden) return false;
-  return wide.matches ? document.body.classList.contains("chat-open") : !$('[data-panel="chat"]').hidden;
+  return !panel("chat").hidden || (wide.matches && document.body.classList.contains("chat-open"));
 }
 const pageTitle = document.title;
 // A short two-note sound for a new chat message. Browsers only allow sound after the page has been tapped or
@@ -1940,20 +2123,18 @@ function updateChatDot() {
   document.body.classList.toggle("chat-unread", !!unread);
 }
 {
-  const bar = $('[data-panel="chat"] > .title');
+  const bar = $(".chathead");
   bar.tabIndex = 0; bar.setAttribute("role", "button");
   const toggle = () => {
-    if (!wide.matches) return;
+    if (!wide.matches || route.page === "messages") return;
     const open = document.body.classList.toggle("chat-open");
     bar.setAttribute("aria-expanded", open);
     if (!open) return;
     chatSeen(); $("#chatLog").scrollTop = $("#chatLog").scrollHeight; if (chat.conv === "family") $("#chatForm").text.focus();
     loadChat().catch(() => {}); loadConvs().catch(() => {});
   };
-  bar.onclick = toggle;
-  bar.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } };
-  // Window dragged from phone width to laptop width while on the Chat tab: that tab is gone, so go to Now.
-  wide.addEventListener("change", () => { if ($('nav button[data-tab="messages"]').classList.contains("on")) go("messages"); });
+  bar.onclick = (e) => { if (!e.target.closest("button")) toggle(); };
+  bar.onkeydown = (e) => { if (e.target === bar && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); toggle(); } };
 }
 
 async function loadConvs() {
@@ -1973,18 +2154,45 @@ async function loadConvs() {
   if (chatOpen()) { const c = r.convs.find((x) => x.id === chat.conv); if (c) chat.seen[c.id] = c.last_id; }
   renderConvs(); updateChatDot(); chatTitle();
 }
+const convName = (c) => (c.kind === "family" ? "Family" : c.kind === "kids" ? (c.named ? c.title : "Kids at home") : c.title);
+// Messages: every chat, newest first, with its last line. The dot is something you haven't read.
+function renderChatList() {
+  const shared = chat.convs.reduce((n, c) => n + c.pictures + c.links, 0);
+  const rows = chat.convs.filter((c) => c.count || c.active).sort((a, b) => (b.last_at || "").localeCompare(a.last_at || ""));
+  const html = rows.map((c) => {
+    const isNew = c.last_id > (chat.seen[c.id] || 0) && !(chatOpen() && c.id === chat.conv);
+    return `<li><button type="button" class="${chatOpen() && c.id === chat.conv ? "on" : ""}" data-route="messages/${esc(c.id)}">
+      <span class="avatar k-${c.kind}">${esc(convName(c).slice(0, 1))}</span>
+      <span class="what"><b>${esc(convName(c))}</b>${c.flagged ? ` <span class="tagline bad">Flagged ${c.flagged}</span>` : ""}${c.active ? "" : ` <span class="tagline">Ended</span>`}
+        <span class="muted line">${c.last ? `${esc(c.last.sender)}: ${esc((c.last.text || "Picture or video").slice(0, 80))}` : "No messages yet"}</span></span>
+      <span class="val">${c.last_at ? esc(ago(c.last_at)) : ""}${isNew ? `<i class="new" title="New"></i>` : ""}</span></button></li>`;
+  }).join("") + (shared ? `<li><button type="button" class="${chatOpen() && chat.conv === "shared" ? "on" : ""}" data-route="messages/shared"><span class="avatar k-shared">▣</span><span class="what"><b>Pictures and links</b><span class="muted line">Everything sent in any chat</span></span><span class="val">${shared}</span></button></li>` : "");
+  if (renderChatList.last !== html) $("#chatList").innerHTML = renderChatList.last = html;
+}
+// The top of the open chat: its name, and "..." when there is something to do with it.
+function drawChatHead() {
+  const c = chat.convs.find((x) => x.id === chat.conv);
+  $("#chatName").textContent = wide.matches && route.page !== "messages" ? "Chats" : chat.conv === "shared" ? "Pictures and links" : c ? convName(c) : "Family";
+  $("#chatMore").hidden = !c || !chatActions(c).length;
+}
+function openConv(conv) {
+  if (conv !== chat.conv) return switchConv(conv);
+  chatSeen(); drawChatHead(); loadChat().catch(() => {});
+}
 function renderConvs() {
+  renderChatList(); drawChatHead();
   const shown = chat.convs.filter((c) => c.kind === "family" || c.count || c.active);
   const shared = chat.convs.reduce((n, c) => n + c.pictures + c.links, 0);
   $("#chatConvs").innerHTML = shown.map((c) => {
     const isNew = c.last_id > (chat.seen[c.id] || 0) && c.id !== chat.conv;
     return `<button type="button" role="tab" data-conv="${esc(c.id)}" class="${c.id === chat.conv ? "on" : ""} ${isNew ? "dot" : ""} ${c.active ? "" : "off"}"
-      aria-selected="${c.id === chat.conv}" title="${esc(c.who)}">${esc(c.kind === "family" ? "Family" : c.kind === "kids" ? (c.named ? c.title : "Kids at home") : c.title)}${c.flagged ? `<span class="n" title="Flagged words">!${c.flagged}</span>` : ""}</button>`;
+      aria-selected="${c.id === chat.conv}" title="${esc(c.who)}">${esc(convName(c))}${c.flagged ? `<span class="n" title="Flagged words">!${c.flagged}</span>` : ""}</button>`;
   }).join("") + (shared ? `<button type="button" role="tab" data-conv="shared" class="${chat.conv === "shared" ? "on" : ""}">Pictures &amp; links</button>` : "");
   document.querySelectorAll("[data-conv]").forEach((b) => (b.onclick = () => switchConv(b.dataset.conv)));
 }
 function switchConv(conv) {
   if (conv === chat.conv) return;
+  if (route.page === "messages" && route.sub !== conv) return go(`messages/${conv}`);
   chat.conv = conv; chat.last = 0; chat.started = false;
   $("#chatLog").innerHTML = "";
   const c = chat.convs.find((x) => x.id === conv);
@@ -1992,8 +2200,8 @@ function switchConv(conv) {
   $("#chatForm").hidden = !canWrite;
   $("#chatNote").hidden = family;
   $("#chatNote").textContent = conv === "shared" ? "Every picture and link sent in any chat, newest first. Tap a picture to see it full size."
-    : c && canWrite ? `${c.who}: ${(c.people || []).join(", ")}. You're in this group. Remove a message to hide it from the others.`
-    : c ? `${c.who}. You can read this chat; ${c.kind === "kids" ? "only the kids at home write in it" : c.kind === "group" ? `only ${(c.people || []).join(", ")} write in it` : "only the kid and the friend write in it"}. Remove a message to hide it from them.` : "";
+    : c && canWrite ? `${c.who}: ${(c.people || []).join(", ")}. You're in this group.`
+    : c ? `${c.who}. You can read this chat; ${c.kind === "kids" ? "only the kids at home write in it" : c.kind === "group" ? `only ${(c.people || []).join(", ")} write in it` : "only the kid and the friend write in it"}.` : "";
   chatSeen();
   loadChat().catch(oops);
 }
@@ -2098,19 +2306,19 @@ $("#chatPic").onchange = async (e) => {
   loadChat().catch(() => {});
 };
 
-// Chat switches (Connections).
+// Chat rules (Settings).
 async function loadChatSettings() {
   const [{ settings: c }, h] = await Promise.all([api("/api/parent/chats"), api("/api/parent/chat-held").catch(() => ({ check: "off: unknown" }))]);
   const check = h.check;
   const sw = (key, label, hint) => `<label class="switch"><input type="checkbox" data-chatset="${key}" ${c[key] ? "checked" : ""}>
       <span><b>${label}</b><small class="muted">${hint}</small></span></label>`;
   $("#chatSettings").innerHTML = `<div class="card chatset">
-    <h2>Chat permissions</h2>
-    <p class="muted">The family chat is always on. You can read every chat under Messages.</p>
+    <h2>Chat rules</h2>
+    <p class="muted">The family chat is always on. You can read every chat in Messages.</p>
     ${sw("kids", "Kids at home chat with each other", "A chat just for the kids in the family. You can read it, but don't write in it.")}
     ${sw("friends", "Chat with invited friends", "Each friend with a link can type with that kid, from the same page as voice.")}
     ${sw("pictures", "Pictures", "Photos and screenshots. The hub strips hidden data such as where a photo was taken.")}
-    <p class="muted check">Picture check: ${check === "on" ? "on. Pictures and videos from the kids and friends are checked for nudity on your own server; anything it flags waits in Requests." : `off (${esc(check.replace(/^off: /, ""))}). Pictures arrive without a check.`}</p>
+    <p class="muted check">Picture check: ${check === "on" ? "on. Pictures and videos from the kids and friends are checked for nudity on your own server; anything it flags waits for you on Home." : `off (${esc(check.replace(/^off: /, ""))}). Pictures arrive without a check.`}</p>
     ${sw("videos", "Videos", "Clips up to 30 seconds. The hub keeps a small copy without location data, on your own server.")}
     ${sw("links", "Links", "Web links in messages. On the kids' PCs a link opens in Chrome, under the same web rules.")}
   </div>`;

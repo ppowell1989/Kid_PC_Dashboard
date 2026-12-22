@@ -1,6 +1,6 @@
 """Troubleshooting access: run a command on a kid's PC, or look at its screen, without sitting at it.
 
-A parent switches it on per kid (Family & Devices, Troubleshooting access) with their own password, and it stays on until
+A parent switches it on per kid (the kid's page, PC, Troubleshooting access) with their own password, and it stays on until
 a parent switches it off. While it is on, whoever is fixing something can queue jobs for that kid's PC:
 
 - who "admin":  a PowerShell script as Windows' own SYSTEM account (services, installs, logs, anything).
@@ -198,7 +198,7 @@ class JobIn(BaseModel):
 def run(kid_id: str, body: JobIn, who: str = Depends(fixer), db: DB = Depends(_db), settings: Settings = Depends(get_settings)):
     kid = _kid(settings, kid_id)
     if not access_for(db, kid.id)["on"]:
-        raise HTTPException(409, f"Troubleshooting access is off for {kid.name}'s PC. A parent switches it on in Family & Devices.")
+        raise HTTPException(409, f"Troubleshooting access is off for {kid.name}'s PC. A parent switches it on on that kid's page, under PC.")
     if body.who != "screen" and not body.script.strip():
         raise HTTPException(422, "script is empty")
     if body.computer and not db.one("SELECT 1 FROM devices WHERE kid_id=? AND computer=?", (kid.id, body.computer)):

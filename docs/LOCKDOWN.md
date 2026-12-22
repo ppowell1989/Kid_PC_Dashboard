@@ -1,7 +1,7 @@
 # Lockdown: what keeps the kid inside his screen
 
 Three layers stop a kid PC from being turned into an ordinary Windows PC. All three are on by default; the
-parents can switch the first two per kid on the dashboard (Family & Devices, "Lockdown").
+parents can switch the first two per kid on the dashboard (the kid's page, PC, "Lockdown").
 
 ## 1. Programs: installed ones only (`AppControl.cs`)
 
@@ -27,8 +27,8 @@ outside those folders (in case the rules aren't in force yet, for example before
 update that brings them).
 
 Every refusal and every close is reported: Activity shows "Adam tried to open *X*, which isn't an installed
-program", with the full path and an **Allow this program** button. Allowed programs are listed on Family &
-Devices with Remove. A change (on, off, or a newly allowed program) reaches the PC within a minute, but
+program", with the full path and an **Allow this program** button. Allowed programs are listed on the
+kid's page under PC, Lockdown, with Remove. A change (on, off, or a newly allowed program) reaches the PC within a minute, but
 Windows keeps the rules it already read in each running program, so it is fully in force after the PC's next
 restart or sign-in (the dashboard's Restart button does it). CI saw exactly this: switched off, a program
 started from the same running service was still refused until that service was restarted.
@@ -85,7 +85,7 @@ The helper only takes the old `RunAsInvoker` setting off. "Check the PC" shows w
 ## What wants an administrator asks the parents' phones (`AdminRequests.cs`, `hub/app/adminask.py`)
 
 When Windows' administrator password box comes up on his screen, the helper reads which program it is about, closes the
-box and sends the hub a request. The parents get an alert with Yes and No; the Requests page also has "Allow every time".
+box and sends the hub a request. The parents get an alert with Yes and No; Home also has "Allow every time".
 
 - **Yes** starts that one program with administrator rights, as the kid's own account (Steam refuses a game that runs as
   someone else). His account stays a standard one, and no password is typed or sent. The file is checked again first:

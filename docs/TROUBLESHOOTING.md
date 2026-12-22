@@ -5,7 +5,7 @@ installed on the PC and no port is opened: the PC's helper asks the hub for jobs
 
 ## Turning it on and off
 
-Dashboard, Family & Devices, the kid's card, **Troubleshooting access**. Turning it on asks for your dashboard password;
+Dashboard, the kid's page, PC, **Troubleshooting access**. Turning it on asks for your dashboard password;
 it stays on until you turn it off. Turning it off stops a running command within about half a minute and cancels waiting ones.
 
 Commands can then be sent:
