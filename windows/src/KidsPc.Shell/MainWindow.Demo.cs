@@ -58,6 +58,10 @@ public partial class MainWindow
             case "stores":   // the bar's list of game stores, open
                 _bar?.ShowStores();
                 break;
+            case var tour when tour.StartsWith("tour-"):   // one step, or "tour-plain" = outside Christmas ("tour" opens by itself, see MaybeStartTour)
+                await Task.Delay(1500);                   // game art in place, so the tiles have their final size
+                StartTour(christmas: scene != "tour-plain", at: scene[5..]);
+                break;
             case "themes":
                 OpenThemes(this, new RoutedEventArgs());
                 break;

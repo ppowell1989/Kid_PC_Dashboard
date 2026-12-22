@@ -34,7 +34,7 @@
           </Border>
         </Grid>
         <!-- Time left today -->
-        <Grid VerticalAlignment="Center" Width="390">
+        <Grid x:Name="TimeCard" VerticalAlignment="Center" Width="390">
           <Border Style="{DynamicResource Shadow}"/>
           <Border Style="{DynamicResource CardBox}" Padding="24,14,24,20">
             <StackPanel>
@@ -74,7 +74,7 @@
       </Border>
 
       <DockPanel DockPanel.Dock="Top" Margin="0,0,0,26">
-        <Button DockPanel.Dock="Right" Style="{DynamicResource Pill}" Margin="0" Background="{DynamicResource Card}" Foreground="{DynamicResource Text}" BorderBrush="{DynamicResource Line}"
+        <Button x:Name="PowerButton" DockPanel.Dock="Right" Style="{DynamicResource Pill}" Margin="0" Background="{DynamicResource Card}" Foreground="{DynamicResource Text}" BorderBrush="{DynamicResource Line}"
                 ToolTip="Power" Click="OpenPower">
           <StackPanel Orientation="Horizontal">
             <TextBlock Text="&#xE7E8;" FontFamily="{DynamicResource Icons}" FontSize="18" Foreground="{DynamicResource Accent}" VerticalAlignment="Center" Margin="0,1,10,0"/>
@@ -82,14 +82,14 @@
           </StackPanel>
         </Button>
         <Button DockPanel.Dock="Right" Style="{DynamicResource Pill}" Margin="0,0,12,0" Background="{DynamicResource Card}" Foreground="{DynamicResource Text}" BorderBrush="{DynamicResource Line}"
-                Tag="15" Click="AskForTimeHome">
+                x:Name="AskTimeButton" Tag="15" Click="AskForTimeHome">
           <StackPanel Orientation="Horizontal">
             <TextBlock Text="&#xE916;" FontFamily="{DynamicResource Icons}" FontSize="18" Foreground="{DynamicResource Accent}" VerticalAlignment="Center" Margin="0,1,10,0"/>
             <TextBlock Text="Ask for more time" VerticalAlignment="Center"/>
           </StackPanel>
         </Button>
         <Button DockPanel.Dock="Right" Style="{DynamicResource Pill}" Margin="0,0,12,0" Background="{DynamicResource Card}" Foreground="{DynamicResource Text}" BorderBrush="{DynamicResource Line}"
-                Click="OpenThemes">
+                x:Name="ThemesButton" Click="OpenThemes">
           <StackPanel Orientation="Horizontal">
             <TextBlock Text="&#xE790;" FontFamily="{DynamicResource Icons}" FontSize="18" Foreground="{DynamicResource Accent}" VerticalAlignment="Center" Margin="0,1,10,0"/>
             <TextBlock Text="Themes" VerticalAlignment="Center"/>
@@ -105,7 +105,7 @@
 
       <TextBlock x:Name="StatusLine" DockPanel.Dock="Bottom" Foreground="{DynamicResource WarnText}" FontSize="17" Margin="0,8,0,0"/>
 
-      <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="-20,-14,-20,0" Padding="20,14,20,0">
+      <ScrollViewer x:Name="HomeScroll" VerticalScrollBarVisibility="Auto" Margin="-20,-14,-20,0" Padding="20,14,20,0">
         <StackPanel>
           <!-- Family: what his brother is playing, Join, and the family voice room (cards built in MainWindow.Family.cs) -->
           <StackPanel x:Name="FamilyPanel" Visibility="Collapsed" Margin="0,0,0,24">
@@ -116,7 +116,7 @@
           <!-- Get more games: search first, then what's ready for him, what he asked for, and shelves to browse.
                Shelves are built in MainWindow.Discover.cs. -->
           <StackPanel x:Name="CataloguePanel" Visibility="Collapsed">
-            <DockPanel Margin="0,0,0,6">
+            <DockPanel x:Name="SearchRow" Margin="0,0,0,6">
               <Button DockPanel.Dock="Right" Style="{DynamicResource Pill}" Margin="12,0,0,0" Background="{DynamicResource Card}" Foreground="{DynamicResource Text}" BorderBrush="{DynamicResource Line}" Content="Ask for it by name" Click="AskForGame"/>
               <Button DockPanel.Dock="Right" Style="{DynamicResource Pill}" Margin="14,0,0,0" Content="Search" Click="SearchGames"/>
               <Grid>
@@ -155,6 +155,61 @@
         <TextBlock x:Name="Ticker" Canvas.Top="6" Canvas.Left="48" FontSize="15" FontFamily="{DynamicResource Display}" Foreground="{DynamicResource WarnSoft}"/>
       </Canvas>
     </Border>
+
+    <!-- ======================= Welcome tour (MainWindow.Tour.cs) =======================
+         At Christmas it opens by itself with a snowy splash. Then each step dims the screen except the part it is
+         about. Under the lock screen, and under the theme picker so he can pick a look in the middle of it. -->
+    <Grid x:Name="TourOverlay" Visibility="Collapsed" Background="Transparent" KeyboardNavigation.TabNavigation="Cycle" PreviewKeyDown="TourKeyDown">
+      <Path x:Name="TourDim" Fill="#A60A1020" IsHitTestVisible="False"/>
+      <Canvas x:Name="TourRings" IsHitTestVisible="False"/>
+      <Canvas x:Name="TourScene" IsHitTestVisible="False" ClipToBounds="True" Visibility="Collapsed"/>
+
+      <!-- The Christmas greeting. Its colours belong to the snowy night behind it, not to the theme. -->
+      <StackPanel x:Name="TourSplash" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,150" Visibility="Collapsed">
+        <TextBlock Text="Merry Christmas," FontSize="64" FontFamily="{DynamicResource Headline}" Foreground="#FFE08A" TextAlignment="Center"/>
+        <TextBlock x:Name="TourNames" FontSize="96" FontFamily="{DynamicResource Headline}" Foreground="White" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="1200"/>
+        <TextBlock x:Name="TourHello" FontSize="25" Foreground="#E3ECFF" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="760" Margin="0,18,0,34"/>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+          <Button x:Name="TourStart" Style="{DynamicResource Pill}" FontSize="23" Padding="36,17,36,18" Background="#D7373F" Foreground="White" Content="Show me around" Click="TourNext"/>
+          <Button Style="{DynamicResource Pill}" FontSize="23" Padding="30,17,30,18" Margin="6,0,0,0" Background="#33FFFFFF" Foreground="White" BorderBrush="#66FFFFFF" Content="Skip, I'll explore" Click="TourSkip"/>
+        </StackPanel>
+      </StackPanel>
+
+      <!-- One step: placed next to what it is about -->
+      <Grid x:Name="TourCard" Width="540" HorizontalAlignment="Left" VerticalAlignment="Top" Visibility="Collapsed">
+        <Border Style="{DynamicResource Shadow}"/>
+        <Border Style="{DynamicResource CardBox}" Padding="28,22,28,24">
+          <StackPanel>
+            <TextBlock x:Name="TourCount" FontSize="15" Foreground="{DynamicResource Muted}" Margin="0,0,0,4"/>
+            <TextBlock x:Name="TourTitle" FontSize="32" FontFamily="{DynamicResource Headline}" Foreground="{DynamicResource Text}" TextWrapping="Wrap"/>
+            <TextBlock x:Name="TourText" FontSize="20" LineHeight="28" Foreground="{DynamicResource Text}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+            <Button x:Name="TourTry" Style="{DynamicResource Pill}" Margin="0,16,0,0" HorizontalAlignment="Left" Background="{DynamicResource AccentSoft}" Foreground="{DynamicResource Accent}"
+                    BorderBrush="{DynamicResource AccentLine}" Click="TourTryIt"/>
+            <DockPanel Margin="0,24,0,0">
+              <Button x:Name="TourGo" DockPanel.Dock="Right" Style="{DynamicResource Pill}" FontSize="19" Padding="30,12,30,13" Margin="0" Content="Next" Click="TourNext"/>
+              <Button x:Name="TourPrev" DockPanel.Dock="Right" Style="{DynamicResource Pill}" Background="{DynamicResource Well}" Foreground="{DynamicResource Text}" FontSize="19" Padding="24,12,24,13" Content="Back" Click="TourBack"/>
+              <Button Style="{DynamicResource Pill}" Margin="0" HorizontalAlignment="Left" Background="{DynamicResource Well}" Foreground="{DynamicResource Muted}" FontSize="19" Padding="24,12,24,13" Content="Skip" Click="TourSkip"/>
+            </DockPanel>
+          </StackPanel>
+        </Border>
+      </Grid>
+
+      <!-- The last step: games to start with, from what is on his PC -->
+      <Grid x:Name="TourPicks" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed">
+        <Border Style="{DynamicResource Shadow}"/>
+        <Border Style="{DynamicResource CardBox}" Padding="36,28,18,26">
+          <StackPanel>
+            <TextBlock Text="What do you want to play first?" Margin="0,0,18,0" FontSize="40" FontFamily="{DynamicResource Headline}" Foreground="{DynamicResource Text}"/>
+            <TextBlock x:Name="TourPicksSub" FontSize="19" Foreground="{DynamicResource Muted}" Margin="0,4,18,18" TextWrapping="Wrap"/>
+            <StackPanel x:Name="TourPickRows"/>
+            <DockPanel Margin="0,8,18,0">
+              <Button x:Name="TourDone" DockPanel.Dock="Right" Style="{DynamicResource Pill}" FontSize="19" Padding="30,12,30,13" Margin="0" Content="Go to my games" Click="TourSkip"/>
+              <Button Style="{DynamicResource Pill}" Margin="0" HorizontalAlignment="Left" Background="{DynamicResource Well}" Foreground="{DynamicResource Text}" FontSize="19" Padding="24,12,24,13" Content="Back" Click="TourBack"/>
+            </DockPanel>
+          </StackPanel>
+        </Border>
+      </Grid>
+    </Grid>
 
     <!-- ======================= Lock screen ======================= -->
     <Grid x:Name="LockOverlay" Background="{DynamicResource Bg}" Visibility="Collapsed">
@@ -302,6 +357,8 @@
             </DockPanel>
             <TextBlock FontSize="14" Foreground="{DynamicResource Muted}" Margin="2,16,0,0" TextWrapping="Wrap"
                        Text="Tip: if a game ever freezes, hold Ctrl and Shift and press Esc to come back here."/>
+            <Button Style="{DynamicResource Pill}" FontSize="15" Padding="16,7,16,8" Margin="0,14,0,0" HorizontalAlignment="Left" Background="{DynamicResource Card}" Foreground="{DynamicResource Text}"
+                    BorderBrush="{DynamicResource Line}" Content="Show me around again" Click="TourFromHelp"/>
           </StackPanel>
         </Border>
       </Grid>
@@ -309,7 +366,7 @@
 
     <!-- ======================= Chat (above the lock screen, so he can always reach Mom and Dad) =======================
          Family, his brothers, and each friend a parent invited. Built in MainWindow.Chat.cs. -->
-    <Grid HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,44,40">
+    <Grid x:Name="ChatArea" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,44,40">
       <Grid HorizontalAlignment="Right" VerticalAlignment="Bottom">
         <Button x:Name="ChatPill" Style="{DynamicResource Pill}" Margin="0" FontSize="19" Padding="24,14,24,15" Click="ToggleChat">
           <StackPanel Orientation="Horizontal">
