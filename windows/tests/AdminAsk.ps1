@@ -79,7 +79,7 @@ Check "the box is gone from the screen" (Until 10 { -not (Get-Process consent -E
 Check "nothing ran before the answer" ((Ran).Count -eq 0) (Ran)
 Decide $req.id @{ approve = $true }
 Until 20 { (Ran).Count -ge 1 } | Out-Null
-Check "after the yes it runs as administrator, with its options" ((Ran).Count -eq 1 -and (Ran)[0] -match "\|True\|/quiet,two words$") (Ran)
+Check "after the yes it runs as administrator, with its options" ((Ran).Count -eq 1 -and @(Ran)[0] -match "\|True\|/quiet,two words$") (Ran)
 
 # ---- 2. asks again; a no
 OpenGame | Out-Null
@@ -110,7 +110,7 @@ Check "every time: the next one runs without asking" ((Ran).Count -eq 3 -and (Wa
 # ---- 5. the standard account itself gets administrator rights for one program, and stays a standard account
 AsSystem "one" "start askkid $tool /kid"
 Until 20 { (Ran).Count -ge 4 } | Out-Null
-Check "a standard account's own program runs as administrator" ((Ran)[-1] -match "\\askkid\|True\|/kid$") "$(Ran) $(Get-Content "$work\one.log" -Raw)"
+Check "a standard account's own program runs as administrator" (@(Ran)[-1] -match "\\askkid\|True\|/kid$") "$(Ran) $(Get-Content "$work\one.log" -Raw)"
 Check "his account is still a standard one" (-not (Get-LocalGroupMember -SID S-1-5-32-544 | Where-Object Name -match "askkid"))
 
 New-Item "$work\stop" -ItemType File | Out-Null
