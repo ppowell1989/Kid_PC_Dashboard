@@ -65,7 +65,7 @@ def test_what_becomes_an_alert(parent):
     assert any(c == "health" and t == "Adam's PC needs a look" for c, t in kinds)
     assert not any("Minecraft" in a["body"] for a in alerts)        # ordinary play isn't an alert
     req = next(a for a in alerts if a["cat"] == "requests")
-    assert req["category"] == "REQUEST" and req["request_id"] and req["link"] == "#requests"
+    assert req["category"] == "REQUEST" and req["request_id"] and req["link"] == "#home"
     assert push.scan(db, s) == []                                    # each thing alerts once
     body = push.payload(req, push.badge(db))
     assert body["aps"]["badge"] == 1 and body["aps"]["category"] == "REQUEST" and body["request_id"] == req["request_id"]

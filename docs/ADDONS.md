@@ -2,7 +2,7 @@
 
 Add-ons go in with the CurseForge app, on the kid's own PC, by a parent.
 
-1. On the dashboard: **Family & Devices**, the kid's card, Controls, **World of Warcraft add-ons**, **30 min**.
+1. On the dashboard: the kid's page, **PC**, Controls, **World of Warcraft add-ons**, **30 min**.
    The row shows for a kid with an approved World of Warcraft game, while his PC is on.
 2. CurseForge opens on his screen. The first time, the PC installs it first (a few minutes) and then opens it.
 3. Add, update or remove add-ons there. If the game isn't listed, add its folder by hand, for example

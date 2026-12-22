@@ -80,7 +80,7 @@ final class HubStore: ObservableObject {
         webView?.evaluateJavaScript("typeof refresh === 'function' && refresh().catch(() => {})")
     }
 
-    /// From a tapped alert: show that page of the dashboard (#requests, #activity…).
+    /// From a tapped alert: show that page of the dashboard (#home, #kid/adam/web…).
     func open(link: String) {
         guard !link.isEmpty else { return }
         if let wv = webView, wv.url != nil, current != nil {
@@ -151,8 +151,8 @@ final class HubStore: ObservableObject {
         }
         let note = UNMutableNotificationContent()
         note.title = ok ? (approve ? "Said yes" : "Said no") : "Couldn't answer"
-        note.body = ok ? what : "The hub didn't answer. Open Kids PC to answer from Requests."
-        note.userInfo = ["link": "#requests"]
+        note.body = ok ? what : "The hub didn't answer. Open Kids PC to answer from Home."
+        note.userInfo = ["link": "#home"]
         note.categoryIdentifier = "OPEN"
         try? await UNUserNotificationCenter.current().add(
             UNNotificationRequest(identifier: "answer-\(id)", content: note, trigger: nil))

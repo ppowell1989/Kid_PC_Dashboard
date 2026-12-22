@@ -19,7 +19,7 @@ Network blocking (AdGuard or the router) only cuts online play. Offline games ke
 
 ## What the hub does today (Nintendo)
 
-`hub/app/consoles.py`. A parent links the Nintendo account on the Playtimes tab (sign in, then paste the
+`hub/app/consoles.py`. A parent links the Nintendo account in Settings, Nintendo and Xbox (sign in, then paste the
 "Select this person" link). Every 3 minutes the hub:
 
 1. Reads each Switch's minutes today for each player and stores them in `console_usage`.
@@ -40,7 +40,7 @@ Turn the feature off completely with `consoles: {enabled: false}` in config.yaml
 
 ## Xbox (Microsoft Family Safety)
 
-`hub/app/xbox.py`. A parent links the family organizer's Microsoft account on the Playtimes tab (sign in, then
+`hub/app/xbox.py`. A parent links the family organizer's Microsoft account in Settings, Nintendo and Xbox (sign in, then
 paste the address of the blank page, which holds `code=`). Every 3 minutes the hub:
 
 1. Reads each family member's Xbox screen time today and games played.

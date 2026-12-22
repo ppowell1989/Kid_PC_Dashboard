@@ -385,6 +385,10 @@ def test_playtimes_api_defaults_save_and_enforce(parent):
     # Granting time outside the windows unlocks him for that long.
     st = parent.post("/api/parent/kids/adam/grant", json={"minutes": 15}).json()
     assert not st["locked"] and st["minutes_left"] == 15
+    # Undo takes back that grant, once, and only for the parent who gave it.
+    assert parent.delete(f"/api/parent/kids/barrett/grant/{st['grant_id']}").status_code == 404
+    assert parent.delete(f"/api/parent/kids/adam/grant/{st['grant_id']}").json()["locked"] is True
+    assert parent.delete(f"/api/parent/kids/adam/grant/{st['grant_id']}").status_code == 404
 
     # Bad input is refused.
     bad = lambda **kw: parent.put("/api/parent/playtimes/adam", json={**body, **kw}).status_code

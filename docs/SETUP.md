@@ -83,7 +83,7 @@ See `chrome/README.md`. Upload as an unlisted Chrome Web Store item, then re-run
 1. Add a public hostname to the Cloudflare Tunnel the hub's machine already runs (Zero Trust, Networks, Tunnels, the
    tunnel, Public hostnames, Add): for example `kids.example.com`, service `http://localhost:8088` (or the hub's LAN
    address and port), **no path**. No router port forward is needed, and nothing on port 443 changes.
-2. On the dashboard: Connections, Away from home: turn on "Open the dashboard from outside" and enter that address.
+2. On the dashboard: Settings, Away from home: turn on "Open the dashboard from outside" and enter that address.
 3. In the Kids PC iPhone app: Setup, Away from home: the same address.
 
 What answers from outside is the dashboard, its scripts and the parents' API, behind the parents' password. The kids'

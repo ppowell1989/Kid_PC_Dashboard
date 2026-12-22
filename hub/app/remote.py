@@ -9,7 +9,7 @@ Cloudflare Tunnel hostname that points at the hub). What is allowed from outside
 - tailscale: like lan_only, plus Tailscale addresses.
 - public:    everything (not recommended).
 
-A parent switches between lan_only and parents on the dashboard (Connections, Away from home); that choice lives in the
+A parent switches between lan_only and parents on the dashboard (Settings, Away from home); that choice lives in the
 database and wins over config.yaml, so another family's hub can do the same without anyone editing files.
 
 Because the sign-in page can now be reached by anyone on the internet, signing in from outside is guarded more than

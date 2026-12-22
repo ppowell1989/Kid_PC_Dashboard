@@ -7,7 +7,7 @@ How it works
   searches, chat) and sends one alert per new thing to each phone that wants it. Nothing else in the hub has to call it,
   so a new place that writes a request or an event gets alerts for free.
 - Alerts go straight from the hub to Apple's push service (api.push.apple.com), signed with the family's own APNs key
-  (a .p8 file from their Apple developer account, pasted once on Connections). No other server sees them. The alert
+  (a .p8 file from their Apple developer account, pasted once in Settings). No other server sees them. The alert
   carries only a short line; tapping it opens the dashboard on the hub, which keeps everything else at home.
 """
 from __future__ import annotations
@@ -89,12 +89,12 @@ def _request_alert(db: DB, settings: Settings, r: dict) -> dict:
     k = _kid_name(settings, r["kid_id"])
     note = f" “{r['note'].strip()}”" if (r.get("note") or "").strip() else ""
     if r["kind"] == "time":
-        title, body = f"{k} asks for {r['detail']} more minutes", note.strip() or "Tap Yes or No, or open Requests."
+        title, body = f"{k} asks for {r['detail']} more minutes", note.strip() or "Tap Yes or No, or open Home."
     elif r["kind"] == "site":
-        title, body = f"{k} asks to visit {r['detail']}", note.strip() or "Tap Yes or No, or open Requests."
+        title, body = f"{k} asks to visit {r['detail']}", note.strip() or "Tap Yes or No, or open Home."
     else:
         pts = f" and offers {r['points']} points" if r.get("points") else ""
-        title, body = f"{k} asks for {r['detail']}{pts}", note.strip() or "Open Requests to say yes or no."
+        title, body = f"{k} asks for {r['detail']}{pts}", note.strip() or "Open Home to say yes or no."
     if r["kind"] == "admin":
         from . import adminask
         a = adminask.details(db, r["id"])
@@ -102,7 +102,7 @@ def _request_alert(db: DB, settings: Settings, r: dict) -> dict:
         body = (f"Made by {a['publisher']}" if a.get("publisher") else "Unknown maker") + (f", while playing {a['game']}" if a.get("game") else "") + ". Tap Yes or No."
     # Yes and No right on the alert for time, websites and administrator requests; a game needs the catalogue pick on the dashboard.
     cat = {"time": "REQUEST", "site": "REQUEST", "admin": "REQUEST"}.get(r["kind"], "OPEN")
-    return {"cat": "requests", "kid": r["kid_id"], "title": title, "body": body, "link": "#requests",
+    return {"cat": "requests", "kid": r["kid_id"], "title": title, "body": body, "link": "#home",
             "category": cat, "request_id": r["id"], "group": f"request-{r['kid_id']}"}
 
 
@@ -115,21 +115,21 @@ def _event_alert(settings: Settings, e: dict) -> dict | None:
             title, body = "Signed in from outside the house", f"{e.get('detail')}. If that wasn't you, change your password."
         elif e["kind"] == "fix_on":
             title = f"Troubleshooting access is on for {_kid_name(settings, e['kid_id'])}'s PC"
-            body = f"{e.get('detail')} turned it on. Turn it off in Family & Devices."
+            body = f"{e.get('detail')} turned it on. Turn it off on their page, under PC."
         elif e["kind"] == "fix_key_made":
-            title, body = "A troubleshooting key was made", f"By {e.get('detail')}. If that wasn't you, delete it in Family & Devices."
+            title, body = "A troubleshooting key was made", f"By {e.get('detail')}. If that wasn't you, delete it on a kid's page, under PC."
         elif e["kind"] == "fix_key_used":
-            title, body = "The troubleshooting key is being used", f"From {e.get('detail')}. If nobody should be fixing anything, delete the key in Family & Devices."
+            title, body = "The troubleshooting key is being used", f"From {e.get('detail')}. If nobody should be fixing anything, delete the key on a kid's page, under PC."
         else:
             title, body = "Outside sign-in paused for an hour", "Lots of wrong passwords from outside. Home Wi-Fi still works."
-        return {"cat": cat, "kid": "", "title": title, "body": body, "link": "#connections", "category": "OPEN", "group": "security"}
+        return {"cat": cat, "kid": "", "title": title, "body": body, "link": f"#kid/{e['kid_id']}/pc" if e["kind"] == "fix_on" else "#settings/away", "category": "OPEN", "group": "security"}
     from .portal import EVENT_WORDS    # imported here: portal imports main, which imports this module
     k = _kid_name(settings, e["kid_id"])
     words = EVENT_WORDS.get(e["kind"], ("", "{k}: {d}"))[1]
     body = words.format(k=k, d=e.get("detail") or "").rstrip(": ")
     title = {"rules": f"{k}: blocked", "health": f"{k}'s PC needs a look", "installs": f"{k}'s PC: an install needs you",
              "installed": f"{k}: game installed", "time": f"{k}: time's up"}[cat]
-    link = "#family" if cat in ("health", "installs") else "#activity"
+    link = f"#kid/{e['kid_id']}/{'pc' if cat in ('health', 'installs') else 'activity'}"
     return {"cat": cat, "kid": e["kid_id"], "title": title, "body": body, "link": link, "category": "OPEN",
             "group": f"{e['kind']}-{e['kid_id']}", "repeat_key": (e["kind"], e["kid_id"]) if cat in ("health", "rules") else None}
 
@@ -143,16 +143,16 @@ def _chat_alerts(settings: Settings, m: dict) -> list[dict]:
     if m.get("held"):
         what = "video" if m.get("video") else "picture"
         out.append({"cat": "pictures", "kid": m.get("kid_id"), "title": f"A {what} from {who} is waiting for you",
-                    "body": "The picture check held it. Open Requests to look and let it through or remove it.",
-                    "link": "#requests", "category": "OPEN", "group": "held"})
+                    "body": "The picture check held it. Open Home to look and let it through or remove it.",
+                    "link": "#home", "category": "OPEN", "group": "held"})
     if m.get("flagged"):
         out.append({"cat": "flagged", "kid": m.get("kid_id"), "title": f"Flagged words in chat from {who}",
-                    "body": (m.get("text") or "")[:120], "link": "#messages", "category": "OPEN", "group": "flagged"})
+                    "body": (m.get("text") or "")[:120], "link": f"#messages/{m.get('conv') or ''}", "category": "OPEN", "group": "flagged"})
     # A parent's own messages never alert. Kids and friends do, for phones that asked for every message.
     if m.get("kid_id") or m.get("friend"):
         text = "" if m.get("held") else (m.get("text") or ("Sent a picture" if pic else ""))
         out.append({"cat": "chat", "kid": m.get("kid_id"), "title": who, "body": text[:160] or "New message",
-                    "link": "#messages", "category": "OPEN", "group": f"chat-{m.get('conv')}"})
+                    "link": f"#messages/{m.get('conv') or ''}", "category": "OPEN", "group": f"chat-{m.get('conv')}"})
     return out
 
 
@@ -184,16 +184,16 @@ def scan(db: DB, settings: Settings) -> list[dict]:
             elif t == "searches" and r.get("flagged"):
                 k = _kid_name(settings, r["kid_id"])
                 out.append({"cat": "flagged", "kid": r["kid_id"], "title": f"{k} searched for something flagged",
-                            "body": f"“{r['term'][:100]}”", "link": "#activity", "category": "OPEN", "group": "flagged"})
+                            "body": f"“{r['term'][:100]}”", "link": f"#kid/{r['kid_id']}/web", "category": "OPEN", "group": "flagged"})
             elif t == "chat_group_asks" and r.get("state") == "pending":
                 k = _kid_name(settings, r["kid_id"])
                 out.append({"cat": "requests", "kid": r["kid_id"], "title": f"{k} asks for a group chat",
-                            "body": (r.get("name") or "").strip() or "Open Requests to say yes or no.",
-                            "link": "#requests", "category": "OPEN", "group": f"request-{r['kid_id']}"})
+                            "body": (r.get("name") or "").strip() or "Open Home to say yes or no.",
+                            "link": "#home", "category": "OPEN", "group": f"request-{r['kid_id']}"})
             elif t == "visits" and r.get("blocked"):
                 k = _kid_name(settings, r["kid_id"])
                 out.append({"cat": "web", "kid": r["kid_id"], "title": f"{k}: website blocked", "body": r["domain"],
-                            "link": "#web", "category": "OPEN", "group": f"web-{r['kid_id']}",
+                            "link": f"#kid/{r['kid_id']}/web", "category": "OPEN", "group": f"web-{r['kid_id']}",
                             "repeat_key": ("web", r["kid_id"], r["domain"])})
     if new_marks != marks:
         _save(db, MARKS, new_marks)
