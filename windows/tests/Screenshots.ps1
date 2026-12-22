@@ -8,8 +8,8 @@ param([Parameter(Mandatory)] [string] $BuildDir, [string] $Out = "shots", [int] 
 $ErrorActionPreference = "Stop"
 # Every screen in the default look, then a few screens in each of the other themes. "theme/scene"; no theme = clean.
 $shots = "home", "catalogue", "search", "ask", "ask-short", "chat", "chat-friend", "chat-group", "chat-ask-group", "voice", "family", "warning", "lock", "themes", "power", "stores", "stuck", "sound",
-         "tour", "tour-games", "tour-family", "tour-time", "tour-points", "tour-more", "tour-chat", "tour-web", "tour-themes", "tour-bar", "tour-picks", "tour-plain",
-         "blocks/tour", "blocks/tour-games", "royale/tour-time", "speedway/tour-more", "retro/tour-games", "retro/tour-picks",
+         "tour", "tour-games", "tour-family", "tour-time", "tour-points", "tour-more", "tour-chat", "tour-web", "tour-themes", "tour-bar", "tour-keys", "tour-picks", "tour-plain",
+         "blocks/tour", "blocks/tour-games", "royale/tour-time", "speedway/tour-more", "retro/tour-games", "retro/tour-keys", "retro/tour-picks", "blocks/tour-keys",
          "blocks/home", "blocks/catalogue", "blocks/ask", "blocks/voice", "blocks/family", "blocks/themes", "blocks/power", "blocks/stores", "blocks/stuck",
          "royale/home", "royale/catalogue", "royale/chat", "royale/chat-friend", "royale/chat-group", "royale/chat-ask-group", "royale/lock", "royale/stores", "royale/sound",
          "speedway/home", "speedway/catalogue", "speedway/warning", "speedway/stores", "speedway/sound",

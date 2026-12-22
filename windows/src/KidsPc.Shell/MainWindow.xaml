@@ -194,6 +194,26 @@
         </Border>
       </Grid>
 
+      <!-- Keyboard and mouse, for boys who know controllers: the keys, and a slow game to learn them in -->
+      <Grid x:Name="TourKeys" HorizontalAlignment="Center" VerticalAlignment="Center" Width="980" Visibility="Collapsed">
+        <Border Style="{DynamicResource Shadow}"/>
+        <Border Style="{DynamicResource CardBox}" Padding="36,28,36,28">
+          <StackPanel>
+            <TextBlock Text="New to keyboard and mouse?" FontSize="40" FontFamily="{DynamicResource Headline}" Foreground="{DynamicResource Text}" TextWrapping="Wrap"/>
+            <TextBlock x:Name="TourKeysSub" FontSize="20" LineHeight="28" Foreground="{DynamicResource Text}" TextWrapping="Wrap" Margin="0,6,0,24"/>
+            <DockPanel>
+              <ContentControl x:Name="TourKeysTile" DockPanel.Dock="Left" VerticalAlignment="Top" Focusable="False"/>
+              <StackPanel x:Name="TourKeyRows" Margin="22,0,0,0"/>
+            </DockPanel>
+            <TextBlock x:Name="TourKeysCoop" FontSize="20" LineHeight="28" Foreground="{DynamicResource Text}" TextWrapping="Wrap" Margin="0,8,0,24"/>
+            <DockPanel>
+              <Button x:Name="TourKeysNext" DockPanel.Dock="Right" Style="{DynamicResource Pill}" FontSize="19" Padding="30,12,30,13" Margin="0" Content="Next" Click="TourNext"/>
+              <Button Style="{DynamicResource Pill}" Margin="0" HorizontalAlignment="Left" Background="{DynamicResource Well}" Foreground="{DynamicResource Text}" FontSize="19" Padding="24,12,24,13" Content="Back" Click="TourBack"/>
+            </DockPanel>
+          </StackPanel>
+        </Border>
+      </Grid>
+
       <!-- The last step: games to start with, from what is on his PC -->
       <Grid x:Name="TourPicks" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed">
         <Border Style="{DynamicResource Shadow}"/>

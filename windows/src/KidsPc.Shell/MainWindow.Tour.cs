@@ -99,6 +99,7 @@ public partial class MainWindow
         steps.Add(new("bar", "The bar at the bottom",
             "Home brings you back here from any game. Sound changes the volume and your headset. If something freezes, press Help, or hold Ctrl and Shift and press Esc. "
             + "When you're done for the day, press Power at the top.", () => [PowerButton]));
+        if (LearnGame(rules) is not null) steps.Add(new("keys", "", ""));
         steps.Add(new("picks", "", ""));
         return steps;
     }
@@ -150,6 +151,7 @@ public partial class MainWindow
         ChatArea.IsHitTestVisible = true;
         ClearScene();
         TourPickRows.Children.Clear();
+        TourKeysTile.Content = null;
         ShowHome(this, new RoutedEventArgs());
         HomeScroll.ScrollToTop();
     }
@@ -164,14 +166,17 @@ public partial class MainWindow
         HomeScroll.ScrollToTop();
         var splash = step.Key == "hello" && _tourChristmas;
         var picks = step.Key == "picks";
+        var keys = step.Key == "keys";
         TourSplash.Visibility = splash ? Visibility.Visible : Visibility.Collapsed;
         TourPicks.Visibility = picks ? Visibility.Visible : Visibility.Collapsed;
-        TourCard.Visibility = splash || picks ? Visibility.Collapsed : Visibility.Visible;
-        TourScene.Visibility = _tourChristmas && (splash || picks) ? Visibility.Visible : Visibility.Collapsed;
+        TourKeys.Visibility = keys ? Visibility.Visible : Visibility.Collapsed;
+        TourCard.Visibility = splash || picks || keys ? Visibility.Collapsed : Visibility.Visible;
+        TourScene.Visibility = _tourChristmas && (splash || picks || keys) ? Visibility.Visible : Visibility.Collapsed;
         if (TourScene.Visibility != Visibility.Visible) ClearScene();
         if (picks) BuildPicks();
+        if (keys) BuildKeys();
         // "2 of 9" counts the steps that point at something, not the hello and the games at the end.
-        TourCount.Text = _tourAt > 0 ? $"{_tourAt} of {_tour.Count - 2}" : "";
+        TourCount.Text = _tourAt > 0 ? $"{_tourAt} of {_tour.Count(s => s.Targets is not null)}" : "";
         TourCount.Visibility = _tourAt > 0 ? Visibility.Visible : Visibility.Collapsed;
         TourTitle.Text = step.Title;
         TourText.Text = step.Text;
@@ -183,7 +188,7 @@ public partial class MainWindow
         _tourSig = "";
         UpdateLayout();
         PlaceTour();
-        (splash ? TourStart : picks ? TourDone : TourGo).Focus();
+        (splash ? TourStart : picks ? TourDone : keys ? TourKeysNext : TourGo).Focus();
     }
 
     // ------------------------------------------------------------------ where things go
@@ -254,6 +259,54 @@ public partial class MainWindow
         if (all.Left - gap - card.Width >= edge) return new Point(all.Left - gap - card.Width, Y(all.Y));
         if (all.Right + gap + card.Width + edge <= w) return new Point(all.Right + gap, Y(all.Y));
         return new Point(x, h - card.Height - edge);
+    }
+
+    // ------------------------------------------------------------------ keyboard and mouse
+
+    /// <summary>Portal 2, when it is on his PC: a good game for learning keyboard and mouse. It starts slowly, teaches
+    /// looking and walking one at a time, and has a two-player part.</summary>
+    private Game? LearnGame(Rules rules) =>
+        rules.Games.FirstOrDefault(g => g is { Launcher: "steam", LaunchRef: "620" } && _state!.InstalledGameIds.Contains(g.Id));
+
+    private void BuildKeys()
+    {
+        TourKeyRows.Children.Clear();
+        if (_state?.Rules is not { } rules || LearnGame(rules) is not { } game) { TourKeysTile.Content = null; return; }
+        TourKeysSub.Text = $"Start with {game.Title}. It's a puzzle game that starts slowly, so you have time to learn the moves.";
+        var brothers = (rules.Family ?? []).Select(f => f.Name).ToList();
+        TourKeysCoop.Text = $"Once you know the moves, try the two-player part with {(brothers.Count > 0 ? AndList(brothers).Replace(" and ", " or ") : "a friend")}.";
+        var tile = Tile($"{game.Title}\nClick to play it now", () => { EndTour(); Launcher.LaunchGame(game); }, image: game.ImageUrl);
+        tile.Margin = new Thickness(0);
+        TourKeysTile.Content = tile;
+        // The game's own default controls.
+        KeyRow("Walk", "W", "A", "S", "D");
+        KeyRow("Look around", "Mouse");
+        KeyRow("Make a portal", "Left click", "Right click");
+        KeyRow("Jump", "Space");
+        KeyRow("Pick things up", "E");
+    }
+
+    /// <summary>One line of the controls: the keys as keycaps, then what they do.</summary>
+    private void KeyRow(string does, params string[] keys)
+    {
+        var caps = new StackPanel { Orientation = Orientation.Horizontal, Width = 270 };
+        foreach (var k in keys)
+        {
+            var name = new TextBlock { Text = k, FontSize = 18, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            name.SetResourceReference(TextBlock.FontFamilyProperty, "Display");
+            name.SetResourceReference(TextBlock.ForegroundProperty, "Text");
+            var cap = new Border
+            {
+                Child = name, MinWidth = 42, Height = 40, Padding = new Thickness(12, 0, 12, 0), Margin = new Thickness(0, 0, 8, 0),
+                CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(2, 2, 2, 5),   // thicker below, like a real key
+            };
+            cap.SetResourceReference(Border.BackgroundProperty, "Well");
+            cap.SetResourceReference(Border.BorderBrushProperty, "Thumb");
+            caps.Children.Add(cap);
+        }
+        var words = new TextBlock { Text = does, FontSize = 20, VerticalAlignment = VerticalAlignment.Center };
+        words.SetResourceReference(TextBlock.ForegroundProperty, "Text");
+        TourKeyRows.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 9), Children = { caps, words } });
     }
 
     // ------------------------------------------------------------------ what to play first
