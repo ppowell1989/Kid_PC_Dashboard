@@ -12,7 +12,7 @@ namespace KidsPc.Shell;
 
 /// <summary>
 /// The welcome tour: how the home screen works, one step at a time, with everything dimmed except the part a step is
-/// about. It ends with games to start with, picked from what is on his PC.
+/// about. It ends by starting Portal 2, a good first game with keyboard and mouse, or with games to pick from if he doesn't have it.
 ///
 /// From Christmas morning until New Year's Day it opens by itself, once per kid, with a "Merry Christmas" splash naming
 /// him and his brothers. Finishing or skipping it remembers that in %LOCALAPPDATA%\KidsPc\tour.txt. If the PC restarts
@@ -55,6 +55,7 @@ public partial class MainWindow
         if (_state?.Rules is not { } rules) return;
         _tourChristmas = christmas;
         _tour = TourSteps(rules);
+        if (App.DemoScene == "tour-picks") _tour[^1] = new("picks", "", "");   // the demo has Portal 2, so its picks need asking for
         _tourAt = Math.Max(0, _tour.FindIndex(s => s.Key == at));
         var brothers = (rules.Family ?? []).Select(f => f.Name).Append(rules.Kid.Name).Distinct().Order(StringComparer.CurrentCulture).ToList();
         TourNames.Text = $"{AndList(brothers)}!";
@@ -99,8 +100,8 @@ public partial class MainWindow
         steps.Add(new("bar", "The bar at the bottom",
             "Home brings you back here from any game. Sound changes the volume and your headset. If something freezes, press Help, or hold Ctrl and Shift and press Esc. "
             + "When you're done for the day, press Power at the top.", () => [PowerButton]));
-        if (LearnGame(rules) is not null) steps.Add(new("keys", "", ""));
-        steps.Add(new("picks", "", ""));
+        // It ends in a game: straight into Portal 2 when he has it, else a few of his own to pick from.
+        steps.Add(new(LearnGame(rules) is not null ? "keys" : "picks", "", ""));
         return steps;
     }
 
@@ -188,7 +189,7 @@ public partial class MainWindow
         _tourSig = "";
         UpdateLayout();
         PlaceTour();
-        (splash ? TourStart : picks ? TourDone : keys ? TourKeysNext : TourGo).Focus();
+        (splash ? TourStart : picks ? TourDone : keys ? TourKeysPlay : TourGo).Focus();
     }
 
     // ------------------------------------------------------------------ where things go
@@ -272,10 +273,11 @@ public partial class MainWindow
     {
         TourKeyRows.Children.Clear();
         if (_state?.Rules is not { } rules || LearnGame(rules) is not { } game) { TourKeysTile.Content = null; return; }
-        TourKeysSub.Text = $"Start with {game.Title}. It's a puzzle game that starts slowly, so you have time to learn the moves.";
+        TourKeysSub.Text = $"It's {game.Title}, a puzzle game that starts slowly, so you have time to learn keyboard and mouse. Here are the moves.";
         var brothers = (rules.Family ?? []).Select(f => f.Name).ToList();
         TourKeysCoop.Text = $"Once you know the moves, try the two-player part with {(brothers.Count > 0 ? AndList(brothers).Replace(" and ", " or ") : "a friend")}.";
-        var tile = Tile($"{game.Title}\nClick to play it now", () => { EndTour(); Launcher.LaunchGame(game); }, image: game.ImageUrl);
+        TourKeysPlay.Content = $"Play {game.Title}";
+        var tile = Tile($"{game.Title}\nClick to play it now", () => PlayLearnGame(this, new RoutedEventArgs()), image: game.ImageUrl);
         tile.Margin = new Thickness(0);
         TourKeysTile.Content = tile;
         // The game's own default controls.
@@ -284,6 +286,17 @@ public partial class MainWindow
         KeyRow("Make a portal", "Left click", "Right click");
         KeyRow("Jump", "Space");
         KeyRow("Pick things up", "E");
+    }
+
+    private void PlayLearnGame(object s, RoutedEventArgs e)
+    {
+        var game = _state?.Rules is { } rules ? LearnGame(rules) : null;
+        EndTour();
+        if (game is not null && Launcher.LaunchGame(game))
+        {
+            StatusLine.Text = $"Starting {game.Title}. It can take a minute the first time.";
+            _statusHold = DateTimeOffset.Now.AddSeconds(30);
+        }
     }
 
     /// <summary>One line of the controls: the keys as keycaps, then what they do.</summary>

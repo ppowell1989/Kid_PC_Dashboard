@@ -199,7 +199,7 @@
         <Border Style="{DynamicResource Shadow}"/>
         <Border Style="{DynamicResource CardBox}" Padding="36,28,36,28">
           <StackPanel>
-            <TextBlock Text="New to keyboard and mouse?" FontSize="40" FontFamily="{DynamicResource Headline}" Foreground="{DynamicResource Text}" TextWrapping="Wrap"/>
+            <TextBlock Text="Ready for your first game?" FontSize="40" FontFamily="{DynamicResource Headline}" Foreground="{DynamicResource Text}" TextWrapping="Wrap"/>
             <TextBlock x:Name="TourKeysSub" FontSize="20" LineHeight="28" Foreground="{DynamicResource Text}" TextWrapping="Wrap" Margin="0,6,0,24"/>
             <DockPanel>
               <ContentControl x:Name="TourKeysTile" DockPanel.Dock="Left" VerticalAlignment="Top" Focusable="False"/>
@@ -207,14 +207,15 @@
             </DockPanel>
             <TextBlock x:Name="TourKeysCoop" FontSize="20" LineHeight="28" Foreground="{DynamicResource Text}" TextWrapping="Wrap" Margin="0,8,0,24"/>
             <DockPanel>
-              <Button x:Name="TourKeysNext" DockPanel.Dock="Right" Style="{DynamicResource Pill}" FontSize="19" Padding="30,12,30,13" Margin="0" Content="Next" Click="TourNext"/>
+              <Button x:Name="TourKeysPlay" DockPanel.Dock="Right" Style="{DynamicResource Pill}" FontSize="19" Padding="30,12,30,13" Margin="0" Click="PlayLearnGame"/>
+              <Button DockPanel.Dock="Right" Style="{DynamicResource Pill}" Background="{DynamicResource Well}" Foreground="{DynamicResource Text}" FontSize="19" Padding="24,12,24,13" Content="Go to my games" Click="TourSkip"/>
               <Button Style="{DynamicResource Pill}" Margin="0" HorizontalAlignment="Left" Background="{DynamicResource Well}" Foreground="{DynamicResource Text}" FontSize="19" Padding="24,12,24,13" Content="Back" Click="TourBack"/>
             </DockPanel>
           </StackPanel>
         </Border>
       </Grid>
 
-      <!-- The last step: games to start with, from what is on his PC -->
+      <!-- The last step on a PC without Portal 2: games to start with, from what is on his PC -->
       <Grid x:Name="TourPicks" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed">
         <Border Style="{DynamicResource Shadow}"/>
         <Border Style="{DynamicResource CardBox}" Padding="36,28,18,26">
