@@ -232,7 +232,9 @@ Check "a game's Visual C++ is installed before Steam asks" ($vc -eq 1 -and (Test
 Check "what Windows already has is marked as done" ((Get-ItemProperty "$done\.NET\4.8" -ErrorAction SilentlyContinue)."4.8" -eq 1)
 Start-Sleep 5
 Check "a setup that isn't Microsoft's is not run" (-not (Test-Path "$work\fake-ran.txt") -and -not (Get-ItemProperty "$done\vcredist\2012" -ErrorAction SilentlyContinue)."x86 Update 4")
-Check "no setup files stay behind" (-not (Get-ChildItem $env:ProgramFiles -Filter "KidsPc-setup-*"))
+# Windows can hold on to a setup for a moment after it ends; the helper's next look, a minute later, takes it off.
+for ($i = 0; $i -lt 30; $i++) { $left = Get-ChildItem $env:ProgramFiles -Filter "KidsPc-setup-*"; if (-not $left) { break }; Start-Sleep 5 }
+Check "no setup files stay behind" (-not $left) ($left | Out-String)
 
 # A parent switches both off on the dashboard: the rules come off the PC again.
 Invoke-RestMethod "$hub/api/parent/kids/$KidUser/lockdown" -Method Put -WebSession $s -ContentType application/json -Body '{"app_control":false,"steam_store":true}' | Out-Null
