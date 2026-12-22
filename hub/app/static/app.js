@@ -1409,7 +1409,7 @@ async function loadInvites() {
     <div class="muted">${f.alerts ? "Gets alerts when a kid calls or writes" : "Alerts are off: they turn them on at the top of their page"}</div>
     <div class="actions"><button class="small" data-copy="${esc(links[f.code] || "")}">Copy link</button>
       ${[f, ...more].map((x) => `<button class="ghost small" data-readconv="${esc(x.conv)}">${more.length ? `Chat with ${esc(kidName(x.kid_id))}` : "Read chat"}</button>`).join("")}
-      ${state.kids.length > 1 ? `<button class="ghost small" data-friendkids="${esc(f.code)}">Kids</button>` : ""}
+      ${state.kids.length > 1 ? `<button class="ghost small" data-friendkids="${esc(f.code)}">Change kids</button>` : ""}
       <button class="ghost small" data-revoke="${esc(f.code)}" data-name="${esc(f.friend_name)}">Revoke</button></div></li>`).join("")
     || `<li class="muted">No friends yet. Invite one below.</li>`;
   if (past.length) $("#invites").insertAdjacentHTML("beforeend", `<li class="past"><details>
@@ -1558,7 +1558,7 @@ $("#inviteForm").onsubmit = async (e) => {
     for (const n of names) {
       // The same name again is nearly always the same kid: keep the link they already have.
       const old = ((msgState.people || {}).friends || []).filter((x) => x.friend_name.trim().toLowerCase() === n.toLowerCase());
-      if (old.length && await sheet({ title: `${n} already has a link`, text: `Is this the same ${n} who talks with ${andList(old.map((x) => kidName(x.kid_id)))}? Then the link they have will work for ${andList(kid_ids.map(kidName))} too.`, ok: "Same friend", cancel: "Someone else" })) {
+      if (old.length && await sheet({ title: `${old[0].friend_name} already has a link`, text: `Is this the same ${old[0].friend_name} who talks with ${andList(old.map((x) => kidName(x.kid_id)))}? Then the link they have will work for ${andList(kid_ids.map(kidName))} too.`, ok: "Same friend", cancel: "Someone else" })) {
         await api(`/api/parent/invites/${encodeURIComponent(old[0].code)}/kids`, { method: "PUT", body: { kid_ids: [...new Set([...old.map((x) => x.kid_id), ...kid_ids])] } });
         continue;
       }

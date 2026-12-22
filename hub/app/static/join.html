@@ -131,6 +131,7 @@ function draw() {
     $("#ringText").textContent = inc ? "is calling you" : "Ringing…";
     $("#ringYes").hidden = !inc;
     $("#ringNo").textContent = inc ? "Not now" : "Hang up";
+    $("#ringNo").className = inc ? "ghost" : "bad";
   }
   ringtone(inc ? "in" : out ? "out" : "");
 }
@@ -169,7 +170,7 @@ async function enter(kid) {
     let met = false;
     rm.on(E.TrackSubscribed, (track) => { if (track.kind === "audio") document.body.appendChild(track.attach()); renderPeople(); });
     rm.on(E.TrackUnsubscribed, (track) => track.detach().forEach((el) => el.remove()));
-    rm.on(E.ParticipantConnected, () => { met = true; clearTimeout(aloneTimer); joined(); });
+    rm.on(E.ParticipantConnected, () => { met = true; clearTimeout(aloneTimer); joined(); if (call) call.state = "answered"; draw(); });
     rm.on(E.ParticipantDisconnected, (p) => {
       if (!met || rm.remoteParticipants.size) return;
       say(`${p.name || "Everyone"} left.`);
