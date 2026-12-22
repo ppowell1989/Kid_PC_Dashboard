@@ -168,6 +168,8 @@ EVENT_WORDS: dict[str, tuple[str, str]] = {
     "lockdown_restored": ("blocked", "A Windows setting was changed on {k}'s PC and was put back: {d}"),
     "shell_restarted": ("blocked", "{k}'s screen was closed and was started again"),
     "app_blocked": ("blocked", "{k} tried to open a program that isn't allowed: {d}"),
+    "admin_ran": ("parents", "Ran as administrator on {k}'s PC, approved by a parent: {d}"),
+    "admin_failed": ("installs", "Approved, but it didn't run as administrator on {k}'s PC: {d}"),
     "app_control": ("parents", "Program allow-list on {k}'s PC: {d}"),
     "steam_store": ("parents", "Steam store on {k}'s PC: {d}"),
     "game_install_started": ("installs", "Started installing {d}"),
@@ -279,7 +281,7 @@ def feed(kid: str = "", days: int = 7, group: str = "", parent: str = Depends(cu
         for q in db.q("SELECT term, at FROM searches WHERE kid_id=? AND flagged=1 AND at>=?", (k.id, since)):
             add(k, "blocked", q["at"][:19], f"Flagged search: “{q['term']}”")
         for r in db.q("SELECT * FROM requests WHERE kid_id=? AND created_at>=?", (k.id, since_utc)):
-            what = {"time": f"{r['detail']} more minutes"}.get(r["kind"], r["detail"])
+            what = {"time": f"{r['detail']} more minutes", "admin": f"administrator rights for {r['detail']}"}.get(r["kind"], r["detail"])
             end = {"pending": "waiting for you", "approved": f"approved by {r['decided_by']}", "declined": f"declined by {r['decided_by']}"}.get(r["state"], r["state"])
             add(k, "requests", _local(r["created_at"], tz), f"{k.name} asked for {what}: {end}")
         for g in db.q("SELECT minutes, by, at FROM grants WHERE kid_id=? AND at>=?", (k.id, since_utc)):

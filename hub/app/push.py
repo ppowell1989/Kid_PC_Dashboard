@@ -38,7 +38,7 @@ HOSTS = {"production": "https://api.push.apple.com", "sandbox": "https://api.san
 
 # What a phone can be told about, and whether a new phone gets it until a parent changes it.
 CATS: dict[str, tuple[str, bool]] = {
-    "requests": ("Requests: games, more time, websites, group chats", True),
+    "requests": ("Requests: games, more time, websites, group chats, administrator", True),
     "pictures": ("Pictures or videos held for you to check", True),
     "flagged": ("Flagged words in chat or searches", True),
     "rules": ("Blocked games, browsers and Windows tools", True),
@@ -55,7 +55,7 @@ EVENT_CATS = {
     "pc_crash": "health", "pc_hot": "health", "gpu_reset": "health", "driver_update_failed": "health",
     "game_install_failed": "installs", "game_install_no_space": "installs", "game_install_not_owned": "installs",
     "game_install_needs_signin": "installs", "app_install_failed": "installs", "launcher_missing": "installs",
-    "launch_failed": "installs",
+    "launch_failed": "installs", "admin_failed": "installs",
     "game_installed": "installed",
     "stopped_time_up": "time",
     "outside_signin": "security", "outside_signin_paused": "security",   # hub events (remote.py), no kid
@@ -85,7 +85,7 @@ def _top(db: DB, table: str) -> int:
     return (db.one(f"SELECT MAX(id) n FROM {table}") or {}).get("n") or 0
 
 
-def _request_alert(settings: Settings, r: dict) -> dict:
+def _request_alert(db: DB, settings: Settings, r: dict) -> dict:
     k = _kid_name(settings, r["kid_id"])
     note = f" “{r['note'].strip()}”" if (r.get("note") or "").strip() else ""
     if r["kind"] == "time":
@@ -95,8 +95,13 @@ def _request_alert(settings: Settings, r: dict) -> dict:
     else:
         pts = f" and offers {r['points']} points" if r.get("points") else ""
         title, body = f"{k} asks for {r['detail']}{pts}", note.strip() or "Open Requests to say yes or no."
-    # Yes and No right on the alert for time and websites; a game needs the catalogue pick on the dashboard.
-    cat = {"time": "REQUEST", "site": "REQUEST"}.get(r["kind"], "OPEN")
+    if r["kind"] == "admin":
+        from . import adminask
+        a = adminask.details(db, r["id"])
+        title = f"{k}'s PC asks to run {r['detail']} as administrator"
+        body = (f"Made by {a['publisher']}" if a.get("publisher") else "Unknown maker") + (f", while playing {a['game']}" if a.get("game") else "") + ". Tap Yes or No."
+    # Yes and No right on the alert for time, websites and administrator requests; a game needs the catalogue pick on the dashboard.
+    cat = {"time": "REQUEST", "site": "REQUEST", "admin": "REQUEST"}.get(r["kind"], "OPEN")
     return {"cat": "requests", "kid": r["kid_id"], "title": title, "body": body, "link": "#requests",
             "category": cat, "request_id": r["id"], "group": f"request-{r['kid_id']}"}
 
@@ -169,7 +174,7 @@ def scan(db: DB, settings: Settings) -> list[dict]:
         rows = db.q(f"SELECT * FROM {t} WHERE id>? AND id<=? ORDER BY id LIMIT 200", (last, top))
         for r in rows:
             if t == "requests" and r.get("state") == "pending":
-                out.append(_request_alert(settings, r))
+                out.append(_request_alert(db, settings, r))
             elif t == "events":
                 a = _event_alert(settings, r)
                 if a:

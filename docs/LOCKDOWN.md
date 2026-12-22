@@ -67,6 +67,22 @@ The boys stay standard accounts. The two things that made Windows ask for a pare
 "Check the PC" shows both (`run_as_kid`, `firewall`), and under `admin_boxes` each time Windows still asked for an
 administrator, with the game and what had just started.
 
+## Anything else that wants an administrator asks the parents' phones (`AdminRequests.cs`, `hub/app/adminask.py`)
+
+When Windows' administrator password box comes up on his screen, the helper reads which program it is about, closes the
+box and sends the hub a request. The parents get an alert with Yes and No; the Requests page also has "Allow every time".
+
+- **Yes** starts that one program with administrator rights, as the kid's own account (Steam refuses a game that runs as
+  someone else). His account stays a standard one, and no password is typed or sent. The file is checked again first:
+  if it changed since it asked, it doesn't run.
+- **Every time** remembers the program's path, contents and options for that kid. An update to it asks again.
+- **No** also turns down the same program for the next 15 minutes without another alert. Unanswered requests end after 2 hours.
+- Windows' own tools (command line, registry editor and so on) are closed without asking anyone.
+- The box stays on the screen, for a password as before, when the hub can't be reached, while the Windows desktop is
+  open for a parent, and when the helper can't tell which program it is. How it reads that isn't documented by Microsoft
+  (`ConsentBox.cs`), so a Windows update could bring the box back until that file is adjusted.
+- An approved program has full control of the PC while it runs. "Unknown maker" means Windows found no valid signature.
+
 ## 3. The kid screen stays up (`ShellWatchdog.cs`, `KidLockdown.cs`, the shell itself)
 
 - The helper checks every 2 seconds (on its own loop, so a slow hub can't delay it). If the kid screen is gone,

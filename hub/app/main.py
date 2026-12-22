@@ -26,7 +26,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, BeforeValidator, Field
 
-from . import adguard, chat, fix, lockdown, media, push, remote, consoles, discover, gamesearch, gmailapi, mailcodes, skylight, installs, purchases, retention, rules, steamlink, updates, xbox
+from . import adguard, adminask, chat, fix, lockdown, media, push, remote, consoles, discover, gamesearch, gmailapi, mailcodes, skylight, installs, purchases, retention, rules, steamlink, updates, xbox
 from .config import Kid, Settings, get_settings
 from .db import DB
 from .security import (SESSION_COOKIE, SESSION_SECONDS, current_device, current_extension, current_parent, livekit_admin_token, livekit_token,
@@ -1113,7 +1113,12 @@ def parent_visits(kid_id: str, source: str | None = None, limit: int = 200, days
 
 @app.get("/api/parent/requests")
 def parent_requests(state: str = "pending", parent: str = Depends(current_parent), db: DB = Depends(get_db)):
-    return db.q("SELECT * FROM requests WHERE state=? ORDER BY created_at DESC LIMIT 100", (state,))
+    adminask.expire(db)
+    rows = db.q("SELECT * FROM requests WHERE state=? ORDER BY created_at DESC LIMIT 100", (state,))
+    for r in rows:
+        if r["kind"] == "admin":
+            r["admin"] = adminask.details(db, r["id"])
+    return rows
 
 
 class Decision(BaseModel):
@@ -1123,10 +1128,12 @@ class Decision(BaseModel):
     steam_appid: str | None = None  # ...or a Steam app to add to the catalogue and approve in one step
     ref: str = Field(default="", pattern=r"^((steam|battlenet|gamepass|epic|minecraft):[A-Za-z0-9_-]{1,64})?$")  # ...or any search result
     reason: str = Field(default="", max_length=200)   # shown to the kid, e.g. why it's a no
+    always: bool = False           # for administrator requests: yes to this program every time
 
 
 @app.post("/api/parent/requests/{rid}")
 async def parent_decide(rid: int, d: Decision, parent: str = Depends(current_parent), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
+    adminask.expire(db)
     r = db.one("SELECT * FROM requests WHERE id=?", (rid,))
     if not r:
         raise HTTPException(404)
@@ -1147,6 +1154,8 @@ async def parent_decide(rid: int, d: Decision, parent: str = Depends(current_par
             approve(db, kid.id, d.game_id)
         elif r["kind"] == "site":
             db.x("INSERT OR IGNORE INTO sites(domain) VALUES(?)", (r["detail"].lower(),))
+        elif r["kind"] == "admin":
+            adminask.approve(db, kid.id, rid, d.always, parent)
     db.x("UPDATE requests SET state=?, decided_by=?, decided_at=datetime('now'), reason=? WHERE id=?",
          ("approved" if d.approve else "declined", parent, d.reason.strip(), rid))
     # Tell the kid on his screen (same path as a parent's message).
@@ -1160,6 +1169,8 @@ async def parent_decide(rid: int, d: Decision, parent: str = Depends(current_par
     if d.approve:
         where = " It's installing on your PC now. Look for it on your home screen." if r["kind"] == "game" else ""
         text = f"Yes! {what} is approved.{where}{kept}{note}"
+        if r["kind"] == "admin":
+            text = f"Yes! {what} can run now. If your game closed, open it again in a minute.{note}"
     else:
         text = f"Not this time: {what}.{kept}{note}"
     db.x("INSERT INTO commands(kid_id,kind,arg,created_by) VALUES(?,?,?,?)", (kid.id, "message", text[:300], parent))
@@ -2837,3 +2848,4 @@ from . import portal  # noqa: E402  (the new dashboard pages' endpoints; imports
 app.include_router(portal.router)
 app.include_router(lockdown.router)
 app.include_router(fix.router)
+app.include_router(adminask.router)

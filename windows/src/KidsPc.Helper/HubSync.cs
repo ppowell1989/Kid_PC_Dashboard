@@ -97,7 +97,7 @@ public sealed class StateCache
 }
 
 /// <summary>Every PollSeconds: report what is running, pull rules, enforce them.</summary>
-public sealed class HubSync(HttpClient http, DeviceConfig cfg, StateCache cache, GameLibrary library, Enforcer enforcer, ChromePolicy chrome, AppInstaller apps, EventQueue events, CommandRunner commands, Updater updater, NetworkFilter dns, GameDeployer deployer, KidLockdown lockdown, AppControl appControl, SteamLock steamLock, TimeZoneSync clock, GamePrograms gamePrograms, RunAsKid runAsKid, GameFirewall gameFirewall, AdminBoxes adminBoxes, AddOns addons, ILogger<HubSync> log)
+public sealed class HubSync(HttpClient http, DeviceConfig cfg, StateCache cache, GameLibrary library, Enforcer enforcer, ChromePolicy chrome, AppInstaller apps, EventQueue events, CommandRunner commands, Updater updater, NetworkFilter dns, GameDeployer deployer, KidLockdown lockdown, AppControl appControl, SteamLock steamLock, TimeZoneSync clock, GamePrograms gamePrograms, RunAsKid runAsKid, GameFirewall gameFirewall, AddOns addons, ILogger<HubSync> log)
     : BackgroundService
 {
     // Play the hub never heard about, because it couldn't be reached (network cable out, Wi-Fi off, hub down).
@@ -232,7 +232,6 @@ public sealed class HubSync(HttpClient http, DeviceConfig cfg, StateCache cache,
             gamePrograms.Tick(rulesNow, storeGame);
             runAsKid.Tick();
             gameFirewall.Tick();
-            if (kidHere) adminBoxes.Tick(activity.Title);
             appControl.ReportRefused(kidHere);
             try { addons.Tick(kidHere); }
             catch (Exception ex) { log.LogWarning("CurseForge: {Msg}", ex.Message); }

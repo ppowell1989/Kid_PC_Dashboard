@@ -77,6 +77,9 @@ public sealed partial class GameLibrary(DeviceConfig cfg, ILogger<GameLibrary> l
         ["RTRO"] = "Blizzard Arcade Collection",
     };   // keep in step with BATTLENET in hub/app/gamesearch.py
 
+    /// <summary>One of Windows' own tools that open up a locked-down account.</summary>
+    public static bool IsEscapeTool(string path) => EscapeTools.Contains(Path.GetFileName(path));
+
     [GeneratedRegex("\"(appid|installdir|name)\"\\s+\"([^\"]*)\"", RegexOptions.IgnoreCase)]
     private static partial Regex AcfField();
 
@@ -406,6 +409,8 @@ public sealed partial class GameLibrary(DeviceConfig cfg, ILogger<GameLibrary> l
                 found.Add(new(pid, path, "chrome", null, null));
             else if (OtherBrowsers.Contains(Path.GetFileName(path)))
                 found.Add(new(pid, path, "browser", null, null));   // Chrome is the managed browser; others skip its policies
+            else if (AdminRequests.Started(pid))
+                continue;   // a program (or one it started) that a parent let run as administrator
             else if (EscapeTools.Contains(Path.GetFileName(path)))
                 found.Add(new(pid, path, "tool", null, null));
             else if (allowed is not null && !allowed(path))

@@ -44,7 +44,7 @@ CREATE TABLE IF NOT EXISTS status (        -- last heartbeat per kid
 CREATE TABLE IF NOT EXISTS requests (
     id          INTEGER PRIMARY KEY,
     kid_id      TEXT NOT NULL,
-    kind        TEXT NOT NULL CHECK (kind IN ('game','time','site')),
+    kind        TEXT NOT NULL CHECK (kind IN ('game','time','site','admin')),
     detail      TEXT NOT NULL,          -- game title / minutes / domain
     note        TEXT DEFAULT '',
     state       TEXT NOT NULL DEFAULT 'pending' CHECK (state IN ('pending','approved','declined')),
@@ -52,6 +52,17 @@ CREATE TABLE IF NOT EXISTS requests (
     decided_by  TEXT DEFAULT '',
     decided_at  TEXT DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS admin_asks (     -- what a request of kind 'admin' is about: the program that wants administrator rights (adminask.py)
+    request_id INTEGER PRIMARY KEY,
+    key        TEXT NOT NULL,              -- fingerprint of path, file contents and options
+    computer   TEXT DEFAULT '',
+    path       TEXT NOT NULL,
+    args       TEXT DEFAULT '',
+    publisher  TEXT DEFAULT '',            -- '' = not signed by anyone Windows trusts
+    game       TEXT DEFAULT '',            -- what he was playing when it asked
+    always     INTEGER NOT NULL DEFAULT 0  -- 1 = a parent said yes for every time
+);
+CREATE INDEX IF NOT EXISTS admin_asks_key ON admin_asks(key);
 CREATE TABLE IF NOT EXISTS visits (
     id      INTEGER PRIMARY KEY,
     kid_id  TEXT NOT NULL,
@@ -85,7 +96,7 @@ CREATE TABLE IF NOT EXISTS device_apps (    -- what the helper reports about man
 CREATE TABLE IF NOT EXISTS commands (       -- one-off actions a parent sends to a PC
     id         INTEGER PRIMARY KEY,
     kid_id     TEXT NOT NULL,
-    kind       TEXT NOT NULL CHECK (kind IN ('message','restart','shutdown','install_app','open_signin','diagnose','update_drivers','hwtest','hwtest_stop','desktop','curseforge')),
+    kind       TEXT NOT NULL CHECK (kind IN ('message','restart','shutdown','install_app','open_signin','diagnose','update_drivers','hwtest','hwtest_stop','desktop','curseforge','run_admin')),
     arg        TEXT DEFAULT '',
     state      TEXT NOT NULL DEFAULT 'pending' CHECK (state IN ('pending','done','failed')),
     result     TEXT DEFAULT '',
@@ -403,6 +414,8 @@ class DB:
         ("commands", "'diagnose','update_drivers')", "'diagnose','update_drivers','hwtest','hwtest_stop')"),
         ("commands", "'hwtest','hwtest_stop')", "'hwtest','hwtest_stop','desktop')"),
         ("commands", "'hwtest_stop','desktop')", "'hwtest_stop','desktop','curseforge')"),
+        ("commands", "'desktop','curseforge')", "'desktop','curseforge','run_admin')"),
+        ("requests", "'game','time','site')", "'game','time','site','admin')"),
     ]
 
     def _widen_launchers(self) -> None:
