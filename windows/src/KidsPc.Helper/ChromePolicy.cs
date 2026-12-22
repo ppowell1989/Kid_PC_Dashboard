@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Microsoft.Win32;
 using KidsPc.Shared;
 
@@ -7,7 +8,8 @@ namespace KidsPc.Helper;
 /// Keeps Chrome's URL allow/block lists in step with the hub. The static lockdown policies
 /// (incognito off, SafeSearch, extensions) are set once by setup\Set-ChromePolicy.ps1; this
 /// class only rewrites the two lists that change when a parent approves a site or flips web_mode.
-/// Chrome re-reads policy on its own every few minutes.
+/// Left alone, Chrome re-reads policy only every 15 minutes, so after a change we have Windows announce new policy:
+/// Chrome listens for that, and a website a parent just said yes to opens within seconds.
 /// </summary>
 public sealed class ChromePolicy(ILogger<ChromePolicy> log)
 {
@@ -61,8 +63,15 @@ public sealed class ChromePolicy(ILogger<ChromePolicy> log)
         }
 
         _applied = fingerprint;
+        if (!RefreshPolicyEx(machine: true, RP_FORCE)) log.LogWarning("could not announce the new Chrome policy: error {Code}", Marshal.GetLastWin32Error());
         log.LogInformation("chrome policy set: {Mode}, {Count} allowed sites", web.Mode, web.AllowedSites.Count);
     }
+
+    private const uint RP_FORCE = 1;   // announce it even when Windows' own group policy has nothing new
+
+    [DllImport("userenv.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool RefreshPolicyEx([MarshalAs(UnmanagedType.Bool)] bool machine, uint options);
 
     private static void WriteList(RegistryKey parent, string name, IEnumerable<string> values)
     {

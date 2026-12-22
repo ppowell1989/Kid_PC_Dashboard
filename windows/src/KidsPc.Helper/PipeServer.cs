@@ -188,6 +188,11 @@ public sealed class PipeServer(HttpClient http, DeviceConfig cfg, StateCache cac
                     TellParents("site_blocked", site.ToLowerInvariant());
                 return Ok(new { });
 
+            case "site_state":   // the same page, for the "Ask Mom or Dad" card: does the allow-list keep it shut, and did he ask already?
+                return Ok(new SiteState(
+                    req.Detail is { Length: > 0 and <= 253 } shut && cache.Rules?.Web is { Mode: "allowlist" } list && BlockedSites.IsBlocked(list, shut),
+                    cache.Rules?.PendingRequests.Any(p => p.Kind == "site" && p.Detail.Equals(req.Detail, StringComparison.OrdinalIgnoreCase)) == true));
+
             default:
                 return new(false, $"unknown op {req.Op}");
         }

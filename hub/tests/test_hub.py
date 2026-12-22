@@ -780,3 +780,32 @@ def test_blocked_site_lands_on_the_web_page_and_can_alert(parent):
     assert [i["text"] for i in feed] == ["Adam tried to visit youtube.com (blocked)"]   # once, not again as a plain event
     alerts = push.scan(app.state.db, get_settings())
     assert [(a["cat"], a["title"], a["body"]) for a in alerts] == [("web", "Adam: website blocked", "youtube.com")]
+
+
+# Asking for a website --------------------------------------------------------
+
+def _messages(parent, who=ADAM):
+    return [c["arg"] for c in parent.get("/api/device/rules", headers=who).json()["commands"] if c["kind"] == "message"]
+
+
+def test_site_request_is_one_website_never_the_whole_web(parent):
+    ask = lambda d: parent.post("/api/device/requests", headers=ADAM, json={"kind": "site", "detail": d})
+    for bad in ("*", "com", "co.uk", "http://", "https://[", "two words", "*.edu", "192.168.4.54", "localhost", "file:///c:/"):
+        assert ask(bad).status_code == 422, bad
+    first = ask("https://www.Scratch.mit.edu/projects/1?x=2").json()["id"]
+    assert ask("scratch.mit.edu").json() == {"id": first, "duplicate": True, "points": 0}
+    assert [r["detail"] for r in parent.get("/api/parent/requests").json()] == ["scratch.mit.edu"]
+
+
+def test_a_yes_answers_every_kid_who_asked_for_that_website(parent):
+    barrett = {"Authorization": "Bearer tok-barrett"}
+    ids = [parent.post("/api/device/requests", headers=h, json={"kind": "site", "detail": "lego.com"}).json()["id"] for h in (ADAM, barrett)]
+    parent.post(f"/api/parent/requests/{ids[0]}", json={"approve": True})
+    assert parent.get("/api/parent/requests").json() == []
+    for h in (ADAM, barrett):
+        assert _messages(parent, h) == ["Yes! lego.com is approved. You can open it in Chrome."]
+    # Allow on the Web page (or Settings) answers a waiting request too.
+    parent.post("/api/device/requests", headers=ADAM, json={"kind": "site", "detail": "nasa.gov"})
+    parent.post("/api/parent/sites", json={"domain": "nasa.gov"})
+    assert parent.get("/api/parent/requests").json() == []
+    assert "Yes! nasa.gov is approved. You can open it in Chrome." in _messages(parent)

@@ -54,6 +54,22 @@ public partial class TaskBar : Window
         }
     }
 
+    /// <summary>The site of the page that didn't open in the Chrome window he is looking at; null once he looks at
+    /// anything else.</summary>
+    public event Action<string?>? StuckSiteChanged;
+
+    private string? _stuckSite;
+
+    private void WatchStuckSite(List<OpenWindow> open, IntPtr front)
+    {
+        if (SiteCard.Is(front)) return;   // he is typing in the card about that page
+        var w = open.FirstOrDefault(w => w.Handle == front && w.Process.Equals("chrome", StringComparison.OrdinalIgnoreCase));
+        var site = w is null ? null : KidsPc.Shared.BlockedSites.SiteInTitle(w.Title);
+        if (site == _stuckSite) return;
+        _stuckSite = site;
+        StuckSiteChanged?.Invoke(site);
+    }
+
     private IntPtr _hungWindow;
     private DateTime _hungSince;
     private readonly HashSet<IntPtr> _hungShown = [];
@@ -299,7 +315,7 @@ public partial class TaskBar : Window
     private void Refresh()
     {
         ClockText.Text = DateTime.Now.ToString("h:mm tt");
-        if (_locked) { StoresPopup.IsOpen = false; SoundPopup.IsOpen = false; if (IsVisible) Hide(); return; }
+        if (_locked) { _stuckSite = null; StoresPopup.IsOpen = false; SoundPopup.IsOpen = false; if (IsVisible) Hide(); return; }
         // A game in full screen has the whole screen, as with Windows' own taskbar. He gets back with Alt+Tab,
         // or by leaving full screen. The bar hides for that rather than dropping out of "always on top": Windows
         // puts a window that stops being on top above every other window, so the bar (and the home screen it
@@ -329,6 +345,7 @@ public partial class TaskBar : Window
             catch { return; }
             try { WatchForFreeze(front); } catch { /* only a convenience */ }
             try { WatchForBlockedSites(open); } catch { /* only for the parents' Web page */ }
+            try { WatchStuckSite(open, front); } catch { /* he can still ask in the chat */ }
         }
         var voice = Application.Current.Windows.OfType<VoiceWindow>().FirstOrDefault(w => w.IsVisible);
 

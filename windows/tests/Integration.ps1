@@ -164,6 +164,38 @@ Check "blocked sites follow the rules" ((& $shutFor $only "youtube.com") -and (&
   -not (& $shutFor $only "maps.google.com") -and -not (& $shutFor $only "www.google.com") -and -not (& $shutFor $open "youtube.com"))
 # Blocked websites: the shell passes on the site's name from Chrome's title; only one the rules keep shut is reported.
 foreach ($site in "youtube.com", "en.wikipedia.org") { Pipe @{ op = "site_seen"; detail = $site } | Out-Null }
+
+# Asking for a blocked website: the card asks the helper about it, his ask reaches the parents, and after a yes the
+# website opens in the Chrome he already has open, without a restart.
+$sst = Pipe @{ op = "site_state"; detail = "example.com" }
+Check "blocked website: he can ask for it" ($sst.data.blocked -eq $true -and $sst.data.asked -eq $false) ($sst | ConvertTo-Json)
+Check "allowed website: nothing to ask" ((Pipe @{ op = "site_state"; detail = "en.wikipedia.org" }).data.blocked -eq $false)
+$chromeExe = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
+$dbg = "http://127.0.0.1:9333"
+$cr = Start-Process $chromeExe -PassThru -ArgumentList "--headless=new", "--remote-debugging-port=9333", "--user-data-dir=$work\ask-chrome", "--no-first-run", "about:blank"
+function PageTitle($url) {   # opens the address in a new tab and gives the title Chrome puts on it
+  $t = Invoke-RestMethod "$dbg/json/new?$url" -Method Put
+  $title = ""
+  for ($n = 0; $n -lt 8; $n++) { Start-Sleep 1; $title = @(Invoke-RestMethod "$dbg/json/list" | ForEach-Object { $_ } | Where-Object { $_.id -eq $t.id })[0].title; if ($title -and $title -ne "about:blank") { break } }
+  Invoke-RestMethod "$dbg/json/close/$($t.id)" | Out-Null
+  return $title
+}
+for ($i = 0; $i -lt 30; $i++) { try { Invoke-RestMethod "$dbg/json/version" | Out-Null; break } catch { Start-Sleep 1 } }
+$before = PageTitle "https://example.com/"
+Check "Chrome itself keeps the website shut and titles the page with its name" ([KidsPc.Shared.BlockedSites]::SiteInTitle("$before - Google Chrome") -eq "example.com") "title: $before"
+$ask = Pipe @{ op = "request"; kind = "site"; detail = "example.com"; note = "for homework" }
+$row = @(Invoke-RestMethod "$hub/api/parent/requests" -WebSession $s | ForEach-Object { $_ } | Where-Object { $_.kind -eq "site" })
+Check "his ask for a website reaches the parents" ($ask.ok -and $row.Count -eq 1 -and $row[0].detail -eq "example.com" -and $row[0].note -eq "for homework") ($row | ConvertTo-Json)
+Check "a whole-web ask is refused" (-not (Pipe @{ op = "request"; kind = "site"; detail = "*" }).ok)
+$said = Get-Date
+Invoke-RestMethod "$hub/api/parent/requests/$($row[0].id)" -Method Post -WebSession $s -ContentType application/json -Body '{"approve":true}' | Out-Null
+$after = ""
+while (((Get-Date) - $said).TotalSeconds -lt 90) { $after = PageTitle "https://example.com/"; if ($after -eq "Example Domain") { break }; Start-Sleep 1 }
+$took = [int]((Get-Date) - $said).TotalSeconds
+Check "after a yes the website opens in the running Chrome within 90 seconds (took $took s)" ($after -eq "Example Domain") "title: $after"
+Check "and he isn't offered to ask again" ((Pipe @{ op = "site_state"; detail = "example.com" }).data.blocked -eq $false)
+Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" | Where-Object { $_.CommandLine -like "*ask-chrome*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+
 $bad = Pipe @{ op = "install"; gameId = 9999 }
 Check "install unapproved game refused" ($bad.data.action -eq "refused")
 

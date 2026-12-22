@@ -94,7 +94,7 @@ public partial class MainWindow
             () => [NavMore, SearchRow], Catalogue: true));
         steps.Add(new("chat", "Chat",
             $"Write to Mom and Dad{(brothers.Count > 0 ? $", {bro}" : "")} or a friend they said yes to. You can send pictures too. Mom and Dad can read the chats.", () => [ChatPill]));
-        steps.Add(new("web", "The web", "This opens Chrome. If a website you need won't open, ask for it in Chat.", WebTile));
+        steps.Add(new("web", "The web", "This opens Chrome. If a website won't open, a card pops up so you can ask Mom or Dad for it.", WebTile));
         steps.Add(new("themes", "Make it yours", "Pick how your PC looks. You can change it whenever you want.", () => [ThemesButton], Try: "Pick a look now",
             OnTry: () => OpenThemes(this, new RoutedEventArgs())));
         steps.Add(new("bar", "The bar at the bottom",

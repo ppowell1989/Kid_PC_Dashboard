@@ -62,6 +62,12 @@ public partial class MainWindow
                 await Task.Delay(1500);                   // game art in place, so the tiles have their final size
                 StartTour(christmas: scene != "tour-plain", at: scene[5..]);
                 break;
+            case "site-ask":    // Chrome wouldn't open a website: the card that lets him ask for it
+                ShowSiteAsk("scratch.mit.edu");
+                break;
+            case "site-open":   // ...and the one when a parent said yes
+                SiteCard.Opened("scratch.mit.edu", () => { });
+                break;
             case "themes":
                 OpenThemes(this, new RoutedEventArgs());
                 break;

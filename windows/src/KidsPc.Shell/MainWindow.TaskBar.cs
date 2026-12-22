@@ -23,6 +23,7 @@ public partial class MainWindow
                 try { await _helper.GetAsync<object>(new PipeRequest("site_seen", Detail: site)); }
                 catch { /* helper restarting; the parents miss one line */ }
             };
+            _bar.StuckSiteChanged += StuckOnSite;
             SizeChanged += (_, _) => MakeRoomForBar();
             MakeRoomForBar();
         }

@@ -34,6 +34,9 @@ public sealed record SearchRules(string Name, string Url, List<string> Block, Li
 /// <summary>servers=[] leaves the PC's DNS alone; doh="" turns Chrome's secure DNS off.</summary>
 public sealed record DnsRules(string Filter, List<string> Servers, string Doh);
 
+/// <summary>The pipe's "site_state": whether the rules keep this website shut, and whether he has already asked for it.</summary>
+public sealed record SiteState(bool Blocked, bool Asked);
+
 public sealed record PendingRequest(int Id, string Kind, string Detail, string State,
     [property: JsonPropertyName("created_at")] string CreatedAt);
 

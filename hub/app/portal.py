@@ -284,7 +284,7 @@ def feed(kid: str = "", days: int = 7, group: str = "", parent: str = Depends(cu
         for r in db.q("SELECT * FROM requests WHERE kid_id=? AND created_at>=?", (k.id, since_utc)):
             what = {"time": f"{r['detail']} more minutes", "admin": f"administrator rights for {r['detail']}"}.get(r["kind"], r["detail"])
             end = {"pending": "waiting for you", "approved": f"approved by {r['decided_by']}", "declined": f"declined by {r['decided_by']}"}.get(r["state"], r["state"])
-            add(k, "requests", _local(r["created_at"], tz), f"{k.name} asked for {what}: {end}")
+            add(k, "requests", _local(r["created_at"], tz), f"{r['asked_by'] or k.name} asked for {what}: {end}")
         for g in db.q("SELECT minutes, by, at FROM grants WHERE kid_id=? AND at>=?", (k.id, since_utc)):
             add(k, "parents", _local(g["at"], tz), f"{g['by']} gave {k.name} {g['minutes']} more minutes")
         for c in db.q("SELECT * FROM commands WHERE kid_id=? AND created_at>=?", (k.id, since_utc)):

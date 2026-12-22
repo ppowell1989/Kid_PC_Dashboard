@@ -178,6 +178,7 @@ public partial class MainWindow : Window
         BuildHomeTiles(rules);
         BuildFamily(rules);
         BuildCatalogue(rules);
+        TellOpenedSites(rules);
         MaybeStartTour(rules);
     }
 
@@ -226,6 +227,7 @@ public partial class MainWindow : Window
         LockAsk.Visibility = canAsk ? Visibility.Visible : Visibility.Collapsed;
         if (!canAsk) LockStatus.Text = "";
         LockOverlay.Visibility = Visibility.Visible;
+        SiteCard.Shut();
         _bar?.SetLocked(true);   // nothing to switch to while locked
         Topmost = true;      // stay above games while locked
         Activate();

@@ -91,7 +91,7 @@ def _request_alert(db: DB, settings: Settings, r: dict) -> dict:
     if r["kind"] == "time":
         title, body = f"{k} asks for {r['detail']} more minutes", note.strip() or "Tap Yes or No, or open Home."
     elif r["kind"] == "site":
-        title, body = f"{k} asks to visit {r['detail']}", note.strip() or "Tap Yes or No, or open Home."
+        title, body = f"{r['asked_by'] or k} asks to {'open' if r['asked_by'] else 'visit'} {r['detail']}{f' on {k}{chr(39)}s PC' if r['asked_by'] else ''}", note.strip() or "Tap Yes or No, or open Home."
     else:
         pts = f" and offers {r['points']} points" if r.get("points") else ""
         title, body = f"{k} asks for {r['detail']}{pts}", note.strip() or "Open Home to say yes or no."
