@@ -17,9 +17,9 @@ concurrency:
 jobs:
   app:
     # Xcode 27.1's SDK makes the app fill the unfolded iPhone Duo screen (older SDKs show it centered with empty space).
-    # A pull request only checks that the app compiles, so it uses the ordinary Mac runner: GitHub's xcode-27 ones
-    # can be hours away (2026-12-22: three jobs in a row were dropped after 15 minutes in line).
-    runs-on: ${{ github.event_name == 'pull_request' && 'macos-latest' || 'xcode-27' }}
+    # A pull request only checks that the app compiles, so it uses an Intel Mac: GitHub sometimes runs out of the
+    # Apple silicon ones that xcode-27 needs (2026-12-22: every job was dropped after 15 minutes in line).
+    runs-on: ${{ github.event_name == 'pull_request' && 'macos-26-intel' || 'xcode-27' }}
     timeout-minutes: 40
     env:
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID || vars.ASC_KEY_ID || 'R2BTA5DT7F' }}   # "GitHub builds" key (Admin); not secret, its .p8 is
