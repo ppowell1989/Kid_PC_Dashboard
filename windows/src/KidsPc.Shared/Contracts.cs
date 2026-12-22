@@ -71,6 +71,8 @@ public sealed record Rules(
     PointsOffer? Points = null,
     // Minutes a game keeps going after his time runs out mid-game, to finish the match or save (0: off).
     [property: JsonPropertyName("grace_minutes")] int GraceMinutes = 0,
+    // A parent switched on troubleshooting access: the helper asks the hub for jobs (Troubleshooter.cs).
+    bool Fix = false,
     // Games a parent asked to take off this PC (they stay approved). Retry is the round, as for installs.
     List<InstallItem>? Uninstalls = null,
     // Driver updates: on by default; a parent can pin the NVIDIA driver to hold (or roll back to) a known-good version.

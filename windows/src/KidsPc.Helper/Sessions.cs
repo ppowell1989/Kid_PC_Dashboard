@@ -104,4 +104,67 @@ public static class Sessions
             CloseHandle(token);
         }
     }
+
+    // ---- the same, but waiting for it and keeping what it prints (Troubleshooter)
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CreateProcess(string? application, System.Text.StringBuilder commandLine,
+        IntPtr processAttributes, IntPtr threadAttributes, [MarshalAs(UnmanagedType.Bool)] bool inheritHandles, uint flags,
+        IntPtr environment, string? currentDirectory, ref STARTUPINFO startupInfo, out PROCESS_INFORMATION processInformation);
+
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern uint WaitForSingleObject(IntPtr handle, uint milliseconds);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetExitCodeProcess(IntPtr process, out uint code);
+
+    private const uint CREATE_NO_WINDOW = 0x08000000;
+    private const int STARTF_USESTDHANDLES = 0x100;
+
+    /// <summary>A program started by <see cref="Launch"/>. Holding it keeps its process id from being given to another program.</summary>
+    public sealed class Launched(IntPtr process, int pid) : IDisposable
+    {
+        public int Pid => pid;
+        /// <summary>Null while it runs.</summary>
+        public int? ExitCode => WaitForSingleObject(process, 0) == 0 && GetExitCodeProcess(process, out var code) ? unchecked((int)code) : null;
+        public void Dispose() => CloseHandle(process);
+    }
+
+    /// <summary>Starts a program without a window, as this service (session null) or as whoever is signed in to a session,
+    /// reading from and printing to the given files, which must have been opened inheritable.</summary>
+    public static Launched Launch(uint? session, string exe, string args, Microsoft.Win32.SafeHandles.SafeFileHandle input, Microsoft.Win32.SafeHandles.SafeFileHandle output)
+    {
+        IntPtr token = IntPtr.Zero, env = IntPtr.Zero;
+        if (session is { } id && !WTSQueryUserToken(id, out token)) throw new Win32Exception(Marshal.GetLastWin32Error());
+        try
+        {
+            var si = new STARTUPINFO
+            {
+                cb = Marshal.SizeOf<STARTUPINFO>(), dwFlags = STARTF_USESTDHANDLES,
+                hStdInput = input.DangerousGetHandle(), hStdOutput = output.DangerousGetHandle(), hStdError = output.DangerousGetHandle(),
+            };
+            var cmd = new System.Text.StringBuilder($"\"{exe}\" {args}");
+            var dir = Environment.SystemDirectory;
+            PROCESS_INFORMATION pi;
+            bool ok;
+            if (session is null)
+                ok = CreateProcess(exe, cmd, IntPtr.Zero, IntPtr.Zero, true, CREATE_NO_WINDOW, IntPtr.Zero, dir, ref si, out pi);
+            else
+            {
+                si.lpDesktop = @"winsta0\default";
+                if (!CreateEnvironmentBlock(out env, token, false)) env = IntPtr.Zero;
+                ok = CreateProcessAsUser(token, exe, cmd, IntPtr.Zero, IntPtr.Zero, true,
+                    CREATE_NO_WINDOW | (env == IntPtr.Zero ? 0 : CREATE_UNICODE_ENVIRONMENT), env, dir, ref si, out pi);
+            }
+            if (!ok) throw new Win32Exception(Marshal.GetLastWin32Error());
+            CloseHandle(pi.hThread);
+            return new Launched(pi.hProcess, pi.dwProcessId);
+        }
+        finally
+        {
+            if (env != IntPtr.Zero) DestroyEnvironmentBlock(env);
+            if (token != IntPtr.Zero) CloseHandle(token);
+        }
+    }
 }

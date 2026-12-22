@@ -23,11 +23,11 @@ function sheet({ title, text = "", input = null, ok = "OK", cancel = "Cancel", k
     $("#sheetTitle").textContent = title;
     $("#sheetText").textContent = text;
     const inp = typeof input === "object" && input ? input : { placeholder: input || "", value: "" };
-    box.hidden = input === null; box.value = inp.value || ""; box.placeholder = inp.placeholder || "";
+    box.hidden = input === null; box.type = inp.type || "text"; box.value = inp.value || ""; box.placeholder = inp.placeholder || "";
     $("#sheetOk").textContent = ok; $("#sheetOk").className = kind;
     $("#sheetCancel").hidden = !cancel; $("#sheetCancel").textContent = cancel || "";
     d.returnValue = "cancel";
-    d.onclose = () => resolve(d.returnValue === "ok" ? (input === null ? true : box.value.trim()) : null);
+    d.onclose = () => { const v = box.type === "password" ? box.value : box.value.trim(); if (box.type === "password") box.value = ""; resolve(d.returnValue === "ok" ? (input === null ? true : v) : null); };
     d.showModal();
     if (input !== null) box.focus();
   });
@@ -753,17 +753,66 @@ function appRow(a, k, p, waiting = []) {
   return { app: a.app, sys: !!sys, tone, now, signedOut: si === false && a.state === "installed" && a.app in SIGNIN_STORES, attn: tone !== "ok", html: pcRow(tone, title, text, btn) };
 }
 
+// Troubleshooting access (fix.py on the hub, Troubleshooter.cs on the PC): the switch, the key that also works when nobody
+// is home, and everything that was run.
+const FIX_WHO = { admin: "As administrator", kid: "In his account", screen: "Picture of his screen" };
+const FIX_STATE = { pending: "Waiting for the PC", running: "Running now", done: "Done", failed: "Didn't work", cancelled: "Cancelled" };
+function fixSwitch(p, f) {
+  return pcRow(f.on ? "needs" : "ok", "Troubleshooting access", f.on ? `On since ${esc(when(f.since))}, turned on by ${esc(f.by)}` : "Off. Nobody can run commands on this PC",
+    `<button class="${f.on ? "" : "ghost "}small" data-fix="${p.id}" data-on="${f.on ? 1 : 0}">${f.on ? "Turn off" : "Turn on"}</button>`);
+}
+function fixBody(p, f, key) {
+  const jobs = (f.jobs || []).map((j) => pcRow(j.state === "failed" ? "bad" : "ok", esc(j.why), `${FIX_WHO[j.who] || ""} · ${esc(j.by)} · ${esc(localTime(j.created_at))} · ${FIX_STATE[j.state] || ""}`, "",
+    j.script || j.output || j.has_picture ? `<details class="storelog" data-k="fixjob-${j.id}"><summary>What it did</summary>${j.script ? `<code>${esc(j.script)}</code>` : ""}${j.output ? `<code>${esc(j.output.slice(0, 4000))}</code>` : ""}${j.has_picture ? `<a href="/api/parent/fix/jobs/${j.id}/picture" target="_blank" rel="noopener">Open the picture</a>` : ""}</details>` : "")).join("");
+  const keyRow = pcRow("ok", "Troubleshooting key", key.exists ? `Made ${esc(when(key.at))} by ${esc(key.by)}. ${key.used_at ? `Last used ${esc(when(key.used_at))}` : "Not used yet"}` : "None. Needed only for fixing things when nobody is home. One key covers every PC that has access on",
+    key.exists ? `<button class="ghost small" data-fixkey="new">Replace</button><button class="ghost small" data-fixkey="delete">Delete</button>` : `<button class="ghost small" data-fixkey="new">Make a key</button>`);
+  return `<p class="hint">For Claude, or whoever you ask, to fix this PC without sitting at it: run commands with full rights and look at the screen. Everything run is listed here.</p>
+    <ul class="list">${fixSwitch(p, f)}${keyRow}</ul>${jobs ? `<h3>What was run</h3><ul class="list">${jobs}</ul>` : ""}`;
+}
+function wireFix(root) {
+  root.querySelectorAll("[data-fix]").forEach((b) => (b.onclick = async () => {
+    const on = b.dataset.on !== "1", name = kidName(b.dataset.fix);
+    let password = "";
+    if (on) {
+      password = await sheet({ title: `Turn on troubleshooting access to ${name}'s PC?`, ok: "Turn on", input: { type: "password", placeholder: "Your dashboard password" },
+        text: `Claude can then run commands on ${name}'s PC with full rights and see the screen, until you turn it off. It works from the home network, and from outside only with the troubleshooting key.` });
+      if (password == null) return;
+    }
+    try { await api(`/api/parent/kids/${b.dataset.fix}/fix`, { method: "PUT", body: { on, password } }); } catch (err) { return oops(err); }
+    loadPcs();
+  }));
+  root.querySelectorAll("[data-fixkey]").forEach((b) => (b.onclick = async () => {
+    if (b.dataset.fixkey === "delete") {
+      if (!await sheet({ title: "Delete the troubleshooting key?", text: "It stops working at once. Fixing from the home network still works.", ok: "Delete", kind: "bad" })) return;
+      try { await api("/api/parent/fix-key", { method: "DELETE" }); } catch (err) { return oops(err); }
+      return loadPcs();
+    }
+    const password = await sheet({ title: "Make a troubleshooting key?", ok: "Make it", input: { type: "password", placeholder: "Your dashboard password" },
+      text: "Whoever has the key can control every PC that has troubleshooting access on, from anywhere. Any earlier key stops working." });
+    if (password == null) return;
+    let k;
+    try { k = await api("/api/parent/fix-key", { method: "POST", body: { password } }); } catch (err) { return oops(err); }
+    const copy = await sheet({ title: "Your troubleshooting key", cancel: "Close", ok: "Copy the key", input: { value: k.key },
+      text: "This is the only time it's shown. Save it in your Claude project's settings, not in a chat message." });
+    if (copy != null) await copyText(k.key);
+    loadPcs();
+  }));
+}
+
 // Family & Devices: each kid, his devices and their software, the games installing, and the parents' remote controls.
 // Like an IT office's view of its computers, in plain words.
 async function loadPcs() {
   clearTimeout(pcTimer);
   if (document.querySelector('[data-panel="family"]').hidden) return;
   let d, o, devs;
-  let hw = {};
+  let hw = {}, fx = {}, fixKey = { exists: false };
   try {
     [d, o, devs] = await Promise.all([api("/api/parent/installs"), api("/api/parent/overview"), api("/api/parent/devices")]);
     const got = await Promise.all(d.pcs.map((p) => api(`/api/parent/kids/${p.id}/hwtest?samples=false`).catch(() => null)));
     d.pcs.forEach((p, i) => (hw[p.id] = got[i]));
+    const fixes = await Promise.all(d.pcs.map((p) => api(`/api/parent/kids/${p.id}/fix`)));
+    d.pcs.forEach((p, i) => (fx[p.id] = fixes[i]));
+    fixKey = await api("/api/parent/fix-key");
   }
   catch (err) { if (err.message !== "login") $("#pcs").innerHTML = `<p class="muted">${esc(err.message)}</p>`; return; }
   state.kids = o.kids; fillKidSelects();
@@ -800,6 +849,7 @@ async function loadPcs() {
       || (p.seen_at ? `<li class="muted">${esc(p.name)}'s PC will show here, with its name, next time it checks in.</li>` : "");
     // Right now: what needs a parent first, then what is moving by itself. Everything else is folded into the sections below.
     const first = [...stuck.map((g) => installRow(g, p)), ...rows.filter((r) => r.attn).map((r) => r.html), L.app_control || !hasPc ? "" : lockApps,
+      fx[p.id].on ? fixSwitch(p, fx[p.id]) : "",
       ...rows.filter((r) => r.now && !r.attn).map((r) => r.html), ...moving.map((g) => installRow(g, p))].filter(Boolean);
     const needs = stuck.length + rows.filter((r) => r.attn).length + (L.app_control || !hasPc ? 0 : 1);
     const controls = hasPc && k.online ? `<h3>Controls</h3><ul class="list">
@@ -821,6 +871,7 @@ async function loadPcs() {
          <ul class="list">${sysRows.map((r) => r.html).join("")}${hasPc ? updates : ""}</ul>${newer ? `<p class="hint">${newer}</p>` : ""}`) : "",
       hasPc ? pcSec(`lock-${p.id}`, open, "Lockdown", L.app_control ? "ok" : "bad", L.app_control ? (L.steam_store ? "On, Steam store open" : "On") : "Anything can run",
         `<ul class="list">${lockApps}${lockStore}${allowed}</ul>`) : "",
+      hasPc ? pcSec(`fix-${p.id}`, open, "Troubleshooting access", fx[p.id].on ? "needs" : "ok", fx[p.id].on ? "On" : "Off", fixBody(p, fx[p.id], fixKey)) : "",
       hwt ? pcSec(`hw-${p.id}`, open, "Hardware test", hwt.tone, hwt.status, hwt.body) : "",
       pcSec(`dev-${p.id}`, dv.length || p.seen_at ? open : [`dev-${p.id}`], dv.length > 1 ? "Devices" : "Device", "ok", dv.length === 1 ? esc(dv[0].name || dv[0].computer) : dv.length ? `${dv.length}` : "None yet",
         `${devices ? `<ul class="list">${devices}</ul>` : ""}<div class="actions"><button class="ghost small" data-setup="${p.id}">+ Add a device</button></div>`),
@@ -837,6 +888,7 @@ async function loadPcs() {
   $("#hubCard").innerHTML = hubCard(d.hub);
   const root = $("#pcs");
   wireInstalls(root, loadPcs);
+  wireFix(root);
   root.querySelectorAll("[data-cmd]").forEach((b) => (b.onclick = async () => {
     const verb = b.dataset.cmd === "restart" ? "Restart" : "Shut down";
     if (!await sheet({ title: `${verb} ${kidName(b.dataset.kid)}'s PC?`, text: "A 1-minute warning shows on the screen first. The kids also have their own Power button for this.", ok: verb, kind: "bad" })) return;

@@ -338,6 +338,7 @@ public sealed partial class GameLibrary(DeviceConfig cfg, ILogger<GameLibrary> l
             var path = mo["ExecutablePath"] as string;
             if (string.IsNullOrEmpty(path)) continue;
             var pid = Convert.ToInt32(mo["ProcessId"]);
+            if (Troubleshooter.Started(pid)) continue;   // a troubleshooting job a parent allowed
 
             var steamHit = steam.FirstOrDefault(kv => path.StartsWith(kv.Key + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
             if (steamHit.Key is not null)

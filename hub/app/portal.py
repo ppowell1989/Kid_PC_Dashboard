@@ -195,6 +195,8 @@ EVENT_WORDS: dict[str, tuple[str, str]] = {
     "offline_play": ("time", "{d}"),
     "points_spent": ("time", "{k}: {d}"),
     "points_returned": ("parents", "{d}"),
+    "fix_on": ("parents", "{d} turned on troubleshooting access to {k}'s PC"),
+    "fix_off": ("parents", "{d} turned off troubleshooting access to {k}'s PC"),
     "game_bought": ("parents", "Bought for {k}: {d}"),
 }
 GROUPS = ("played", "blocked", "installs", "chats", "requests", "time", "parents")
@@ -294,6 +296,10 @@ def feed(kid: str = "", days: int = 7, group: str = "", parent: str = Depends(cu
                                 else f"gave {k.name}'s PC the Windows desktop for {c['arg']} minutes"),
                     }.get(c["kind"], f"sent {k.name}'s PC “{c['kind'].replace('_', ' ')}”")
             add(k, "parents", _local(c["created_at"], tz), f"{c['created_by']} {verb}" + (" (didn't work)" if c["state"] == "failed" else ""))
+        for j in db.q("SELECT who, why, state, by, created_at FROM fix_jobs WHERE kid_id=? AND created_at>=? ORDER BY id DESC LIMIT 200", (k.id, since_utc)):
+            did = "looked at the screen of" if j["who"] == "screen" else "ran a troubleshooting command on"
+            end = {"failed": " (didn't work)", "cancelled": " (cancelled)"}.get(j["state"], "")
+            add(k, "parents", _local(j["created_at"], tz), f"{j['by']} {did} {k.name}'s PC: {j['why']}{end}")
         p = db.one("SELECT until, by FROM pauses WHERE kid_id=?", (k.id,))
         if p and p["until"] > rules.local_now(tz).isoformat():
             add(k, "parents", rules.local_now(tz).isoformat(timespec="seconds")[:19], f"{p['by']} paused {k.name}'s PC (still paused)")
