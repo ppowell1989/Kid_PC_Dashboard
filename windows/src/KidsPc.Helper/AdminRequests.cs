@@ -180,7 +180,7 @@ public sealed class AdminRequests(HttpClient http, DeviceConfig cfg, StateCache 
 
     /// <summary>Who signed it, when Windows finds the signature valid. "" otherwise. The path goes in as base64, so nothing
     /// in a file's name can be read as part of the command.</summary>
-    private static string Publisher(string exe)
+    internal static string Publisher(string exe)
     {
         try
         {

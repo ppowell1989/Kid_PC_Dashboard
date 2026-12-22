@@ -58,6 +58,14 @@ and allowing it takes an administrator. The firewall stays on, its question is s
 a rule that lets it through (group "Kids PC games", removed with the game). Block rules left by an earlier question are
 taken off. "Check the PC" shows it under `firewall`.
 
+## Steam's game components install themselves (`SteamRuntimes.cs`)
+
+Many Steam games bring Microsoft's Visual C++ along, and Steam installs it at the game's first start through a small
+`.cmd` file. On Adam's PC that failed every time, so Steam asked for an administrator ("Steam Client Service") at every
+start. The helper now runs the same installers ahead of time and marks them as done in Steam's list. It copies each one
+to a folder the kid can't write in and only runs it if Microsoft signed it. DirectX and a game's own extras (such as an
+anti-cheat) are not covered: those go to the parents' phones. "Check the PC" shows it under `steam_components`.
+
 ## Marvel Rivals runs as the kid (`RunAsKid.cs`)
 
 Its launcher demands an administrator. With a parent's password it runs as the parent while Steam runs as the kid, and
