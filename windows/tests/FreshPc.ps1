@@ -140,6 +140,7 @@ Check "Program Files and the kid screen's folder allowed" (($rules -contains $en
 $denied = @(Get-ChildItem "$safer\0\Paths" -ErrorAction SilentlyContinue | ForEach-Object { (Get-ItemProperty $_.PSPath).ItemData })
 Check "Windows' own writable folders refused" ($denied -contains "$env:SystemRoot\Temp") ($denied -join "; ")
 Check "Steam store closed in the hosts file" ((Get-Content $hostsFile -Raw) -match "0\.0\.0\.0 store\.steampowered\.com")
+Check "Steam community open, so friends can be added" (-not ((Get-Content $hostsFile -Raw) -match "steamcommunity"))
 
 # What a real kid would try: a program copied somewhere he can write, started as him. Windows must refuse it,
 # while a program from Windows' own folder still starts.
@@ -237,10 +238,11 @@ for ($i = 0; $i -lt 30; $i++) { $left = Get-ChildItem $env:ProgramFiles -Filter 
 Check "no setup files stay behind" (-not $left) ($left | Out-String)
 
 # A parent switches both off on the dashboard: the rules come off the PC again.
-Invoke-RestMethod "$hub/api/parent/kids/$KidUser/lockdown" -Method Put -WebSession $s -ContentType application/json -Body '{"app_control":false,"steam_store":true}' | Out-Null
+Invoke-RestMethod "$hub/api/parent/kids/$KidUser/lockdown" -Method Put -WebSession $s -ContentType application/json -Body '{"app_control":false,"steam_store":true,"steam_community":false}' | Out-Null
 for ($i = 0; $i -lt 18; $i++) { if (-not (Test-Path $safer) -and -not ((Get-Content $hostsFile -Raw) -match "steampowered")) { break }; Start-Sleep 5 }
 Check "allow-list off from the dashboard takes the rules off" (-not (Test-Path $safer))
 Check "Steam store opened from the dashboard" (-not ((Get-Content $hostsFile -Raw) -match "steampowered"))
+Check "Steam community closed from the dashboard" ((Get-Content $hostsFile -Raw) -match "0\.0\.0\.0 steamcommunity\.com")
 if ($ok -eq "exit 0") {
   # Windows keeps the rules it read in each running program until that program ends; programs started as him by
   # the runner come from the Secondary Logon service, so start a fresh one (on a PC: his next sign-in).

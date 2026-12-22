@@ -7,7 +7,7 @@ STRAY = "C:\\Users\\adam\\Downloads\\Cool Game.exe"
 
 def test_lockdown_is_on_by_default_and_reaches_the_pc(parent):
     lock = parent.get("/api/device/rules", headers=ADAM).json()["lockdown"]
-    assert lock == {"app_control": True, "steam_store": False, "allowed": []}
+    assert lock == {"app_control": True, "steam_store": False, "steam_community": True, "allowed": []}
     adam = next(k for k in parent.get("/api/parent/overview").json()["kids"] if k["id"] == "adam")
     assert adam["lockdown"]["app_control"] is True
 
@@ -20,6 +20,15 @@ def test_switches_are_per_kid(parent):
     assert lock["app_control"] is False and lock["steam_store"] is True
     barrett = parent.get("/api/device/rules", headers={"Authorization": "Bearer tok-barrett"}).json()["lockdown"]
     assert barrett["app_control"] is True and barrett["steam_store"] is False
+
+
+def test_steam_community_has_its_own_switch(parent):
+    """Adding Steam friends needs the community pages; the store stays closed whichever way that switch is."""
+    r = parent.put("/api/parent/kids/adam/lockdown", json={"steam_community": False}).json()
+    assert r["steam_community"] is False and r["steam_store"] is False
+    parent.put("/api/parent/kids/adam/lockdown", json={"steam_store": True})
+    lock = parent.get("/api/device/rules", headers=ADAM).json()["lockdown"]
+    assert lock["steam_community"] is False and lock["steam_store"] is True
 
 
 def test_blocked_program_shows_in_activity_with_allow(parent):

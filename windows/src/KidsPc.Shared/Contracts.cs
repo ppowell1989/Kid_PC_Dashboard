@@ -83,13 +83,15 @@ public sealed record Rules(
 /// <summary>
 /// The parents' lockdown switches for one kid. AppControl: only programs in folders an administrator installed to
 /// may start in his account (Windows' own software restriction rules), and anything else that turns up is closed.
-/// Allowed: programs or folders a parent let through anyway (full paths). SteamStore false: the Steam store and
-/// community pages don't load on this PC (the library, installs and games still work).
+/// Allowed: programs or folders a parent let through anyway (full paths). SteamStore false: the Steam store
+/// doesn't load on this PC (the library, installs and games still work). SteamCommunity false: the community pages don't
+/// either, and without them nobody can be added as a Steam friend.
 /// </summary>
 public sealed record Lockdown(
     [property: JsonPropertyName("app_control")] bool AppControl = true,
     List<string>? Allowed = null,
-    [property: JsonPropertyName("steam_store")] bool SteamStore = false);
+    [property: JsonPropertyName("steam_store")] bool SteamStore = false,
+    [property: JsonPropertyName("steam_community")] bool SteamCommunity = false);
 
 /// <summary>How the helper keeps drivers current. NvidiaPin "" = newest WHQL driver that has been out a week.</summary>
 public sealed record DriverRules(bool Auto = true, [property: JsonPropertyName("nvidia_pin")] string NvidiaPin = "");

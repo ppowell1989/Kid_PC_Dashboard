@@ -835,11 +835,13 @@ async function loadPcs() {
     const sysRows = rows.filter((r) => r.sys), storeRows = rows.filter((r) => !r.sys);
     const hasPc = sysRows.some((r) => r.app === "kidspc");
     // Lockdown: which programs may start, and the Steam store (lockdown.py on the hub, AppControl/SteamLock on the PC).
-    const L = k.lockdown || { app_control: true, steam_store: false, allowed: [] };
+    const L = k.lockdown || { app_control: true, steam_store: false, steam_community: true, allowed: [] };
     const lockApps = pcRow(L.app_control ? "ok" : "bad", "Programs that can run", L.app_control ? "Installed ones only" : "Anything can run",
       `<button class="ghost small" data-lockapps="${p.id}" data-on="${L.app_control ? 1 : 0}">Change</button>`);
     const lockStore = pcRow("ok", "Steam store", L.steam_store ? "Open" : "Closed",
       `<button class="ghost small" data-lockstore="${p.id}" data-open="${L.steam_store ? 1 : 0}">Change</button>`);
+    const lockCommunity = pcRow("ok", "Steam friends and community", L.steam_community ? "Open" : "Closed",
+      `<button class="ghost small" data-lockcommunity="${p.id}" data-open="${L.steam_community ? 1 : 0}">Change</button>`);
     const allowed = (L.allowed || []).map((a) => pcRow("ok", esc(a.split("\\").pop()), `Allowed by you: ${esc(a)}`,
       `<button class="ghost small" data-unallow="${esc(a)}" data-kid="${p.id}">Remove</button>`)).join("");
     const pc = (k.apps || []).find((a) => a.app === "kidspc"), B = o.builds || {}, b = B.building;
@@ -877,7 +879,7 @@ async function loadPcs() {
         `<p class="hint">Nothing to set up here: the hub installs these by itself and keeps them working.</p>
          <ul class="list">${sysRows.map((r) => r.html).join("")}${hasPc ? updates : ""}</ul>${newer ? `<p class="hint">${newer}</p>` : ""}`) : "",
       hasPc ? pcSec(`lock-${p.id}`, open, "Lockdown", L.app_control ? "ok" : "bad", L.app_control ? (L.steam_store ? "On, Steam store open" : "On") : "Anything can run",
-        `<ul class="list">${lockApps}${lockStore}${allowed}</ul>`) : "",
+        `<ul class="list">${lockApps}${lockStore}${lockCommunity}${allowed}</ul>`) : "",
       hasPc ? pcSec(`fix-${p.id}`, open, "Troubleshooting access", fx[p.id].on ? "needs" : "ok", fx[p.id].on ? "On" : "Off", fixBody(p, fx[p.id], fixKey)) : "",
       hwt ? pcSec(`hw-${p.id}`, open, "Hardware test", hwt.tone, hwt.status, hwt.body) : "",
       pcSec(`dev-${p.id}`, dv.length || p.seen_at ? open : [`dev-${p.id}`], dv.length > 1 ? "Devices" : "Device", "ok", dv.length === 1 ? esc(dv[0].name || dv[0].computer) : dv.length ? `${dv.length}` : "None yet",
@@ -922,10 +924,17 @@ async function loadPcs() {
   }));
   root.querySelectorAll("[data-lockstore]").forEach((b) => (b.onclick = async () => {
     const open = b.dataset.open !== "1", name = kidName(b.dataset.lockstore);
-    const text = open ? `The Steam store and community pages load on ${name}'s PC again (in Steam and its in-game overlay). Games he isn't approved for still won't start.`
-      : `The Steam store and community pages won't load on ${name}'s PC. His library, downloads and approved games keep working. You buy games from the dashboard.`;
+    const text = open ? `The Steam store loads on ${name}'s PC again (in Steam and its in-game overlay). Games he isn't approved for still won't start.`
+      : `The Steam store won't load on ${name}'s PC. His library, downloads and approved games keep working. You buy games from the dashboard.`;
     if (!await sheet({ title: open ? `Open the Steam store on ${name}'s PC?` : `Close the Steam store on ${name}'s PC?`, text, ok: open ? "Open it" : "Close it" })) return;
     await api(`/api/parent/kids/${b.dataset.lockstore}/lockdown`, { method: "PUT", body: { steam_store: open } }); loadPcs();
+  }));
+  root.querySelectorAll("[data-lockcommunity]").forEach((b) => (b.onclick = async () => {
+    const open = b.dataset.open !== "1", name = kidName(b.dataset.lockcommunity);
+    const text = open ? `${name} can add Steam friends. Steam's public profiles, groups and forums load too, and people ${name} doesn't know can send friend requests.`
+      : `${name} can't add new Steam friends, and Steam's public profiles, groups and forums won't load. Friends already added stay.`;
+    if (!await sheet({ title: open ? `Open Steam's community pages on ${name}'s PC?` : `Close Steam's community pages on ${name}'s PC?`, text, ok: open ? "Open them" : "Close them" })) return;
+    await api(`/api/parent/kids/${b.dataset.lockcommunity}/lockdown`, { method: "PUT", body: { steam_community: open } }); loadPcs();
   }));
   root.querySelectorAll("[data-unallow]").forEach((b) => (b.onclick = async () => {
     await api(`/api/parent/kids/${b.dataset.kid}/allowed-apps?path=${encodeURIComponent(b.dataset.unallow)}`, { method: "DELETE" }); loadPcs();
