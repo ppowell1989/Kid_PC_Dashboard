@@ -21,7 +21,7 @@ internal sealed class PipeHelper : IHelper
 /// <summary>
 /// Stand-in helper for "KidsPcShell.exe --demo &lt;scene&gt;": canned data, no hub, no helper, nothing launches.
 /// Used by windows\tests\Screenshots.ps1 so every screen of the design can be looked at on real Windows pixels.
-/// Scenes: home, catalogue, ask (with "Use my points"), ask-short (not enough points), chat, chat-friend, chat-group, chat-ask-group, voice, family, warning, lock, themes, power, site-ask, site-open, tour (the Christmas splash), tour-&lt;step&gt; (see MainWindow.Tour.cs), tour-plain. Add "--theme &lt;id&gt;" to see one in another look.
+/// Scenes: home, catalogue, ask (with "Use my points"), ask-short (not enough points), chat, chat-friend, chat-group, chat-ask-group, voice, calling (his own call ringing), friends (who to call), call (a friend is calling), family, warning, lock, themes, power, site-ask, site-open, tour (the Christmas splash), tour-&lt;step&gt; (see MainWindow.Tour.cs), tour-plain. Add "--theme &lt;id&gt;" to see one in another look.
 /// </summary>
 internal sealed class DemoHelper(string scene) : IHelper
 {
@@ -69,6 +69,7 @@ internal sealed class DemoHelper(string scene) : IHelper
                 new("friend-demo", "Max", "friend", 25, 25, scene != "lock", scene == "lock" ? "Off while the PC is locked" : ""),
                 new("group-demo", "Minecraft crew", "group", 35, 35, scene != "lock", scene == "lock" ? "Off while the PC is locked" : "",
                     ["Barrett", "Max", "Leo", "Grandma"]),
+                .. scene == "friends" ? new ChatConv[] { new("friend-leo", "Leo", "friend", 0, 0, true), new("friend-sam", "Sam", "friend", 0, 0, true), new("friend-oli", "Oliver", "friend", 0, 0, true) } : [],
             ], true, true, true,
             [new("kid:barrett", "Barrett", "kid"), new("parent:Mom", "Mom", "parent"), new("parent:Dad", "Dad", "parent"),
              new("friend:a", "Max", "friend"), new("friend:b", "Sam", "friend"), new("friend:c", "Leo", "friend"), new("relative:d", "Grandma", "relative")],
@@ -77,7 +78,9 @@ internal sealed class DemoHelper(string scene) : IHelper
             "chat_picture_get" => new ChatPicture(DemoPicture()),
             "chat_send" or "chat_picture" or "chat_group_ask" => new { sent = true },
             "install" => new InstallResult("none", null, "Demo mode: nothing was installed."),
-            "voice_token" or "family_voice_token" => scene is "voice" or "family" ? new VoiceToken("demo", "demo", "demo") : throw new HelperSaidNo("Voice chat is off in demo mode."),
+            "voice_token" or "family_voice_token" => scene is "voice" or "family" or "calling" ? new VoiceToken("demo", "demo", "demo") : throw new HelperSaidNo("Voice chat is off in demo mode."),
+            "calls" => new CallNews(scene == "call" ? new IncomingCall(1, "Max", false) : null, [],
+                [new("friend-demo", "Max", "here"), new("friend-leo", "Leo", "alerts"), new("friend-sam", "Sam", "talking", "Barrett"), new("friend-oli", "Oliver", "away")]),
             _ => null,
         };
         return Task.FromResult((T?)result);

@@ -72,7 +72,17 @@ public partial class MainWindow
                 OpenThemes(this, new RoutedEventArgs());
                 break;
             case "voice":
-                OpenVoice();   // voice.html shows a made-up room when the token says "demo"
+                await OpenVoiceAsync(family: false);   // voice.html shows a made-up room when the token says "demo"
+                break;
+            case "calling":   // his own call, ringing
+                await OpenVoiceAsync(family: false, calling: "Max");
+                break;
+            case "friends":   // who to call or write to
+                await PollCallsAsync();
+                OpenFriends();
+                break;
+            case "call":      // a friend is calling
+                await PollCallsAsync();
                 break;
             case "family":
                 await OpenVoiceAsync(family: true);   // Barrett is "in family voice" on the card behind it

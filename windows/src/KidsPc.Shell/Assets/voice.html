@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <title>Chat with a friend</title>
-<!-- GUESS: pinned LiveKit browser client. To avoid the CDN, download this file into Assets\ and point at it. -->
-<script src="https://cdn.jsdelivr.net/npm/livekit-client@2.5.7/dist/livekit-client.umd.min.js"></script>
+<!-- LiveKit's browser client 2.5.7 (Apache 2.0), next to this page so a call never waits on somebody else's server. -->
+<script src="livekit-client.umd.js"></script>
 <style>
   /* The kid's voice room. It takes the shell's theme from "theme=" in the address (see Theme.cs); each theme is
      a handful of values below. The window frame and Leave button are drawn by VoiceWindow.xaml. */
@@ -57,6 +57,8 @@
   .person.talking .pstate { color: var(--ok-text); }
   .person.muted .orb { background: var(--off); }
   .person.muted .pstate { color: var(--bad-text); }
+  .person.ringing .orb { opacity: .55; animation: pulse 1.4s infinite; }
+  @keyframes pulse { from { box-shadow: 0 0 0 0 var(--ok); } to { box-shadow: 0 0 0 20px transparent; } }
   .empty { grid-column: 1 / -1; color: var(--muted); text-align: center; padding: 20px 10px; border: 2px dashed var(--off); border-radius: var(--r); }
   #mute { width: 100%; font: 19px/1 var(--display), "Segoe UI", sans-serif; padding: 17px 10px 18px; border: 0; border-radius: var(--r); cursor: pointer;
           color: var(--on-accent, #fff); background: var(--accent); }
@@ -69,7 +71,7 @@
 <p id="status">Connecting…</p>
 <ul id="people"></ul>
 <button id="mute">Mute my mic</button>
-<p class="hint" id="hint">This button only changes your own microphone. Friends join with the link Mom or Dad sent them.</p>
+<p class="hint" id="hint">This button only changes your own microphone. Your friends keep talking when you do.</p>
 <script>
 const p = new URLSearchParams(location.hash.slice(1));
 const LK = window.LivekitClient;
@@ -80,21 +82,55 @@ const demo = p.get("url") === "demo";
 const family = p.get("room") === "family";   // the family room: brothers only, no invite links
 if (family) $("#hint").textContent = "This button only changes your own microphone. Only your family can join this room.";   // "KidsPcShell.exe --demo voice": a made-up room, for looking at the design
 
+// ---------------------------------------------------------------- calls. The shell (VoiceWindow.xaml.cs) says who is
+// being rung and when that ended; this page shows it, plays the tone, and asks for the window to close when it's over.
+const waiting = new Set((p.get("calling") || "").split("\n").filter(Boolean));
+let audio, tone, note = "", closing, met = false;
+function beep(freqs, len, vol, gap = 0) {
+  try {
+    audio = audio || new AudioContext();
+    freqs.forEach((f, i) => {
+      const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + i * gap;
+      o.type = "triangle"; o.frequency.value = f; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + len);
+      o.connect(g).connect(audio.destination); o.start(t); o.stop(t + len);
+    });
+  } catch { /* no sound device */ }
+}
+const chime = () => beep([523, 659, 784], .35, .14, .1);
+function ring() {
+  if (!waiting.size) { clearInterval(tone); tone = 0; return; }
+  if (tone || demo) return;
+  const play = () => beep([440, 480], 1.1, .05);
+  play(); tone = setInterval(play, 3000);
+}
+function closeIn(ms) { clearTimeout(closing); if (ms && !demo) closing = setTimeout(() => window.chrome.webview.postMessage("close"), ms); }
+const redraw = () => (window.kidsPcDraw || (() => {}))();
+window.kidsPc = {
+  calling(name) { waiting.add(name); note = ""; closeIn(0); ring(); redraw(); },
+  ended(text, last) {
+    for (const n of [...waiting]) if (last || text.startsWith(n)) waiting.delete(n);
+    ring(); note = text; redraw();
+    if (last && !someoneHere()) closeIn(6000);
+  },
+};
+let someoneHere = () => false;
+
 // One card per person. The only microphone anyone can switch is their own.
 function draw(people, micOn) {
   $("#people").innerHTML = people.map((x) => `<li class="person ${x.muted ? "muted" : x.talking ? "talking" : ""}">
       <div class="orb">${esc(x.name).slice(0, 1).toUpperCase()}</div>
       <div class="pname">${esc(x.name)}${x.me ? " <small>(you)</small>" : ""}</div>
       <div class="pstate">${x.muted ? "mic off" : x.talking ? "talking" : "listening"}</div></li>`).join("")
-    + (people.length < 2 ? `<li class="empty">Waiting for ${family ? "family" : "a friend"} to join…</li>` : "");
-  $("#status").textContent = people.length < 2 ? "You're in. Nobody else is here yet." : "Connected";
+    + [...waiting].map((n) => `<li class="person ringing"><div class="orb">${esc(n).slice(0, 1).toUpperCase()}</div><div class="pname">${esc(n)}</div><div class="pstate">ringing…</div></li>`).join("");
+  const others = people.filter((x) => !x.me).map((x) => x.name);
+  $("#status").textContent = note || (waiting.size ? `Calling ${[...waiting].join(" and ")}…` : others.length ? `Talking with ${others.join(" and ")}` : "Joining…");
   $("#mute").textContent = micOn ? "Mute my mic" : "Unmute my mic";
   $("#mute").classList.toggle("off", !micOn);
 }
 
 if (demo) {
   let on = true;
-  const others = family ? [{ name: "Barrett", talking: true }] : [{ name: "Max", talking: true }, { name: "Oliver", muted: true }];
+  const others = waiting.size ? [] : family ? [{ name: "Barrett", talking: true }] : [{ name: "Max", talking: true }, { name: "Oliver", muted: true }];
   const show = () => draw([{ name: p.get("name") || "Adam", me: true, muted: !on }, ...others], on);
   $("#mute").onclick = () => { on = !on; show(); };
   show();
@@ -105,6 +141,7 @@ if (demo) {
   // stronger filter some systems have; a browser without it ignores the request.
   const MIC = { echoCancellation: true, noiseSuppression: true, autoGainControl: true, voiceIsolation: true };
   const room = new LK.Room({ audioCaptureDefaults: MIC });
+  someoneHere = () => room.remoteParticipants.size > 0;
   let micNote = "";   // set when the microphone can't be switched on, shown in place of the status
   const render = () => {
     if (room.state !== LK.ConnectionState.Connected) return;
@@ -119,15 +156,28 @@ if (demo) {
     catch (e) { micNote = "Your microphone isn't working. You can still listen. Ask Mom or Dad."; }
     render();
   }
+  window.kidsPcDraw = render;
   const E = LK.RoomEvent;
+  // Somebody came in: it isn't ringing any more (their name is on a card now). Everybody left: the call is over, with a
+  // little time to come back after a hiccup in their internet.
+  const arrived = (x) => { met = true; note = ""; waiting.delete(x.name); closeIn(0); ring(); };
+  room.on(E.ParticipantConnected, (x) => { arrived(x); chime(); });
+  room.on(E.ParticipantDisconnected, (x) => {
+    if (someoneHere() || waiting.size) return;
+    note = `${x.name || "Your friend"} left the call.`;
+    closeIn(12000);
+  });
   room.on(E.TrackSubscribed, (t) => { if (t.kind === "audio") document.body.appendChild(t.attach()); render(); });
   for (const e of [E.ParticipantConnected, E.ParticipantDisconnected, E.ActiveSpeakersChanged, E.TrackMuted, E.TrackUnmuted,
                    E.TrackPublished, E.TrackUnpublished, E.LocalTrackPublished, E.LocalTrackUnpublished])
     room.on(e, render);
-  room.on(E.Disconnected, () => { $("#status").textContent = "Disconnected"; $("#status").className = "bad"; });
+  room.on(E.Disconnected, () => { $("#status").textContent = "The call ended."; $("#status").className = "bad"; closeIn(6000); });
   (async () => {
     try { await room.connect(p.get("url"), p.get("token")); }
     catch (e) { $("#status").textContent = "Couldn't connect: " + e.message; $("#status").className = "bad"; return; }
+    room.remoteParticipants.forEach(arrived);
+    ring();
+    if (!met && !waiting.size) closeIn(60000);   // he answered, but the other side never made it in
     await setMic(true);
   })();
   $("#mute").onclick = () => setMic(!room.localParticipant.isMicrophoneEnabled);

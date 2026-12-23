@@ -25,7 +25,7 @@ public partial class MainWindow : Window
         _poll.Tick += async (_, _) => await RefreshAsync();
         Loaded += async (_, _) =>
         {
-            DrawBackdrop(); StartTaskBar(); StartStuck(); await RefreshAsync(); _poll.Start(); StartChat();
+            DrawBackdrop(); StartTaskBar(); StartStuck(); await RefreshAsync(); _poll.Start(); StartChat(); StartCalls();
             if (App.DemoScene is { } scene) await ShowDemoSceneAsync(scene);
         };
         SizeChanged += (_, _) => DrawBackdrop();
@@ -248,7 +248,7 @@ public partial class MainWindow : Window
         var percent = _state.InstallPercent ?? [];
         var onTheWay = rules.Games.Where(g => coming.ContainsKey(g.Id) && !_state.InstalledGameIds.Contains(g.Id)).ToList();
         // Only rebuild when something changed, so a tile doesn't lose its hover glow every time the shell polls.
-        var sig = string.Join("|", installed.Select(g => $"{g.Id}:{g.Title}:{g.ImageUrl}:{PlayedCaption(g)}:{g.Together}")) + $"|friends:{rules.Friends.Count}|"
+        var sig = string.Join("|", installed.Select(g => $"{g.Id}:{g.Title}:{g.ImageUrl}:{PlayedCaption(g)}:{g.Together}")) + $"|friends:{CanCallAnyone(rules)}|"
             + string.Join("|", onTheWay.Select(g => $"{g.Id}:{coming[g.Id]}:{percent.GetValueOrDefault(g.Id, -1)}"));
         if (sig == _homeSig && HomeTiles.Children.Count > 0) return;
         _homeSig = sig;
@@ -264,7 +264,7 @@ public partial class MainWindow : Window
             HomeTiles.Children.Add(tile);
         }
         HomeTiles.Children.Add(Tile("Web\nChrome", () => Launcher.LaunchChrome(), glyph: "\uE774"));
-        HomeTiles.Children.Add(Tile("Chat with a friend\nVoice", OpenVoice, enabled: rules.Friends.Count > 0, glyph: "\uE720"));
+        HomeTiles.Children.Add(Tile("Chat with a friend\nCall or message", OpenFriends, enabled: CanCallAnyone(rules), glyph: "\uE720"));
         Recolour(HomeTiles);
     }
 
@@ -667,44 +667,47 @@ public partial class MainWindow : Window
         catch (Exception ex) { target.Text = $"Couldn't send. {Plain(ex)}"; }
     }
 
-    private void OpenVoice() => _ = OpenVoiceAsync(family: false);
+    private string _voiceRoom = "", _voiceRoomName = "";   // "family" or "friends", and the hub's name for the room
 
-    private string _voiceRoom = "";
-
-    /// <summary>Opens the voice window: his own room (friends join with invite links) or the family room
-    /// (both brothers, no link). Only one at a time, so switching rooms leaves the other one.</summary>
-    private async Task OpenVoiceAsync(bool family)
+    /// <summary>Opens the voice window for a call: his own room, the family room, or his brother's when the friend they
+    /// share is already in there. Only one at a time, so switching rooms leaves the other one.</summary>
+    /// <param name="calling">Who is being rung, for the window to say so ("" when they are already there).</param>
+    /// <param name="behind">He answered from inside a game: the window opens behind it and he keeps playing.</param>
+    private async Task OpenVoiceAsync(bool family, long call = 0, string calling = "", bool behind = false)
     {
         var room = family ? "family" : "friends";
-        if (_voice is { IsLoaded: true })
-        {
-            if (_voiceRoom == room)
-            {
-                if (_voice.WindowState == WindowState.Minimized) _voice.WindowState = WindowState.Normal;
-                _voice.Activate();
-                return;
-            }
-            _voice.Close();
-        }
         try
         {
-            var vt = await _helper.GetAsync<VoiceToken>(new PipeRequest(family ? "family_voice_token" : "voice_token"));
+            var vt = await _helper.GetAsync<VoiceToken>(new PipeRequest("voice_token", Detail: call.ToString()));
+            if (_voice is { IsLoaded: true })
+            {
+                if (_voiceRoomName == vt!.Room)   // one more person rung into the call he is already in
+                {
+                    _voice.Calling(calling);
+                    if (behind) return;
+                    if (_voice.WindowState == WindowState.Minimized) _voice.WindowState = WindowState.Normal;
+                    _voice.Activate();
+                    return;
+                }
+                _voice.Close();
+            }
             // No Owner: an owned window always sits above the home screen, so it would float over everything again.
-            var w = new VoiceWindow(vt!, _state!.Rules!.Kid.Name, Theme.Current, family);
+            var w = new VoiceWindow(vt!, _state!.Rules!.Kid.Name, Theme.Current, family, calling, behind);
             w.Closed += async (_, _) =>
             {
                 if (_voice != w) return;
-                _voice = null; _voiceRoom = "";
+                _voice = null; _voiceRoom = _voiceRoomName = "";
+                HangUpRinging();
                 RedrawFamily();
                 try { await _helper.GetAsync<object>(new PipeRequest("voice_state", Detail: "")); } catch { /* helper restarting */ }
             };
-            _voice = w; _voiceRoom = room;
+            _voice = w; _voiceRoom = room; _voiceRoomName = vt!.Room;
             w.Show();
             RedrawFamily();   // the Talk button turns into "You're in family voice" straight away
             try { await _helper.GetAsync<object>(new PipeRequest("voice_state", Detail: room)); } catch { /* only feeds the Family row */ }
         }
-        catch (HelperSaidNo no) { StatusLine.Text = no.Message; }      // "Voice chat is off while the PC is locked."
-        catch (Exception ex) { CouldNotStart("Voice chat", ex); }
+        catch (HelperSaidNo no) { CallSays(no.Message); HangUpRinging(); }      // "Voice chat is off while the PC is locked."
+        catch (Exception ex) { CouldNotStart("Voice chat", ex); HangUpRinging(); }
     }
 
     private void ShutDown(object s, RoutedEventArgs e)

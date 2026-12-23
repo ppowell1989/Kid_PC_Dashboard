@@ -4,30 +4,40 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#f4f7fc">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Chat">
 <title>Voice and Chat</title>
-<!-- Friends open this page from outside the house. Only app.css and /static/fonts/ are reachable there,
-     so everything else this page needs is inline. -->
+<!-- Friends open this page from outside the house. Only /join/, app.css and /static/fonts/ are reachable there,
+     so everything else this page needs is inline or under /join/ (see calls.py). -->
 <link rel="stylesheet" href="/static/app.css">
-<!-- GUESS: pinned LiveKit browser client. Vendor this file into /static if you prefer no CDN. -->
-<script src="https://cdn.jsdelivr.net/npm/livekit-client@2.5.7/dist/livekit-client.umd.min.js"></script>
+<link rel="manifest" href="/join/LINK_CODE/app.webmanifest">
+<link rel="icon" href="/join/icon-192.png">
+<link rel="apple-touch-icon" href="/join/icon-192.png">
+<script src="/join/livekit.js"></script>
 </head>
 <body class="voice">
 <div class="sky" aria-hidden="true"></div>
 <main>
-  <div class="brand hero">
-    <div class="logo" aria-hidden="true"></div>
-    <h1 id="title">Voice chat</h1>
-  </div>
-  <p id="status">Press Join to talk. Your browser will ask to use the microphone.</p>
-  <ul id="people" class="crew"></ul>
-  <div class="actions even">
-    <button id="join" class="good">Join</button>
-    <button id="mute" hidden>Mute my mic</button>
-    <button id="leave" class="ghost" hidden>Leave</button>
-  </div>
-  <p class="muted" id="hint">A parent created this link and can switch it off at any time.</p>
+  <h1 id="title" class="hi">Hi!</h1>
+  <p id="status" role="status"></p>
 
-  <!-- Text chat with the same kid. His parents can read it all. -->
+  <!-- Not in a call: one card per kid, with a Call button -->
+  <ul id="kids" class="callees"></ul>
+
+  <!-- In a call -->
+  <ul id="people" class="crew"></ul>
+  <div class="actions even" id="inCall" hidden>
+    <button id="mute" class="ghost">Mute my mic</button>
+    <button id="leave" class="bad">Hang up</button>
+  </div>
+
+  <!-- "Get told when Adam calls or writes" -->
+  <section id="alerts" class="card alertask" hidden>
+    <div><b id="alertTitle"></b><p class="muted" id="alertText"></p></div>
+    <button id="alertOn" hidden>Turn on alerts</button>
+  </section>
+
+  <!-- Text chat with the same kids. Their parents can read it all. -->
   <section id="chatBox" class="card chat friendchat" hidden>
     <h2>Messages</h2>
     <div id="fconvs" class="convpills" hidden></div>
@@ -41,73 +51,287 @@
     </form>
     <p class="muted small" id="fwho"></p>
   </section>
+  <p class="muted foot"><span id="hint">A parent made this link for you and can switch it off at any time.</span> <button type="button" class="linky" id="alertOff" hidden>Turn off alerts here</button></p>
 </main>
+
+<!-- Ringing: over everything, both when a kid calls and while this friend's own call rings -->
+<div id="ring" class="ring" role="dialog" aria-labelledby="ringName" hidden>
+  <div class="orb" id="ringOrb"></div>
+  <h2 id="ringName"></h2>
+  <p id="ringText"></p>
+  <div class="actions even">
+    <button id="ringYes" class="good">Answer</button>
+    <button id="ringNo" class="ghost">Not now</button>
+  </div>
+</div>
 <script>
-const code = location.pathname.split("/").pop();
+const code = location.pathname.split("/")[2];
 const LK = window.LivekitClient;
-let room, micNote = "";   // micNote: set when the microphone can't be switched on, shown in place of the status
 const $ = (s) => document.querySelector(s);
-const esc = (s) => String(s).replace(/[<>&"]/g, "");
+const h = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const say = (text, bad = false) => { $("#status").textContent = text; $("#status").className = bad ? "bad" : ""; };
+const and = (names) => names.length < 2 ? names.join("") : names.slice(0, -1).join(", ") + " and " + names[names.length - 1];
+
+// live = the hub's newest answer; call = the call this page is ringing or in.
+let live = { kids: [], relative: false }, room, micNote = "", call = null, aloneTimer, dead = false;
+const kidName = (id) => (live.kids.find((k) => k.id === id) || {}).name || "";
+
+async function post(path, body) {
+  const r = await fetch(`/join/${code}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body || {}) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(typeof j.detail === "string" ? j.detail : "That didn't work. Try again.");
+  return j;
+}
+
+// ---------------------------------------------------------------- sounds (made here, no files). A browser plays them only
+// after the first tap on the page; before that an alert does the telling.
+let audio;
+addEventListener("pointerdown", () => { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); if (room) room.startAudio().catch(() => {}); });
+function tone(freq, at, len, vol = .16) {
+  if (!audio || audio.state !== "running") return;
+  const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + at;
+  o.type = "triangle"; o.frequency.value = freq;
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + .02); g.gain.exponentialRampToValueAtTime(.001, t + len);
+  o.connect(g).connect(audio.destination); o.start(t); o.stop(t + len);
+}
+const chime = () => { tone(784, 0, .25); tone(1047, .13, .4); };
+const joined = () => { tone(523, 0, .2); tone(659, .1, .2); tone(784, .2, .35); };
+let ringing;
+function ringtone(kind) {   // "in": somebody is calling here; "out": this friend's own call is ringing
+  if (ringing && ringing.kind === kind) return;
+  if (ringing) { clearInterval(ringing.id); navigator.vibrate && navigator.vibrate(0); }
+  ringing = null;
+  if (!kind) return;
+  const play = kind === "in" ? () => { [659, 784, 988, 784].forEach((f, i) => { tone(f, i * .16, .3, .22); tone(f, .9 + i * .16, .3, .22); }); navigator.vibrate && navigator.vibrate([300, 150, 300]); }
+    : () => { tone(440, 0, .9, .06); tone(480, 0, .9, .06); };
+  play(); ringing = { kind, id: setInterval(play, 3000) };
+}
+
+// ---------------------------------------------------------------- calling
+function draw() {
+  const inRoom = !!room;
+  $("#title").textContent = live.name ? `Hi ${live.name}!` : "Hi!";
+  $("#kids").hidden = inRoom || live.relative;
+  $("#inCall").hidden = !inRoom;
+  if (!inRoom) $("#people").innerHTML = "";
+  const html = live.kids.map((k) => `<li><div class="orb">${h(k.name.slice(0, 1).toUpperCase())}<i class="${k.can ? "on" : ""}"></i></div>
+      <div class="cname"><b>${h(k.name)}</b><span class="muted">${k.talking ? "In the voice room now" : k.can ? "Can talk now" : "Can't talk right now"}</span></div>
+      <button data-call="${h(k.id)}" class="${k.can ? "good" : "ghost"}" aria-label="Call ${h(k.name)}">${k.talking ? "Join" : "Call"}</button></li>`).join("");
+  if (html !== $("#kids").dataset.html) {
+    $("#kids").innerHTML = $("#kids").dataset.html = html;
+    $("#kids").querySelectorAll("[data-call]").forEach((b) => (b.onclick = () => startCall(b.dataset.call)));
+  }
+  // The ringing screen: somebody calling in, or our own call going out.
+  const inc = live.incoming, out = call && call.state === "ringing" && call;
+  $("#ring").hidden = !inc && !out;
+  if (inc || out) {
+    const who = inc ? inc.name : kidName(call.kid);
+    $("#ringOrb").textContent = who.slice(0, 1).toUpperCase();
+    $("#ringName").textContent = who;
+    $("#ringText").textContent = inc ? "is calling you" : "Ringing…";
+    $("#ringYes").hidden = !inc;
+    $("#ringNo").textContent = inc ? "Not now" : "Hang up";
+    $("#ringNo").className = inc ? "ghost" : "bad";
+  }
+  ringtone(inc ? "in" : out ? "out" : "");
+}
+
+async function startCall(kid) {
+  if (call) return;
+  if (!LK) return say("Voice chat couldn't load. Reload the page and try again.", true);
+  say("");
+  let c;
+  try { c = await post("/call", { kid }); } catch (e) { return say(e.message, true); }
+  if (c.state === "off") return say(`${c.name} can't talk right now, but will see that you called. You can write a message.`);
+  call = { id: c.id, kid, state: c.state, mine: true };
+  draw();
+  await enter(kid);
+}
+
+async function answer(c) {
+  if (call) await hangUp();   // one call at a time
+  let a;
+  live.incoming = null; ringtone("");
+  try { a = await post(`/call/${c.id}/answer`); } catch (e) { draw(); return say(e.message, true); }
+  call = { id: c.id, kid: a.kid, state: "answered" };
+  draw();
+  await enter(a.kid);
+}
+
+/** Into the kid's voice room, with the microphone on. */
+async function enter(kid) {
+  const mine = call;
+  try {
+    const r = await fetch(`/api/voice/join/${code}?kid=${encodeURIComponent(kid)}`, { method: "POST" });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.detail || "This link is not active.");
+    if (call !== mine) return;   // hung up while this was on its way
+    const E = LK.RoomEvent, rm = room = new LK.Room({ audioCaptureDefaults: MIC });
+    let met = false;
+    rm.on(E.TrackSubscribed, (track) => { if (track.kind === "audio") document.body.appendChild(track.attach()); renderPeople(); });
+    rm.on(E.TrackUnsubscribed, (track) => track.detach().forEach((el) => el.remove()));
+    rm.on(E.ParticipantConnected, () => { met = true; clearTimeout(aloneTimer); joined(); if (call) call.state = "answered"; draw(); });
+    rm.on(E.ParticipantDisconnected, (p) => {
+      if (!met || rm.remoteParticipants.size) return;
+      say(`${p.name || "Everyone"} left.`);
+      aloneTimer = setTimeout(() => hangUp("The call ended."), 12000);   // time to come back after a hiccup
+    });
+    for (const e of [E.ParticipantConnected, E.ParticipantDisconnected, E.ActiveSpeakersChanged, E.TrackMuted, E.TrackUnmuted,
+                     E.TrackPublished, E.TrackUnpublished, E.LocalTrackPublished, E.LocalTrackUnpublished])
+      rm.on(e, renderPeople);
+    rm.on(E.Disconnected, () => { if (room === rm) over("The call ended."); });
+    rm.on(E.AudioPlaybackStatusChanged, () => { if (!rm.canPlaybackAudio) say("Tap anywhere to hear the call."); });
+    await rm.connect(j.url, j.token);
+    if (room !== rm) return rm.disconnect();
+    met = rm.remoteParticipants.size > 0;
+    if (met && call) { call.state = "answered"; }
+    draw(); renderPeople();
+    await setMic(true);
+  } catch (e) {
+    const id = call === mine && mine.mine && mine.state === "ringing" ? mine.id : 0;
+    if (id) post(`/call/${id}/cancel`).catch(() => {});
+    if (call === mine) over("");
+    say("Couldn't connect: " + e.message, true);
+  }
+}
+
+function over(text) {
+  const r = room;
+  room = null; call = null; micNote = ""; clearTimeout(aloneTimer);
+  if (r) r.disconnect();
+  document.querySelectorAll("body > audio").forEach((a) => a.remove());
+  if (text !== null) say(text || "");
+  draw();
+}
+async function hangUp(text = "") {
+  const c = call;
+  over(text);
+  if (c && c.mine && c.state === "ringing") await post(`/call/${c.id}/cancel`).catch(() => {});
+}
 
 // One card per person. The only microphone anyone can switch is their own.
 function renderPeople() {
   if (!room || room.state !== LK.ConnectionState.Connected) return;
   const me = room.localParticipant, all = [me, ...room.remoteParticipants.values()];
   $("#people").innerHTML = all.map((p) => {
-    const muted = !p.isMicrophoneEnabled, name = esc(p.name || p.identity);
+    const muted = !p.isMicrophoneEnabled, name = h(p.name || p.identity);
     return `<li class="person ${muted ? "muted" : p.isSpeaking ? "talking" : ""}">
       <div class="orb">${name.slice(0, 1).toUpperCase()}</div>
       <div class="pname">${name}${p === me ? " <small>(you)</small>" : ""}</div>
       <div class="pstate">${muted ? "mic off" : p.isSpeaking ? "talking" : "listening"}</div></li>`;
   }).join("");
   $("#mute").textContent = me.isMicrophoneEnabled ? "Mute my mic" : "Unmute my mic";
-  $("#mute").className = me.isMicrophoneEnabled ? "" : "bad";
+  $("#mute").className = me.isMicrophoneEnabled ? "ghost" : "";
   if (micNote) say(micNote, true);
+  else if (all.length > 1) say(`Talking with ${and(all.slice(1).map((p) => p.name || p.identity))}`);
 }
 
 // The browser's own microphone clean-up: echo, steady background noise and level. voiceIsolation asks for the
 // stronger filter some systems have; a browser without it ignores the request.
 const MIC = { echoCancellation: true, noiseSuppression: true, autoGainControl: true, voiceIsolation: true };
 async function setMic(on) {
+  if (!room) return;
   try { await room.localParticipant.setMicrophoneEnabled(on); micNote = ""; }
   catch (e) { micNote = "Your microphone isn't working. Allow it in your browser, then press Unmute my mic. You can still listen."; }
   renderPeople();
 }
+$("#mute").onclick = () => room && setMic(!room.localParticipant.isMicrophoneEnabled);
+$("#leave").onclick = () => hangUp("You left the call.");
+$("#ringYes").onclick = () => live.incoming && answer(live.incoming);
+$("#ringNo").onclick = async () => {
+  if (!live.incoming) return hangUp();
+  const id = live.incoming.id;
+  live.incoming = null; draw();
+  await post(`/call/${id}/decline`).catch(() => {});
+};
 
-function showJoined(on) {
-  $("#join").hidden = on; $("#mute").hidden = $("#leave").hidden = !on;
-  $("#hint").textContent = on ? "The mic button only changes your own microphone." : "A parent created this link and can switch it off at any time.";
-  if (!on) $("#people").innerHTML = "";
+// ---------------------------------------------------------------- news every two seconds
+let asking = false, turn = 0;
+async function loadLive() {
+  if (asking || dead) return;
+  asking = true;
+  const mine = ++turn, focus = document.visibilityState === "visible" && document.hasFocus() ? 1 : 0;
+  try {
+    const r = await fetch(`/join/${code}/live?focus=${focus}&room=${encodeURIComponent(room && call ? call.kid : "")}`);
+    if (r.status === 404) { dead = true; over(null); $("#kids").hidden = $("#alerts").hidden = $("#chatBox").hidden = true; return say("This link doesn't work any more. Ask for a new one.", true); }
+    if (!r.ok || mine !== turn) return;
+    const j = await r.json();
+    if (call && j.incoming && j.incoming.id === call.id) j.incoming = null;   // answered while this was on its way
+    live = j;
+    const o = j.outgoing;
+    if (call && call.mine && call.state === "ringing" && o && o.id === call.id && o.state !== "ringing") {
+      if (o.state === "answered") { call.state = "answered"; say(`${kidName(call.kid)} is joining…`); }
+      else { const n = kidName(call.kid); over(o.state === "declined" ? `${n} can't talk right now. You can write a message.` : `${n} didn't answer. You can write a message, and ${n} will see that you called.`); }
+    }
+    draw(); drawAlerts();
+    if (wantAnswer && j.incoming && j.incoming.id === wantAnswer) { wantAnswer = 0; answer(j.incoming); }
+  } catch { /* offline for a moment: the next round asks again */ }
+  finally { asking = false; }
 }
 
-$("#join").onclick = async () => {
-  if (!LK) return say("Voice chat couldn't load. Check your internet connection and reload.", true);
-  say("Connecting…");
-  let j;
+// ---------------------------------------------------------------- alerts when this page is closed
+const canPush = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const iPhone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+const onHomeScreen = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
+let sub, subKnown = false, alertNote = "";
+const unb64 = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - s.length % 4) % 4)), (c) => c.charCodeAt(0));
+if (canPush) {
+  navigator.serviceWorker.register("/join/sw.js", { scope: "/join/" })
+    .then((reg) => reg.pushManager.getSubscription())
+    .then(async (s) => { sub = s; if (s) await post("/alerts", s.toJSON()).catch(() => {}); })   // told again each visit, so the hub never loses it
+    .catch(() => {}).finally(() => { subKnown = true; drawAlerts(); });
+  navigator.serviceWorker.addEventListener("message", (e) => { if (e.data && e.data.open) follow(e.data.open); });
+}
+function drawAlerts() {
+  if (dead || !live.name) return;
+  const who = live.relative ? "someone writes" : `${live.kids.map((k) => k.name).join(" or ")} calls or writes`;
+  let text = "", button = false;
+  if (canPush && !subKnown) return;
+  if (canPush && sub && Notification.permission === "granted") text = "";
+  else if (canPush && Notification.permission === "denied") text = "Alerts are blocked in this browser. Allow notifications for this site in its settings, then reload.";
+  else if (canPush) { text = alertNote || "Works even when this page is closed."; button = true; }
+  else if (iPhone && !onHomeScreen) text = "On an iPhone or iPad: tap Share, then Add to Home Screen. Open Chat from there and turn on alerts.";
+  $("#alerts").hidden = !text;
+  $("#alertTitle").textContent = `Get told when ${who}`;
+  $("#alertText").textContent = text;
+  $("#alertOn").hidden = !button;
+  $("#alertOff").hidden = !(sub && Notification.permission === "granted");
+}
+$("#alertOn").onclick = async () => {
+  $("#alertOn").disabled = true;
   try {
-    const r = await fetch(`/api/voice/join/${code}`, { method: "POST" });
-    j = await r.json();
-    if (!r.ok) return say(j.detail || "This link is not active.", true);
-    $("#title").textContent = `Voice chat with ${j.kid_name}`;
-    room = new LK.Room({ audioCaptureDefaults: MIC });
-    const E = LK.RoomEvent;
-    room.on(E.TrackSubscribed, (track) => { if (track.kind === "audio") document.body.appendChild(track.attach()); renderPeople(); });
-    for (const e of [E.ParticipantConnected, E.ParticipantDisconnected, E.ActiveSpeakersChanged, E.TrackMuted, E.TrackUnmuted,
-                     E.TrackPublished, E.TrackUnpublished, E.LocalTrackPublished, E.LocalTrackUnpublished])
-      room.on(e, renderPeople);
-    room.on(E.Disconnected, () => { say("You left the chat."); showJoined(false); });
-    await room.connect(j.url, j.token);
-  } catch (e) { return say("Couldn't connect: " + e.message, true); }
-  say(`Connected as ${j.friend_name}.`);
-  showJoined(true);
-  await setMic(true);
+    if (await Notification.requestPermission() === "granted") {
+      const reg = await navigator.serviceWorker.ready;
+      const s = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: unb64(live.alert_key) });
+      await post("/alerts", s.toJSON());
+      sub = s; alertNote = ""; say("Alerts are on.");
+    }
+  } catch (e) { alertNote = `Alerts didn't turn on. ${e.message}`; }
+  $("#alertOn").disabled = false;
+  drawAlerts();
 };
-$("#mute").onclick = () => setMic(!room.localParticipant.isMicrophoneEnabled);
+$("#alertOff").onclick = async () => {
+  const s = sub; sub = null; drawAlerts();
+  if (s) { await post("/alerts/off", { endpoint: s.endpoint }).catch(() => {}); await s.unsubscribe().catch(() => {}); }
+  say("Alerts are off on this device.");
+};
+
+// An alert was tapped: "#answer-12" answers that call, "#call-12" shows it ringing, "#chat-..." opens that chat.
+let wantAnswer = 0;
+function follow(url) {
+  const hash = new URL(url, location.href).hash;
+  if (location.hash) history.replaceState(null, "", location.pathname);
+  if (hash.startsWith("#answer-")) { wantAnswer = +hash.slice(8); loadLive(); }
+  else if (hash.startsWith("#call-")) loadLive();
+  else if (hash.startsWith("#chat-")) openConv(hash.slice(6));
+}
 
 // ---------------------------------------------------------------- text chat
-const chat = { last: 0, started: false, conv: "" };
-const h = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const chat = { last: 0, started: false, conv: "", busy: false };
+// The newest message seen in each chat, kept in this browser, for the dot on a chat with something new.
+const seen = JSON.parse(localStorage.getItem("seen") || "{}"), told = {};
+const sawIt = (id, n) => { if (!((seen[id] || 0) >= n)) { seen[id] = n; localStorage.setItem("seen", JSON.stringify(seen)); } };
+function openConv(id) { chat.conv = id; chat.last = 0; chat.started = false; $("#flog").innerHTML = ""; loadChat(); }
 const fsay = (text) => { $("#fstatus").textContent = text; $("#fstatus").hidden = !text; };
 function linked(text, links) {
   let out = "", at = 0;
@@ -120,20 +344,16 @@ function linked(text, links) {
   return out + h(text.slice(at));
 }
 async function loadChat() {
+  if (dead) return;
   let r;
+  const asked = chat.conv;
   try { r = await fetch(`/join/${code}/chat?after=${chat.last}&conv=${encodeURIComponent(chat.conv)}`); } catch { return fsay("Can't reach the chat right now."); }
-  if (r.status === 404) { $("#chatBox").hidden = true; return say("This invite link is no longer active.", true); }
+  if (r.status === 404) { $("#chatBox").hidden = true; return; }   // loadLive says so
   const j = await r.json().catch(() => null);
-  if (!j) return;
+  if (!j || asked !== chat.conv) return;   // another chat was opened while this was on its way
   if (!j.on) { $("#chatBox").hidden = true; return; }
   $("#chatBox").hidden = false;
-  if (j.relative) {   // a family member's link: text chat in the groups a parent made, no calls
-    document.title = "Family chat";
-    $("#title").textContent = `Hi ${j.friend_name}!`;
-    for (const id of ["#join", "#mute", "#leave", "#people"]) $(id).hidden = true;
-    $("#status").textContent = "Chat with the family here. Keep this page bookmarked.";
-    $("#hint").textContent = "A parent made this link for you and can switch it off at any time.";
-  } else if (!room) $("#title").textContent = `Voice and chat with ${j.kid_name}`;
+  if (j.relative) document.title = "Family chat";   // a family member's link: text chat in the groups a parent made, no calls
   $("#fwho").textContent = j.relative ? "The kids' parents can read these messages and see every picture, video and link."
     : `${j.kid_name}'s parents can read these messages and see every picture, video and link.`;
   $("#fform").hidden = j.relative && !(j.convs || []).length;
@@ -146,13 +366,24 @@ async function loadChat() {
   const pills = $("#fconvs");
   pills.hidden = (j.convs || []).length < 2;
   if (!pills.hidden) {
-    pills.innerHTML = j.convs.map((c) => `<button type="button" class="pill ${c.id === j.conv ? "on" : ""}" data-conv="${h(c.id)}">${h(c.title)}</button>`).join("");
-    pills.querySelectorAll("[data-conv]").forEach((b) => (b.onclick = () => { chat.conv = b.dataset.conv; chat.last = 0; chat.started = false; $("#flog").innerHTML = ""; loadChat(); }));
+    pills.innerHTML = j.convs.map((c) => `<button type="button" class="pill ${c.id === j.conv ? "on" : ""}" data-conv="${h(c.id)}">${h(c.title)}${c.id !== j.conv && c.last_other_id > (seen[c.id] || 0) ? `<i class="dot" title="New message"></i>` : ""}</button>`).join("");
+    pills.querySelectorAll("[data-conv]").forEach((b) => (b.onclick = () => openConv(b.dataset.conv)));
   }
+  // A sound for a new message in any of them, once.
+  let news = false;
+  for (const c of j.convs || []) {
+    if (c.id in told && c.last_other_id > told[c.id]) news = true;
+    told[c.id] = c.last_other_id;
+    if (c.id === j.conv && document.visibilityState === "visible") sawIt(c.id, c.last_other_id);
+  }
+  if (news) chime();
+  const waiting = (j.convs || []).filter((c) => c.last_other_id > (seen[c.id] || 0)).length;
+  document.title = (waiting ? `(${waiting}) ` : "") + (j.relative ? "Family chat" : "Voice and Chat");
   chat.conv = j.conv || "";
   const log = $("#flog"), msgs = j.messages;
   if (!msgs.length) { if (!chat.started) log.innerHTML = `<p class="muted">Say hi to ${h(j.title || j.kid_name)}!</p>`; chat.started = true; return; }
   if (!chat.started) log.innerHTML = "";
+  if (msgs[0].id <= chat.last) return;   // two answers crossed; these are already here
   const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
   log.insertAdjacentHTML("beforeend", msgs.map((m) => `<div class="msg ${m.mine ? "mine" : "kid"} ${m.removed ? "removed" : ""}">
     ${m.mine ? "" : `<div class="who">${h(m.sender)}</div>`}<div class="bubble">${m.video ? `<video controls playsinline preload="none" ${m.picture ? `poster="/join/${code}/chat/picture/${m.id}"` : ""} src="/join/${code}/chat/video/${m.id}"></video>` : m.picture ? `<a href="/join/${code}/chat/picture/${m.id}" target="_blank"><img src="/join/${code}/chat/picture/${m.id}" alt="Picture from ${h(m.sender)}" loading="lazy"></a>` : ""}${m.removed ? `<i>${h(m.text)}</i>` : linked(m.text, m.links)}</div>
@@ -195,7 +426,10 @@ $("#fpic").onchange = async (e) => {
 };
 loadChat();
 setInterval(loadChat, 4000);
-$("#leave").onclick = () => room && room.disconnect();
+loadLive();
+setInterval(loadLive, 2000);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { loadLive(); loadChat(); } });
+if (location.hash) follow(location.href);
 </script>
 </body>
 </html>

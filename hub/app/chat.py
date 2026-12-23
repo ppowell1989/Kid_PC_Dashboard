@@ -38,7 +38,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
-from . import media, rules, screening
+from . import friends, media, rules, screening, webpush
 from .config import Kid, Settings, get_settings
 from .db import DB
 from .security import current_device, current_parent
@@ -62,7 +62,7 @@ REMOVED = "A parent removed this message."
 HELD = "A picture is waiting for Mom or Dad to look at it."
 LINK_RE = re.compile(r"(?i)\b(?:https?://|www\.)[^\s<>\"']+")
 # Per sender, in memory: a friend's page is on the internet, so a stuck key or a script can't fill the hub.
-RATE = {"text": (30, 60), "picture": (10, 600), "video": (5, 600)}    # at most N in so many seconds
+RATE = {"text": (30, 60), "picture": (10, 600), "video": (5, 600), "call": (6, 300)}    # at most N in so many seconds
 _sent: dict[tuple[str, str], list[float]] = {}
 
 
@@ -120,19 +120,24 @@ def live_groups(db: DB) -> list[dict]:
     return db.q("SELECT id, created_at FROM chat_groups WHERE ended=0 ORDER BY created_at, rowid")
 
 
-def _names(settings: Settings, members: list[dict], skip: tuple[str, str] | None = None) -> list[str]:
+def _names(settings: Settings, members: list[dict], skip: list[tuple[str, str]] = ()) -> list[str]:
     kids = {k.id: k.name for k in settings.kids}
-    return [m.get("name") or kids.get(m["who"], m["who"]) for m in members if (m["kind"], m["who"]) != skip]
+    return [m.get("name") or kids.get(m["who"], m["who"]) for m in members if (m["kind"], m["who"]) not in skip]
 
 
-def _in(members: list[dict], kind: str, who: str) -> bool:
-    return any(m["kind"] == kind and m["who"] == who for m in members)
+def _in(members: list[dict], kind: str, *who: str) -> bool:
+    return any(m["kind"] == kind and m["who"] in who for m in members)
 
 
 def _floor(db: DB, conv: str, kind: str, who: str) -> int:
     """An added member sees only what was said after they were added."""
     r = db.one("SELECT from_id FROM chat_members WHERE conv=? AND kind=? AND who=?", (conv, kind, who))
     return r["from_id"] if r else 0
+
+
+def _floor_any(db: DB, conv: str, kind: str, codes: set[str]) -> int:
+    """The same for a friend, who has one invite per kid: any of them may be the one a parent added."""
+    return min((r["from_id"] for r in db.q("SELECT who, from_id FROM chat_members WHERE conv=? AND kind=?", (conv, kind)) if r["who"] in codes), default=0)
 
 
 def _title(names: list[str]) -> str:
@@ -163,7 +168,7 @@ def kid_convs(db: DB, settings: Settings, kid: Kid) -> list[dict]:
         members = extra_members(db, g["id"])
         if not _in(members, "kid", kid.id):
             continue
-        people = _names(settings, members, ("kid", kid.id))
+        people = _names(settings, members, [("kid", kid.id)])
         out.append({"id": g["id"], "title": chat_name(db, g["id"]) or _title(people or ["Just you"]), "kind": "group", "people": people})
     return out
 
@@ -178,31 +183,30 @@ def kid_conv(db: DB, settings: Settings, kid: Kid, conv: str) -> dict:
 
 
 def friend_convs(db: DB, settings: Settings, code: str) -> list[dict]:
-    """A friend's chats: their own with the kid who invited them, plus any a parent added them to.
-    A relative (family member outside the house) has only the groups a parent put them in."""
+    """A friend's chats, whichever of their links they came with: their own with each kid they are friends with, plus any
+    a parent added them to. A relative (family member outside the house) has only the groups a parent put them in."""
     kids = {k.id: k.name for k in settings.kids}
-    own = live_friend(db, code)
-    kind = own.get("kind") or "friend"
+    mine = friends.of_link(db, code)
+    kind, codes = mine[0]["kind"], {i["code"] for i in mine}
+    me = [(kind, c) for c in codes]
     out = []
     for inv in db.q("SELECT code, kid_id, friend_name FROM invites WHERE revoked=0 AND kind='friend' ORDER BY created_at"):
         conv = friend_conv(inv["code"])
         extra = extra_members(db, conv)
-        if inv["code"] != code and not _in(extra, kind, code):
+        own = inv["code"] in codes
+        if not own and not _in(extra, kind, *codes):
             continue
-        people = [kids.get(inv["kid_id"], inv["kid_id"])] + ([] if inv["code"] == code else [inv["friend_name"]]) + \
-                 _names(settings, extra, (kind, code))
-        out.append({"id": conv, "title": chat_name(db, conv) or _title(people), "own": inv["code"] == code,
-                    "floor": _floor(db, conv, kind, code)})
+        people = [kids.get(inv["kid_id"], inv["kid_id"])] + ([] if own else [inv["friend_name"]]) + _names(settings, extra, me)
+        out.append({"id": conv, "title": chat_name(db, conv) or _title(people), "own": own, "kid": inv["kid_id"] if own else "",
+                    "floor": 0 if own else _floor_any(db, conv, kind, codes)})
     for g in live_groups(db):
         members = extra_members(db, g["id"])
-        if not _in(members, kind, code):
+        if not _in(members, kind, *codes):
             continue
-        people = _names(settings, members, (kind, code))
-        out.append({"id": g["id"], "title": chat_name(db, g["id"]) or _title(people or ["Just you"]), "own": False,
-                    "floor": _floor(db, g["id"], kind, code)})
-    if kind == "relative":
-        return out
-    return out or [{"id": friend_conv(code), "title": kids.get(own["kid_id"], ""), "own": True, "floor": 0}]
+        people = _names(settings, members, me)
+        out.append({"id": g["id"], "title": chat_name(db, g["id"]) or _title(people or ["Just you"]), "own": False, "kid": "",
+                    "floor": _floor_any(db, g["id"], kind, codes)})
+    return sorted(out, key=lambda c: not c["own"])   # their own chats first
 
 
 def _friend_conv_ok(db: DB, settings: Settings, code: str, conv: str) -> dict:
@@ -226,10 +230,7 @@ def _group(db: DB, conv: str) -> dict | None:
 
 
 def live_friend(db: DB, code: str) -> dict:
-    inv = db.one("SELECT * FROM invites WHERE code=? AND revoked=0", (code,))
-    if not inv:
-        raise HTTPException(404, "This invite link is no longer active.")
-    return inv
+    return friends.of_link(db, code)[0]
 
 
 # --------------------------------------------------------------------------- messages
@@ -259,8 +260,8 @@ def _shown(m: dict, parent: bool) -> dict:
     return out
 
 
-def _post(db: DB, settings: Settings, conv: str, sender: str, kid_id: str | None, friend: int, text: str,
-          picture: str = "", from_parent: bool = False, video: str = "", st: media.LocalStore | None = None) -> int:
+def post(db: DB, settings: Settings, conv: str, sender: str, kid_id: str | None, friend: int, text: str,
+          picture: str = "", from_parent: bool = False, video: str = "", st: media.LocalStore | None = None, tell: bool = True) -> int:
     text = text.strip()
     if not text and not picture:
         raise HTTPException(422, "message is empty")
@@ -272,10 +273,30 @@ def _post(db: DB, settings: Settings, conv: str, sender: str, kid_id: str | None
     # The picture check (screening.py): a flagged picture or video is held until a parent lets it through.
     held = screening.check(st, picture, video) if st is not None and (picture or video) and not from_parent else ""
     # The number is one past every message there has ever been, deleted ones too (retention._remember_chat_id).
-    return db.x("""INSERT INTO chat(id,conv,sender,kid_id,friend,text,at,picture,video,links,flagged,held)
+    mid = db.x("""INSERT INTO chat(id,conv,sender,kid_id,friend,text,at,picture,video,links,flagged,held)
                    VALUES(1 + MAX(COALESCE((SELECT MAX(id) FROM chat), 0),
                                   COALESCE((SELECT CAST(value AS INTEGER) FROM kv WHERE key='chat_last_id'), 0)),?,?,?,?,?,?,?,?,?,?,?)""",
                 (conv, sender, kid_id, int(friend), text, now, picture, video, json.dumps(links), int(is_flagged(text, settings.flag_words)), held))
+    if tell:
+        _tell_outside(db, settings, conv, sender, friend, HELD if held else text or ("Sent a video" if video else "Sent a picture"))
+    return mid
+
+
+def _tell_outside(db: DB, settings: Settings, conv: str, sender: str, kind: int, words: str) -> None:
+    """Friends and relatives in this chat who asked for alerts hear about a new message, unless they are looking at the page."""
+    from . import calls
+    if conv in (FAMILY, KIDS):
+        return
+    for r in db.q("SELECT person, MIN(link) link FROM friend_alerts GROUP BY person"):
+        who = friends.of_person(db, r["person"])
+        if not who or (who[0]["friend_name"] == sender and _msg_kind(who[0]) == kind) or calls.looking(r["person"]):
+            continue
+        if who[0]["kind"] == "friend" and not chat_settings(db)["friends"]:
+            continue
+        c = next((c for c in friend_convs(db, settings, r["link"]) if c["id"] == conv), None)
+        if c:
+            webpush.alert(db, r["person"], settings.livekit.public_join_base, sender if c["own"] else f"{sender} in {c['title']}", words,
+                          tag=conv, hash=f"#chat-{conv}")
 
 
 def _heif() -> None:
@@ -442,9 +463,13 @@ def device_chats(kid: Kid = Depends(current_device), db: DB = Depends(get_db), s
     out = []
     for c in kid_convs(db, settings, kid):
         last = db.one("SELECT MAX(id) n FROM chat WHERE conv=?", (c["id"],))["n"] or 0
-        other = db.one("SELECT MAX(id) n FROM chat WHERE conv=? AND (kid_id IS NULL OR kid_id!=?)", (c["id"], kid.id))["n"] or 0
+        new = db.one("SELECT * FROM chat WHERE conv=? AND (kid_id IS NULL OR kid_id!=?) ORDER BY id DESC LIMIT 1", (c["id"], kid.id))
+        other, words = (new["id"], _shown(new, False)) if new else (0, {})
         off = locked and c["kind"] != "family"
         out.append({**c, "last_id": last, "last_other_id": other, "can_send": not off,
+                    # For the card that pops up over a game: who wrote and what (nothing while that chat is locked).
+                    "last_from": words.get("sender", "") if not off else "",
+                    "last_text": "" if off or not words else words["text"][:140] or ("Sent a video" if words["video"] else "Sent a picture"),
                     "note": "Off while the PC is locked" if off else ""})
     return {"convs": out, "pictures": cs["pictures"], "videos": cs["videos"], "links": cs["links"],
             "group_people": [{"ref": r, "name": p["name"], "kind": p["kind"]} for r, p in group_people(db, settings, kid).items()],
@@ -499,7 +524,7 @@ def kid_group_asks(db: DB, settings: Settings, kid: Kid) -> list[dict]:
     rows = db.q("""SELECT * FROM chat_group_asks WHERE kid_id=? AND (state='pending' OR decided_at >= datetime('now','-2 days'))
                    ORDER BY id""", (kid.id,))
     for r in rows:
-        r["people"] = _names(settings, extra_members_of(db, json.loads(r["members"])), ("kid", kid.id))
+        r["people"] = _names(settings, extra_members_of(db, json.loads(r["members"])), [("kid", kid.id)])
     return rows
 
 
@@ -535,7 +560,7 @@ def device_chat(after: int = 0, conv: str = FAMILY, kid: Kid = Depends(current_d
 def device_chat_send(m: ChatIn, kid: Kid = Depends(current_device), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
     kid_conv(db, settings, kid, m.conv)
     _limit(f"kid-{kid.id}", "text")
-    return {"id": _post(db, settings, m.conv, kid.name, kid.id, False, m.text)}
+    return {"id": post(db, settings, m.conv, kid.name, kid.id, False, m.text)}
 
 
 @router.post("/api/device/chat/picture", status_code=201)
@@ -546,7 +571,7 @@ def device_chat_picture(p: PictureIn, request: Request, kid: Kid = Depends(curre
         raise HTTPException(403, "Pictures are switched off in chat.")
     _limit(f"kid-{kid.id}", "picture")
     name = save_picture(store(request), p.data)
-    return {"id": _post(db, settings, p.conv, kid.name, kid.id, False, p.text, picture=name, st=store(request))}
+    return {"id": post(db, settings, p.conv, kid.name, kid.id, False, p.text, picture=name, st=store(request))}
 
 
 @router.get("/api/device/chat/picture/{mid}")
@@ -570,7 +595,7 @@ async def device_chat_video(request: Request, conv: str = FAMILY, text: str = ""
     _limit(f"kid-{kid.id}", "video")
     raw = await read_upload(request, MAX_VIDEO_BYTES)
     vid, pic = await run_in_threadpool(save_video, store(request), raw)
-    return {"id": _post(db, settings, conv, kid.name, kid.id, False, text[:MAX_TEXT], picture=pic, video=vid, st=store(request))}
+    return {"id": post(db, settings, conv, kid.name, kid.id, False, text[:MAX_TEXT], picture=pic, video=vid, st=store(request))}
 
 
 @router.get("/api/device/chat/video/{mid}")
@@ -602,11 +627,12 @@ def friend_chat(code: str, after: int = 0, conv: str = "", db: DB = Depends(get_
     inv = live_friend(db, code)
     cs = chat_settings(db)
     relative = _is_relative(inv)
-    kid = next((k for k in settings.kids if k.id == inv["kid_id"]), None)
-    if not relative and (not cs["friends"] or not kid):
-        return {"on": False, "kid_name": kid.name if kid else "", "friend_name": inv["friend_name"], "messages": [], "convs": []}
+    kids = [k.name for i in friends.of_link(db, code) for k in settings.kids if k.id == i["kid_id"]]
+    kid_name = _title(kids) if kids else ""
+    if not relative and (not cs["friends"] or not kids):
+        return {"on": False, "kid_name": kid_name, "friend_name": inv["friend_name"], "messages": [], "convs": []}
     convs = friend_convs(db, settings, code)
-    base = {"on": True, "relative": relative, "kid_name": kid.name if kid else "", "friend_name": inv["friend_name"],
+    base = {"on": True, "relative": relative, "kid_name": kid_name, "friend_name": inv["friend_name"],
             "pictures": cs["pictures"], "videos": cs["videos"], "links": cs["links"]}
     if not convs:   # a family member a parent hasn't put in a group yet
         return {**base, "messages": [], "conv": "", "title": "", "convs": []}
@@ -618,6 +644,8 @@ def friend_chat(code: str, after: int = 0, conv: str = "", db: DB = Depends(get_
         m.pop("kid_id")
     for x in convs:
         x["last_id"] = db.one("SELECT MAX(id) n FROM chat WHERE conv=?", (x["id"],))["n"] or 0
+        x["last_other_id"] = db.one("SELECT MAX(id) n FROM chat WHERE conv=? AND id>? AND NOT (friend=? AND sender=?)",
+                                    (x["id"], x["floor"], me, inv["friend_name"]))["n"] or 0
         x.pop("floor")
     return {**base, "messages": msgs, "conv": c["id"], "title": c["title"], "convs": convs}
 
@@ -633,7 +661,7 @@ def friend_chat_send(code: str, m: FriendIn, db: DB = Depends(get_db), settings:
     _friend_ok(db, inv)
     c = _friend_conv_ok(db, settings, code, m.conv)
     _limit(f"friend-{code}", "text")
-    return {"id": _post(db, settings, c["id"], inv["friend_name"], None, _msg_kind(inv), m.text)}
+    return {"id": post(db, settings, c["id"], inv["friend_name"], None, _msg_kind(inv), m.text)}
 
 
 @router.post("/join/{code}/chat/picture", status_code=201)
@@ -645,7 +673,7 @@ def friend_chat_picture(code: str, p: PictureIn, request: Request, db: DB = Depe
         raise HTTPException(403, "Pictures are switched off in chat.")
     _limit(f"friend-{code}", "picture")
     name = save_picture(store(request), p.data)
-    return {"id": _post(db, settings, c["id"], inv["friend_name"], None, _msg_kind(inv), p.text, picture=name, st=store(request))}
+    return {"id": post(db, settings, c["id"], inv["friend_name"], None, _msg_kind(inv), p.text, picture=name, st=store(request))}
 
 
 def _friend_media_ok(db: DB, settings: Settings, code: str):
@@ -669,7 +697,7 @@ async def friend_chat_video(code: str, request: Request, text: str = "", conv: s
     _limit(f"friend-{code}", "video")
     raw = await read_upload(request, MAX_VIDEO_BYTES)
     vid, pic = await run_in_threadpool(save_video, store(request), raw)
-    return {"id": _post(db, settings, c["id"], inv["friend_name"], None, _msg_kind(inv), text[:MAX_TEXT], picture=pic, video=vid, st=store(request))}
+    return {"id": post(db, settings, c["id"], inv["friend_name"], None, _msg_kind(inv), text[:MAX_TEXT], picture=pic, video=vid, st=store(request))}
 
 
 @router.get("/join/{code}/chat/video/{mid}")
@@ -706,7 +734,7 @@ def _parent_conv(db: DB, conv: str, parent: str) -> str:
 
 @router.post("/api/parent/chat", status_code=201)
 def parent_chat_send(m: ChatIn, parent: str = Depends(current_parent), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
-    return {"id": _post(db, settings, _parent_conv(db, m.conv, parent), parent, None, False, m.text, from_parent=True)}
+    return {"id": post(db, settings, _parent_conv(db, m.conv, parent), parent, None, False, m.text, from_parent=True)}
 
 
 @router.post("/api/parent/chat/picture", status_code=201)
@@ -714,7 +742,7 @@ def parent_chat_picture(p: PictureIn, request: Request, parent: str = Depends(cu
                         settings: Settings = Depends(get_settings)):
     conv = _parent_conv(db, p.conv, parent)
     name = save_picture(store(request), p.data)
-    return {"id": _post(db, settings, conv, parent, None, False, p.text, picture=name, from_parent=True)}
+    return {"id": post(db, settings, conv, parent, None, False, p.text, picture=name, from_parent=True)}
 
 
 def _stats(db: DB, conv: str) -> dict:
@@ -920,8 +948,7 @@ def relatives(parent: str = Depends(current_parent), db: DB = Depends(get_db), s
 @router.post("/api/parent/relatives", status_code=201)
 def add_relative(r: RelativeIn, parent: str = Depends(current_parent), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
     """A link for a family member. Revoke it like a friend's (DELETE /api/parent/invites/<code>)."""
-    code = secrets.token_urlsafe(18)
-    db.x("INSERT INTO invites(code,kid_id,friend_name,kind) VALUES(?,?,?,'relative')", (code, "", r.name.strip()))
+    code = friends.add(db, r.name.strip(), [""], "relative")
     return {"code": code, "link": _join_link(settings, code)}
 
 
@@ -967,7 +994,7 @@ async def parent_chat_video(request: Request, text: str = "", conv: str = FAMILY
     _parent_conv(db, conv, parent)
     raw = await read_upload(request, MAX_VIDEO_BYTES)
     vid, pic = await run_in_threadpool(save_video, store(request), raw)
-    return {"id": _post(db, settings, conv, parent, None, False, text[:MAX_TEXT], picture=pic, video=vid, from_parent=True)}
+    return {"id": post(db, settings, conv, parent, None, False, text[:MAX_TEXT], picture=pic, video=vid, from_parent=True)}
 
 
 @router.get("/api/parent/chat/video/{mid}")
