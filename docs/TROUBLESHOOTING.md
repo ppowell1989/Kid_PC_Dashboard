@@ -35,6 +35,11 @@ rules, jobs travel between the hub and the PC over plain HTTP on the home networ
     GET  /api/fix/jobs/<id>?wait=50        state (pending, running, done, failed, cancelled), output, exit_code, has_picture
     GET  /api/fix/jobs/<id>/picture        the JPEG
 
+    POST /api/fix/<kid>/site               {"site", "why"} -> {"id"}: asks the parents to allow a website
+    GET  /api/fix/sites/<id>               their answer: pending, approved or declined
+
+A website request lands on Home (and phones) like a kid's own. The key can only ask; a parent decides.
+
 `who`:
 
 - `admin`: Windows PowerShell 5.1 as SYSTEM.

@@ -324,6 +324,36 @@ def allowed_sites(db: DB, settings: Settings) -> list[str]:
     return sorted(set(settings.allowed_sites) | set(extra))
 
 
+_HOST = re.compile(r"^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$")
+
+
+def site_asked_for(text: str, path: bool = False) -> str:
+    """The website in what was asked for, as Chrome's rules want it: "https://www.Scratch.mit.edu/projects" is
+    "scratch.mit.edu". Yes puts it on the allow-list, so anything that would open more than one site ("*", "com",
+    "co.uk") is refused with a 422. path=True keeps the page's path, for opening just that part of a site."""
+    text = text.strip()
+    try:
+        u = urlparse(text if "://" in text else "https://" + text)
+        host = (u.hostname or "").removeprefix("www.").rstrip(".")
+    except ValueError:
+        host = ""
+    parts = host.split(".")
+    shared_ending = len(parts) == 2 and len(parts[1]) == 2 and parts[0] in ("co", "com", "org", "net", "gov", "edu", "ac")
+    if len(host) > 200 or not _HOST.match(host) or shared_ending:
+        raise HTTPException(422, "That isn't a website's address. It looks like scratch.mit.edu.")
+    return host + (u.path.rstrip("/") if path else "")
+
+
+def open_site(db: DB, domain: str, parent: str) -> None:
+    """Puts a website on the allow-list, which every kid shares, and answers everyone who was waiting for it."""
+    db.x("INSERT OR IGNORE INTO sites(domain) VALUES(?)", (domain,))
+    for r in db.q("SELECT id, kid_id, asked_by FROM requests WHERE kind='site' AND state='pending' AND lower(detail)=?", (domain,)):
+        db.x("UPDATE requests SET state='approved', decided_by=?, decided_at=datetime('now') WHERE id=?", (parent, r["id"]))
+        if not r["asked_by"]:
+            db.x("INSERT INTO commands(kid_id,kind,arg,created_by) VALUES(?,'message',?,?)",
+                 (r["kid_id"], f"Yes! {domain} is approved. You can open it in Chrome.", parent))
+
+
 def kid_or_404(settings: Settings, kid_id: str) -> Kid:
     kid = settings.kid(kid_id)
     if not kid:
@@ -464,7 +494,7 @@ def device_rules(kid: Kid = Depends(current_device), db: DB = Depends(get_db), s
         "uninstalls": uninstall,
         "auto_update": auto_update(db, kid.id),
         "commands": db.q("SELECT id,kind,arg,created_by FROM commands WHERE kid_id=? AND state='pending' ORDER BY id", (kid.id,)),
-        "pending_requests": db.q("SELECT id,kind,detail,state,created_at FROM requests WHERE kid_id=? AND state='pending'", (kid.id,)),
+        "pending_requests": db.q("SELECT id,kind,detail,state,created_at FROM requests WHERE kid_id=? AND state='pending' AND asked_by=''", (kid.id,)),
         # The friend's chat id, never the invite code: the PC has no use for the link, so a kid can't pass it on.
         "friends": [{"code": chat.friend_conv(r["code"]), "friend_name": r["friend_name"]}
                     for r in db.q("SELECT code,friend_name FROM invites WHERE kid_id=? AND revoked=0", (kid.id,))],
@@ -621,6 +651,8 @@ def points_offer(db: DB, kid_id: str, ref: str) -> dict | None:
 async def device_request(req: KidRequest, kid: Kid = Depends(current_device), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
     if req.kind == "time" and not (req.detail.isdigit() and 1 <= int(req.detail) <= 240):
         raise HTTPException(422, "time requests carry minutes (1 to 240) as detail")
+    if req.kind == "site":
+        req.detail = site_asked_for(req.detail)
     if req.kind == "game" and req.ref and his_copy(games_for(db, settings, kid.id), [req.ref], req.detail):
         raise HTTPException(409, "You already have this one. Look in My games.")
     pts, price = 0, ""
@@ -645,7 +677,7 @@ async def device_request(req: KidRequest, kid: Kid = Depends(current_device), db
         if not o["can_pay"] and not (dup and dup["points"] >= o["points"]):
             raise HTTPException(400, o["why"] or "Can't check your points right now. Try again in a minute.")
         pts, price = o["points"], o["price"]
-    dup = db.one("SELECT id, points FROM requests WHERE kid_id=? AND kind=? AND detail=? AND state='pending'", (kid.id, req.kind, req.detail))
+    dup = db.one("SELECT id, points FROM requests WHERE kid_id=? AND kind=? AND detail=? AND state='pending' AND asked_by=''", (kid.id, req.kind, req.detail))
     if dup:
         if pts and not dup["points"]:   # he asked before and now offers his points for it
             db.x("UPDATE requests SET points=?, price=?, ref=COALESCE(NULLIF(ref,''),?) WHERE id=?", (pts, price, req.ref, dup["id"]))
@@ -786,6 +818,12 @@ class Event(BaseModel):
 @app.post("/api/device/events", status_code=204)
 def device_events(events: list[Event], kid: Kid = Depends(current_device), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
     for e in events[:100]:
+        if e.kind == "site_blocked":   # a site Chrome refused to open: it belongs with the pages on his Web page
+            host = e.detail.strip().lower()
+            if host:
+                db.x("INSERT INTO visits(kid_id,source,domain,title,blocked,at) VALUES(?,'chrome',?,?,1,?)",
+                     (kid.id, host, host, _hub_time(e.at, settings.timezone)))
+            continue
         if e.kind in SAME_AS_LAST_SKIPPED:
             last = db.one("SELECT detail FROM events WHERE kid_id=? AND kind=? ORDER BY at DESC, id DESC LIMIT 1", (kid.id, e.kind))
             if last and last["detail"] == e.detail:
@@ -1170,12 +1208,14 @@ async def parent_decide(rid: int, d: Decision, parent: str = Depends(current_par
             if d.game_id is None:
                 raise HTTPException(422, "pick or add the catalogue game to approve")
             approve(db, kid.id, d.game_id)
-        elif r["kind"] == "site":
-            db.x("INSERT OR IGNORE INTO sites(domain) VALUES(?)", (r["detail"].lower(),))
         elif r["kind"] == "admin":
             adminask.approve(db, kid.id, rid, d.always, parent)
     db.x("UPDATE requests SET state=?, decided_by=?, decided_at=datetime('now'), reason=? WHERE id=?",
          ("approved" if d.approve else "declined", parent, d.reason.strip(), rid))
+    if r["kind"] == "site" and d.approve:
+        open_site(db, r["detail"].lower(), parent)
+    if r["asked_by"]:   # not his own ask (Claude, fixing something): nothing for him to hear
+        return db.one("SELECT * FROM requests WHERE id=?", (rid,))
     # Tell the kid on his screen (same path as a parent's message).
     what = {"time": f"{d.minutes or r['detail']} more minutes", "site": r["detail"]}.get(r["kind"], r["detail"])
     if r["kind"] == "game" and d.approve and d.game_id:
@@ -1185,7 +1225,8 @@ async def parent_decide(rid: int, d: Decision, parent: str = Depends(current_par
     # Points he offered for a game are only taken by Buy, so a plain yes or a no leaves them with him.
     kept = f" Your {r['points']} points weren't used." if r["kind"] == "game" and r.get("points") else ""
     if d.approve:
-        where = " It's installing on your PC now. Look for it on your home screen." if r["kind"] == "game" else ""
+        where = {"game": " It's installing on your PC now. Look for it on your home screen.",
+                 "site": " You can open it in Chrome."}.get(r["kind"], "")
         text = f"Yes! {what} is approved.{where}{kept}{note}"
         if r["kind"] == "admin":
             text = f"Yes! {what} can run now. If your game closed, open it again in a minute.{note}"
@@ -2312,7 +2353,7 @@ def parent_sites(parent: str = Depends(current_parent), db: DB = Depends(get_db)
 
 @app.post("/api/parent/sites")
 def parent_add_site(s: Site, parent: str = Depends(current_parent), db: DB = Depends(get_db)):
-    db.x("INSERT OR IGNORE INTO sites(domain) VALUES(?)", (s.domain.lower().strip(),))
+    open_site(db, s.domain.lower().strip(), parent)
     return {}
 
 

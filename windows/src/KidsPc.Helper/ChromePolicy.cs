@@ -7,7 +7,8 @@ namespace KidsPc.Helper;
 /// Keeps Chrome's URL allow/block lists in step with the hub. The static lockdown policies
 /// (incognito off, SafeSearch, extensions) are set once by setup\Set-ChromePolicy.ps1; this
 /// class only rewrites the two lists that change when a parent approves a site or flips web_mode.
-/// Chrome re-reads policy on its own every few minutes.
+/// A Chrome that is already open is told straight away (see <see cref="PolicyAnnouncer"/>), so a website a parent
+/// just said yes to opens within seconds.
 /// </summary>
 public sealed class ChromePolicy(ILogger<ChromePolicy> log)
 {
@@ -61,6 +62,8 @@ public sealed class ChromePolicy(ILogger<ChromePolicy> log)
         }
 
         _applied = fingerprint;
+        try { PolicyAnnouncer.Announce(); }
+        catch (Exception ex) { log.LogWarning("could not tell a running Chrome about its new rules (it looks by itself every 15 minutes): {Msg}", ex.Message); }
         log.LogInformation("chrome policy set: {Mode}, {Count} allowed sites", web.Mode, web.AllowedSites.Count);
     }
 
