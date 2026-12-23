@@ -184,7 +184,8 @@ public sealed record ChatPicture(string Data);
 public sealed record GameHit(string Ref, string Name,
     [property: JsonPropertyName("image_url")] string ImageUrl, string? Esrb = null, string? Description = null, string? Store = null,
     bool Asked = false,   // he already asked for it and a parent hasn't answered yet
-    GamePoints? Points = null);   // what it costs in Skylight points; null when it can't be paid for with points
+    GamePoints? Points = null,   // what it costs in Skylight points; null when it can't be paid for with points
+    [property: JsonPropertyName("game_id")] int? GameId = null);   // set when it is already one of his games (Rules.Games)
 
 /// <summary>A game's price in Skylight chore points (100 points = $35 by default). CanPay is false when he doesn't have
 /// enough, counting points already held for other games; Why says so in his words.</summary>

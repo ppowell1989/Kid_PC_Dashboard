@@ -283,6 +283,14 @@ def games_for(db: DB, settings: Settings, kid_id: str) -> list[dict]:
     return [with_art(r) for r in rows]
 
 
+def his_copy(mine: list[dict], refs: list[str], title: str) -> dict | None:
+    """The game in his list (games_for) that a store listing is about, or None. The exact store entry counts first,
+    then the same title from another store: approved on Epic, he needn't ask for it again on Steam."""
+    refs = {r.lower() for r in refs}
+    return next((g for g in mine if f"{g['launcher']}:{g['launch_ref']}".lower() in refs), None) \
+        or next((g for g in mine if gamesearch.norm(g["title"]) == gamesearch.norm(title)), None)
+
+
 CLOUDFLARE_FAMILY = {"servers": ["1.1.1.3", "1.0.0.3", "2606:4700:4700::1113", "2606:4700:4700::1003"],
                      "doh": "https://family.cloudflare-dns.com/dns-query"}
 
@@ -610,9 +618,11 @@ def points_offer(db: DB, kid_id: str, ref: str) -> dict | None:
 
 
 @app.post("/api/device/requests", status_code=201)
-async def device_request(req: KidRequest, kid: Kid = Depends(current_device), db: DB = Depends(get_db)):
+async def device_request(req: KidRequest, kid: Kid = Depends(current_device), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
     if req.kind == "time" and not (req.detail.isdigit() and 1 <= int(req.detail) <= 240):
         raise HTTPException(422, "time requests carry minutes (1 to 240) as detail")
+    if req.kind == "game" and req.ref and his_copy(games_for(db, settings, kid.id), [req.ref], req.detail):
+        raise HTTPException(409, "You already have this one. Look in My games.")
     pts, price = 0, ""
     if req.kind == "game" and req.points:
         # He offers points: the hub works out the price again (it may have changed since his screen showed it) and
@@ -649,7 +659,8 @@ async def device_request(req: KidRequest, kid: Kid = Depends(current_device), db
 async def device_game_search(q: str, kid: Kid = Depends(current_device), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
     """Game search for the kid's "Get more games" screen: Steam, Battle.net and (when it's on) PC Game Pass,
     one row per game, the same merge as the parent search. Each row carries the store it would come from
-    ("battlenet:WoWC"), so the request names the exact game. Adult-only titles and non-games are left out."""
+    ("battlenet:WoWC"), so the request names the exact game. Adult-only titles and non-games are left out.
+    A game that is already his carries its game_id, so his screen offers Play instead of asking for it."""
     q = q.strip()[:100]
     if len(q) < 2:
         return []
@@ -658,15 +669,22 @@ async def device_game_search(q: str, kid: Kid = Depends(current_device), db: DB 
                                            gamesearch.gamepass_catalogue(db) if gp else asyncio.sleep(0, None))
     rows = gamesearch.merge(q, steam, gamesearch.battlenet_search(q), gamesearch.xbox_search(q, xbox_cat or []), gp, {},
                             gamesearch.epic_search(q, epic_library(db, [kid.id])), gamesearch.minecraft_search(q))
+    mine = games_for(db, settings, kid.id)
     out = []
     for r in rows:
+        his = his_copy(mine, [f"{p['launcher']}:{p['launch_ref']}" for p in r["platforms"]], r["title"])
+        if his:   # a parent said yes to it already, whatever its rating or default store
+            out.append({"ref": f"{his['launcher']}:{his['launch_ref']}", "name": r["title"], "image_url": r["image_url"],
+                        "esrb": r["esrb"], "description": (r["details"] or {}).get("description") or "",
+                        "store": STORE_LABEL.get(his["launcher"], ""), "points": None, "game_id": his["id"]})
+            continue
         if r["default"] is None or r["adult"]:
             continue
         p = r["platforms"][r["default"]]
         ref = f"{p['launcher']}:{p['launch_ref']}"
         out.append({"ref": ref, "name": r["title"], "image_url": r["image_url"],
                     "esrb": r["esrb"], "description": (r["details"] or {}).get("description") or "", "store": p["label"],
-                    "points": points_offer(db, kid.id, ref)})
+                    "points": points_offer(db, kid.id, ref), "game_id": None})
     return out
 
 
@@ -1866,7 +1884,7 @@ STORE_LABEL = {"steam": "Steam", "battlenet": "Battle.net", "epic": "Epic Games"
 async def device_game_discover(kid: Kid = Depends(current_device), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
     """Shelves for "Get more games": what his brothers have that he doesn't, then the ideas list, up to his
     rating cap. Games already approved for him are left out; ones he already asked for say so (asked)."""
-    mine = {(g["launcher"], g["launch_ref"].lower()) for g in games_for(db, settings, kid.id)}
+    mine = games_for(db, settings, kid.id)
     pending = db.q("SELECT detail, ref FROM requests WHERE kid_id=? AND kind='game' AND state='pending'", (kid.id,))
     asked_refs = {r["ref"].lower() for r in pending if r["ref"]}
     asked_titles = {r["detail"].lower() for r in pending}
@@ -1885,7 +1903,7 @@ async def device_game_discover(kid: Kid = Depends(current_device), db: DB = Depe
         rows = db.q(f"""SELECT DISTINCT g.* FROM games g JOIN approvals a ON a.game_id=g.id
                         WHERE a.kid_id IN ({",".join("?" * len(sibs))}) ORDER BY g.title""", tuple(k.id for k in sibs))
         fam = [hit(g["launcher"], g["launch_ref"], g["title"], with_art(g)["image_url"], g["rating"]) for g in rows
-               if (g["launcher"], g["launch_ref"].lower()) not in mine and g["launcher"] in STORE_LABEL
+               if not his_copy(mine, [f"{g['launcher']}:{g['launch_ref']}"], g["title"]) and g["launcher"] in STORE_LABEL
                and (gp or g["launcher"] != "gamepass")]
         if fam:
             shelves.append({"title": f"{sibs[0].name} has these" if len(sibs) == 1 else "Your family has these", "games": fam[:12]})
@@ -1894,7 +1912,7 @@ async def device_game_discover(kid: Kid = Depends(current_device), db: DB = Depe
         seen = {(s["ref"].lower()) for sh in shelves for s in sh["games"]}
         by_shelf: dict[str, list[dict]] = {}
         for i in await ideas_with_details(db):
-            if (i["launcher"], i["launch_ref"].lower()) in mine or i["ref"].lower() in seen or not discover.rating_ok(i["esrb"], cap):
+            if his_copy(mine, [i["ref"]], i["title"]) or i["ref"].lower() in seen or not discover.rating_ok(i["esrb"], cap):
                 continue
             by_shelf.setdefault(i["shelf"], []).append(hit(i["launcher"], i["launch_ref"], i["title"], i["image_url"], i["esrb"], i["description"]))
         shelves += [{"title": t, "games": g} for t, g in by_shelf.items() if g]
