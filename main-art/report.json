@@ -233,12 +233,9 @@
    "launcher": "steam",
    "ref": "291550",
    "url": "https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/291550/header.jpg",
-   "problem": "",
+   "problem": "error ConnectError",
    "steam_name": "Brawlhalla",
-   "size": [
-    460,
-    215
-   ]
+   "size": null
   },
   {
    "key": "steam:620",
@@ -289,12 +286,9 @@
    "launcher": "steam",
    "ref": "736260",
    "url": "https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/736260/header.jpg",
-   "problem": "",
+   "problem": "error ConnectError",
    "steam_name": "Baba Is You",
-   "size": [
-    460,
-    215
-   ]
+   "size": null
   },
   {
    "key": "steam:387290",
@@ -459,12 +453,9 @@
    "ref": "Sugar",
    "steam": "252950",
    "url": "https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/252950/header.jpg",
-   "problem": "",
+   "problem": "error ConnectError",
    "steam_name": "Rocket League\u00ae",
-   "size": [
-    460,
-    215
-   ]
+   "size": null
   },
   {
    "key": "epic:0a2d9f6403244d12969e11da6713137b",
