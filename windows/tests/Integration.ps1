@@ -165,6 +165,16 @@ Check "blocked sites follow the rules" ((& $shutFor $only "youtube.com") -and (&
 # Blocked websites: the shell passes on the site's name from Chrome's title; only one the rules keep shut is reported.
 foreach ($site in "youtube.com", "en.wikipedia.org") { Pipe @{ op = "site_seen"; detail = $site } | Out-Null }
 
+# The PC's own policy file: our number goes in, everything else in it stays.
+[Reflection.Assembly]::LoadFrom((Resolve-Path "$BuildDir\Helper\KidsPcHelper.dll").Path) | Out-Null
+$pa = [KidsPc.Helper.PolicyAnnouncer]
+$first = $pa::WithNumber([byte[]]@(), 1)
+$other = [byte[]]($first + [Text.Encoding]::Unicode.GetBytes("[other]"))
+$again = $pa::WithNumber($other, 2)
+Check "policy file: the number changes and the rest stays" ($again.Length -eq $other.Length -and [Text.Encoding]::Unicode.GetString($again, 8, $again.Length - 8).EndsWith("[other]") -and (Compare-Object $other $again -SyncWindow 0).Count -eq 2)
+$ini = $pa::NextIni("[General]`r`ngPCUserExtensionNames=[{A}]`r`nVersion=65539`r`n")
+Check "gpt.ini: one version higher, other lines kept" ($ini.Item2 -eq 65540 -and $ini.Item1 -match "gPCUserExtensionNames=\[\{A\}\]" -and $ini.Item1 -match "Version=65540") $ini.Item1
+
 # Asking for a blocked website: the card asks the helper about it, his ask reaches the parents, and after a yes the
 # website opens in the Chrome he already has open, without a restart.
 $sst = Pipe @{ op = "site_state"; detail = "example.com" }
@@ -183,16 +193,20 @@ function PageTitle($url) {   # opens the address in a new tab and gives the titl
 for ($i = 0; $i -lt 30; $i++) { try { Invoke-RestMethod "$dbg/json/version" | Out-Null; break } catch { Start-Sleep 1 } }
 $before = PageTitle "https://example.com/"
 Check "Chrome itself keeps the website shut and titles the page with its name" ([KidsPc.Shared.BlockedSites]::SiteInTitle("$before - Google Chrome") -eq "example.com") "title: $before"
+Start-Sleep 45   # Chrome reads its rules again once by itself soon after it starts; that must not be what opens the website
 $ask = Pipe @{ op = "request"; kind = "site"; detail = "example.com"; note = "for homework" }
 $row = @(Invoke-RestMethod "$hub/api/parent/requests" -WebSession $s | ForEach-Object { $_ } | Where-Object { $_.kind -eq "site" })
 Check "his ask for a website reaches the parents" ($ask.ok -and $row.Count -eq 1 -and $row[0].detail -eq "example.com" -and $row[0].note -eq "for homework") ($row | ConvertTo-Json)
 Check "a whole-web ask is refused" (-not (Pipe @{ op = "request"; kind = "site"; detail = "*" }).ok)
-$said = Get-Date
+function OpensWithin($url, $what) {   # in the Chrome that is already running
+  $said = Get-Date; $title = ""
+  while (((Get-Date) - $said).TotalSeconds -lt 40) { $title = PageTitle $url; if ($title -eq "Example Domain") { break } }
+  Check "$what opens in the running Chrome within 40 seconds (took $([int]((Get-Date) - $said).TotalSeconds) s)" ($title -eq "Example Domain") "title: $title"
+}
 Invoke-RestMethod "$hub/api/parent/requests/$($row[0].id)" -Method Post -WebSession $s -ContentType application/json -Body '{"approve":true}' | Out-Null
-$after = ""
-while (((Get-Date) - $said).TotalSeconds -lt 90) { $after = PageTitle "https://example.com/"; if ($after -eq "Example Domain") { break }; Start-Sleep 1 }
-$took = [int]((Get-Date) - $said).TotalSeconds
-Check "after a yes the website opens in the running Chrome within 90 seconds (took $took s)" ($after -eq "Example Domain") "title: $after"
+OpensWithin "https://example.com/" "after a yes the website"
+Invoke-RestMethod "$hub/api/parent/sites" -Method Post -WebSession $s -ContentType application/json -Body '{"domain":"example.org"}' | Out-Null
+OpensWithin "https://example.org/" "a second website a parent allows"
 Check "and he isn't offered to ask again" ((Pipe @{ op = "site_state"; detail = "example.com" }).data.blocked -eq $false)
 Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" | Where-Object { $_.CommandLine -like "*ask-chrome*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 
