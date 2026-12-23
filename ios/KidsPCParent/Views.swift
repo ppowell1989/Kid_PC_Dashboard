@@ -132,7 +132,9 @@ struct HubWebView: UIViewRepresentable {
         wv.backgroundColor = UIColor(Self.page)
         wv.scrollView.backgroundColor = UIColor(Self.page)
         wv.underPageBackgroundColor = UIColor(Self.page)
-        wv.scrollView.contentInsetAdjustmentBehavior = .automatic
+        // The page keeps clear of the home bar itself (env(safe-area-inset-bottom) in app.css). With .automatic iOS added
+        // its own gap too, but only on pages long enough to scroll, so the tab bar moved up and down between tabs.
+        wv.scrollView.contentInsetAdjustmentBehavior = .never
         let refresh = UIRefreshControl()
         refresh.addTarget(context.coordinator, action: #selector(Coordinator.pulled(_:)), for: .valueChanged)
         wv.scrollView.refreshControl = refresh

@@ -507,6 +507,9 @@ span.namepill { display: inline-flex; align-items: center; font-weight: 800; }
 .actions.even > button { flex: 1 1 auto; padding-inline: 12px; white-space: nowrap; }
 .actions + .list { margin-top: 12px; }
 @media (max-width: 899px) {
+  /* Every page can scroll, if only by a hair: iPhone app builds up to 15 place the tab bar differently on a page that
+     can't, so it jumped on the way to Messages. */
+  body { min-height: calc(100vh + 1px); }
   /* The page's own title is the header on a phone (the app's name is already on its icon and on the sign-in page). */
   #app .brand { display: none; }
   #app { padding-top: max(14px, env(safe-area-inset-top)); }
