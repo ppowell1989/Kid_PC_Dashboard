@@ -607,7 +607,36 @@ span.namepill { display: inline-flex; align-items: center; font-weight: 800; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 
 /* ---------------------------------------------------------------- friend join page (voice chat) */
-.voice main { max-width: 460px; padding-top: 6vh; text-align: center; }
+.voice main { max-width: 460px; padding-top: 28px; padding-bottom: 28px; text-align: center; }
+.voice [hidden] { display: none !important; }
+.voice .hi { font-size: 1.9rem; margin: 0 0 10px; }
+.voice .foot { padding: 14px 18px; font-size: .82rem; }
+.voice .linky { background: none; border: 0; padding: 0; min-height: 0; color: var(--accent); font: inherit; text-decoration: underline; box-shadow: none; }
+.callees { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.callees li { display: flex; align-items: center; gap: 14px; text-align: left; background: var(--card); border-radius: 20px; padding: 14px 16px; box-shadow: var(--shadow); }
+.callees .orb { position: relative; width: 56px; height: 56px; margin: 0; font-size: 1.5rem; flex: none; }
+.callees li:nth-child(4n+2) .orb { background: #1fa971; }
+.callees li:nth-child(4n+3) .orb { background: #f28c28; }
+.callees .orb i { position: absolute; right: -2px; bottom: -2px; width: 18px; height: 18px; border-radius: 50%; border: 3px solid var(--card); background: var(--line-2); }
+.callees .orb i.on { background: var(--ok); }
+.cname { flex: 1; min-width: 0; display: grid; }
+.cname b { font-size: 1.2rem; overflow: hidden; text-overflow: ellipsis; }
+.callees button { min-width: 96px; min-height: 50px; font-size: 1.05rem; border-radius: 16px; }
+.alertask { display: flex; gap: 12px; align-items: center; text-align: left; margin-top: 16px; }
+.alertask > div { flex: 1; }
+.voice .alertask p.muted { text-align: left; padding: 0; margin: 2px 0 0; }
+.alertask button { flex: none; }
+.ring { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+        padding: 24px; background: linear-gradient(#eaf0ff, #f4f7fc); }
+.ring .orb { width: 132px; height: 132px; font-size: 3.6rem; animation: ringpulse 1.5s infinite; }
+.ring h2 { font-size: 2.1rem; margin: 26px 0 0; }
+.ring p { margin: 2px 0 34px; color: var(--muted); font-size: 1.15rem; }
+.ring .actions { width: min(360px, 100%); margin: 0; }
+.ring .actions button { min-height: 62px; font-size: 1.15rem; border-radius: 18px; }
+.ring .actions button.ghost { background: var(--card); box-shadow: var(--shadow); }
+@keyframes ringpulse { from { box-shadow: 0 0 0 0 #3d6bf566; } to { box-shadow: 0 0 0 44px #3d6bf500; } }
+@media (prefers-reduced-motion: reduce) { .ring .orb { animation: none; } }
+.convpills .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--bad); margin-left: 7px; }
 .voice p.muted { text-align: center; padding: 18px; margin: 0; }
 .voice .friendchat { text-align: left; margin-top: 22px; }
 .voice .friendchat h2 { margin: 4px 6px 8px; }
@@ -654,6 +683,7 @@ span.namepill { display: inline-flex; align-items: center; font-weight: 800; }
 
 /* Messages: the add-someone picker */
 .addpick { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 6px; margin: 6px 0 12px; max-height: 320px; overflow: auto; }
+.addpick[hidden] { display: none; }
 .addpick .pickhead { flex-basis: 100%; }
 .addpick .pickhead { font-size: .78rem; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; color: var(--muted, #6b7280); margin-top: 6px; }
 

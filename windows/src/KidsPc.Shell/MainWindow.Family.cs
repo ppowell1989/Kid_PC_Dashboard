@@ -99,7 +99,7 @@ public partial class MainWindow
         if (rules.FamilyVoice)
         {
             var inRoom = _voiceRoom == "family";
-            actions.Children.Add(ActionButton(inRoom ? "You're in family voice" : f.InFamilyVoice ? "Join family voice" : "Talk", async () => await OpenVoiceAsync(family: true),
+            actions.Children.Add(ActionButton(inRoom ? "You're in family voice" : f.InFamilyVoice ? "Join family voice" : "Talk", async () => await CallAsync($"kid:{f.Id}"),
                 quiet: actions.Children.Count > 0, enabled: !inRoom));
         }
 
