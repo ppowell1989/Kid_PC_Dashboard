@@ -81,7 +81,8 @@
         <ControlTemplate TargetType="TextBox">
           <Border x:Name="bd" CornerRadius="{DynamicResource RButton}" Background="{TemplateBinding Background}"
                   BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
-            <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+            <!-- No Margin here: WPF gives the content host the TextBox's Padding by itself, so a Margin doubled it. -->
+            <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
           </Border>
           <ControlTemplate.Triggers>
             <Trigger Property="IsKeyboardFocused" Value="True">

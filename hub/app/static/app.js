@@ -487,7 +487,7 @@ async function loadRequests() {
   const [reqs, games] = await Promise.all([api("/api/parent/requests"), api("/api/parent/games")]);
   state.shownSig = "";   // the next check takes the page as it is now
   $("#requests").innerHTML = reqs.length ? reqs.map((r) => {
-    const what = r.kind === "time" ? `${fmtMin(+r.detail) || esc(r.detail)} more time` : r.kind === "game" ? `Game: ${esc(r.detail)}` : r.kind === "admin" ? `Run ${esc(r.detail)} as administrator` : `Site: ${esc(r.detail)}`;
+    const what = r.kind === "time" ? `${fmtMin(+r.detail) || esc(r.detail)} more time` : r.kind === "game" ? `Game: ${esc(r.detail)}` : r.kind === "admin" ? `Run ${esc(r.detail)} as administrator` : `Website: ${esc(r.detail)}`;
     const gamePick = r.kind === "game"
       ? `<select data-gamefor="${r.id}"><option value="">Choose the game…</option>
            <optgroup label="Already in the catalogue">${games.map((g) => `<option value="${g.id}">${esc(g.title)}</option>`).join("")}</optgroup>
@@ -507,8 +507,9 @@ async function loadRequests() {
       ? `<button class="hot" data-buyreq="${r.id}" data-kid="${esc(r.kid_id)}">Buy with ${r.points} points</button><button class="good" data-decide="${r.id}" data-ok="1">Approve, no points</button>`
       : `<button class="good" data-decide="${r.id}" data-ok="1">${r.kind === "time" ? `Give ${fmtMin(+r.detail)}` : "Approve"}</button>${r.kind === "game" ? `<button class="hot" data-buyreq="${r.id}" data-kid="${esc(r.kid_id)}">Approve &amp; buy</button>` : ""}`;
     const asked = +r.detail, give = r.kind === "time" ? `<div class="join" role="group" aria-label="How much time to give">${[...new Set([15, 30, 60, asked])].sort((x, y) => x - y).map((m) => `<button type="button" data-give="${r.id}" data-min="${m}" class="${m === asked ? "on" : ""}">${m === 60 ? "1h" : fmtMin(m)}</button>`).join("")}</div>` : "";
-    return `<div class="card req"><div class="who">${esc(kidName(r.kid_id))}${a ? "'s PC asks to" : " asks for"}<span class="muted">${esc(localTime(r.created_at))}</span></div><div class="what">${what}</div>
+    return `<div class="card req"><div class="who">${r.asked_by ? `${esc(r.asked_by)} asks for` : `${esc(kidName(r.kid_id))}${a ? "'s PC asks to" : " asks for"}`}<span class="muted">${esc(localTime(r.created_at))}</span></div><div class="what">${what}</div>
       ${paid}${admin}${r.note ? `<div class="note">"${esc(r.note)}"</div>` : ""}
+      ${r.kind === "site" ? `<div class="muted">${r.asked_by ? `To fix something on ${esc(kidName(r.kid_id))}'s PC. ` : ""}Yes opens it for every kid. <a href="https://${esc(r.detail)}" target="_blank" rel="noopener noreferrer">Look at it first</a></div>` : ""}
       ${gamePick}${give}
       <div class="actions even"><button class="ghost no" data-decide="${r.id}" data-ok="0">Decline</button>${actions}</div></div>`;
   }).join("") : "";

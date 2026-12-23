@@ -21,7 +21,7 @@ internal sealed class PipeHelper : IHelper
 /// <summary>
 /// Stand-in helper for "KidsPcShell.exe --demo &lt;scene&gt;": canned data, no hub, no helper, nothing launches.
 /// Used by windows\tests\Screenshots.ps1 so every screen of the design can be looked at on real Windows pixels.
-/// Scenes: home, catalogue, ask (with "Use my points"), ask-short (not enough points), chat, chat-friend, chat-group, chat-ask-group, voice, calling (his own call ringing), friends (who to call), call (a friend is calling), family, warning, lock, themes, power, tour (the Christmas splash), tour-&lt;step&gt; (see MainWindow.Tour.cs), tour-plain. Add "--theme &lt;id&gt;" to see one in another look.
+/// Scenes: home, catalogue, ask (with "Use my points"), ask-short (not enough points), chat, chat-friend, chat-group, chat-ask-group, voice, calling (his own call ringing), friends (who to call), call (a friend is calling), family, warning, lock, themes, power, site-ask, site-open, tour (the Christmas splash), tour-&lt;step&gt; (see MainWindow.Tour.cs), tour-plain. Add "--theme &lt;id&gt;" to see one in another look.
 /// </summary>
 internal sealed class DemoHelper(string scene) : IHelper
 {
@@ -57,6 +57,7 @@ internal sealed class DemoHelper(string scene) : IHelper
                 new("steam:544550", "Stationeers", ArtFor(544550), "", "Construct and manage your own space station."),
                 new("steam:220200", "Kerbal Space Program", ArtFor(220200), "E", "Take charge of the space program for the alien race known as the Kerbals. Build spacecraft that fly (or don't) based on realistic physics.",
                     Points: new GamePoints(86, "$29.99", scene != "ask-short", scene == "ask-short" ? "You need 86 points. You have 42." : "")),
+                new("steam:620", "Portal 2", ArtFor(620), "E10+", GameId: 2),   // already his
                 new("steam:275850", "No Man's Sky", ArtFor(275850), "T", "A game about exploration and survival in an infinite procedurally generated universe."),
             },
             "game_discover" => _art?.Discover ?? DemoShelves(),

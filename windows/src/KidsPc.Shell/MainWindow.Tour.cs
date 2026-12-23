@@ -17,6 +17,8 @@ namespace KidsPc.Shell;
 /// From Christmas morning until New Year's Day it opens by itself, once per kid, with a "Merry Christmas" splash naming
 /// him and his brothers. Finishing or skipping it remembers that in %LOCALAPPDATA%\KidsPc\tour.txt. If the PC restarts
 /// halfway it starts over. Any other day it opens from Help ("Show me around again") without the Christmas part.
+/// To rehearse Christmas on a real PC, make an empty file tour-rehearsal.txt next to tour.txt: the home screen plays it
+/// once within seconds, with real games and buttons, and it still opens by itself on the day.
 /// It gives him nothing he couldn't do already, and it steps aside for the lock screen and an open chat.
 /// </summary>
 public partial class MainWindow
@@ -29,12 +31,14 @@ public partial class MainWindow
     private readonly DispatcherTimer _tourTick = new() { Interval = TimeSpan.FromMilliseconds(200) };
     private List<TourStep> _tour = [];
     private int _tourAt = -1;          // -1: not running
-    private bool _tourChristmas, _tourHooked, _tourSeen;
+    private bool _tourChristmas, _tourRehearsal, _tourHooked, _tourSeen;
     private string _tourSig = "", _sceneSig = "";
 
     private TourStep? TourNow => _tourAt >= 0 && _tourAt < _tour.Count ? _tour[_tourAt] : null;
 
     private static string TourSeenPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "KidsPc", "tour.txt");
+
+    private static string RehearsalPath => Path.Combine(Path.GetDirectoryName(TourSeenPath)!, "tour-rehearsal.txt");
 
     private static bool IsChristmas(DateTime d) => d is { Month: 12, Day: >= 25 } or { Month: 1, Day: 1 };
 
@@ -44,16 +48,31 @@ public partial class MainWindow
         // The demo scene "tour" plays Christmas morning through this same path, so CI sees it open by itself.
         if (App.DemoScene is not (null or "tour")) return;
         var today = App.DemoScene is null ? DateTime.Now : new DateTime(2026, 12, 25, 7, 0, 0);
-        if (_tourSeen || _tourAt >= 0 || _state is not { Locked: false } || rules.Time.Locked || !IsChristmas(today)) return;
+        if (_tourAt >= 0 || _state is not { Locked: false } || rules.Time.Locked) return;
+        if (App.DemoScene is null && RehearsalAsked()) { StartTour(christmas: true, rehearsal: true); return; }
+        if (_tourSeen || !IsChristmas(today)) return;
         _tourSeen = true;   // look at the file once per start
         try { if (File.Exists(TourSeenPath)) return; } catch { return; }
         StartTour(christmas: true);
     }
 
-    private void StartTour(bool christmas, string? at = null)
+    /// <summary>Someone asked for a rehearsal. The file goes first, so one that can't be deleted never opens it over and over.</summary>
+    private static bool RehearsalAsked()
+    {
+        try
+        {
+            if (!File.Exists(RehearsalPath)) return false;
+            File.Delete(RehearsalPath);
+            return true;
+        }
+        catch { return false; }
+    }
+
+    private void StartTour(bool christmas, string? at = null, bool rehearsal = false)
     {
         if (_state?.Rules is not { } rules) return;
         _tourChristmas = christmas;
+        _tourRehearsal = rehearsal;
         _tour = TourSteps(rules);
         if (App.DemoScene == "tour-picks") _tour[^1] = new("picks", "", "");   // the demo has Portal 2, so its picks need asking for
         _tourAt = Math.Max(0, _tour.FindIndex(s => s.Key == at));
@@ -94,7 +113,7 @@ public partial class MainWindow
             () => [NavMore, SearchRow], Catalogue: true));
         steps.Add(new("chat", "Chat",
             $"Write to Mom and Dad{(brothers.Count > 0 ? $", {bro}" : "")} or a friend they said yes to. You can send pictures too. Mom and Dad can read the chats.", () => [ChatPill]));
-        steps.Add(new("web", "The web", "This opens Chrome. If a website you need won't open, ask for it in Chat.", WebTile));
+        steps.Add(new("web", "The web", "This opens Chrome. If a website won't open, a card pops up so you can ask Mom or Dad for it.", WebTile));
         steps.Add(new("themes", "Make it yours", "Pick how your PC looks. You can change it whenever you want.", () => [ThemesButton], Try: "Pick a look now",
             OnTry: () => OpenThemes(this, new RoutedEventArgs())));
         steps.Add(new("bar", "The bar at the bottom",
@@ -140,7 +159,7 @@ public partial class MainWindow
 
     private void EndTour()
     {
-        if (_tourChristmas && App.DemoScene is null)
+        if (_tourChristmas && !_tourRehearsal && App.DemoScene is null)
         {
             try { Directory.CreateDirectory(Path.GetDirectoryName(TourSeenPath)!); File.WriteAllText(TourSeenPath, DateTime.Now.ToString("yyyy-MM-dd")); }
             catch { /* it opens once more next time */ }

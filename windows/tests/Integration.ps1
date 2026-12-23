@@ -152,6 +152,64 @@ if ($ep.data.action -eq "wait") {
 }
 $oops = Pipe @{ op = "problem"; detail = "Chrome could not start: The system cannot find the file specified." }
 Check "the shell can report something that would not start" $oops.ok ($oops | ConvertTo-Json)
+# The titles Chrome gave on a real kid PC (2026-12-22) for blocked pages, and pages that did open.
+Add-Type -Path (Resolve-Path "$BuildDir\Helper\KidsPc.Shared.dll").Path
+$read = { param($t) [KidsPc.Shared.BlockedSites]::SiteInTitle($t) }
+Check "blocked page: the site is read from Chrome's title" ((& $read "www.youtube.com - Google Chrome") -eq "youtube.com" -and (& $read "example.com - Google Chrome") -eq "example.com")
+Check "opened pages and new tabs aren't taken for blocked ones" (-not (& $read "Christmas - Wikipedia - Google Chrome") -and -not (& $read "New Tab - Google Chrome") -and -not (& $read "example.com"))
+$only = [KidsPc.Shared.WebRules]::new("allowlist", [Collections.Generic.List[string]]@("google.com", "epicgames.com/id"), $null, $null)
+$open = [KidsPc.Shared.WebRules]::new("filtered", [Collections.Generic.List[string]]@(), $null, $null)
+$shutFor = { param($r, $h) [KidsPc.Shared.BlockedSites]::IsBlocked($r, $h) }
+Check "blocked sites follow the rules" ((& $shutFor $only "youtube.com") -and (& $shutFor $only "notgoogle.com") -and (& $shutFor $only "epicgames.com") -and
+  -not (& $shutFor $only "maps.google.com") -and -not (& $shutFor $only "www.google.com") -and -not (& $shutFor $open "youtube.com"))
+# Blocked websites: the shell passes on the site's name from Chrome's title; only one the rules keep shut is reported.
+foreach ($site in "youtube.com", "en.wikipedia.org") { Pipe @{ op = "site_seen"; detail = $site } | Out-Null }
+
+# The PC's own policy file: our number goes in, everything else in it stays.
+[Reflection.Assembly]::LoadFrom((Resolve-Path "$BuildDir\Helper\KidsPcHelper.dll").Path) | Out-Null
+$pa = [KidsPc.Helper.PolicyAnnouncer]
+$first = $pa::WithNumber([byte[]]@(), 1)
+$other = [byte[]]($first + [Text.Encoding]::Unicode.GetBytes("[other]"))
+$again = $pa::WithNumber($other, 2)
+Check "policy file: the number changes and the rest stays" ($again.Length -eq $other.Length -and [Text.Encoding]::Unicode.GetString($again, 8, $again.Length - 8).EndsWith("[other]") -and (Compare-Object $other $again -SyncWindow 0).Count -eq 2)
+$ini = $pa::NextIni("[General]`r`ngPCUserExtensionNames=[{A}]`r`nVersion=65539`r`n")
+Check "gpt.ini: one version higher, other lines kept" ($ini.Item2 -eq 65540 -and $ini.Item1 -match "gPCUserExtensionNames=\[\{A\}\]" -and $ini.Item1 -match "Version=65540") $ini.Item1
+
+# Asking for a blocked website: the card asks the helper about it, his ask reaches the parents, and after a yes the
+# website opens in the Chrome he already has open, without a restart.
+$sst = Pipe @{ op = "site_state"; detail = "example.com" }
+Check "blocked website: he can ask for it" ($sst.data.blocked -eq $true -and $sst.data.asked -eq $false) ($sst | ConvertTo-Json)
+Check "allowed website: nothing to ask" ((Pipe @{ op = "site_state"; detail = "en.wikipedia.org" }).data.blocked -eq $false)
+$chromeExe = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
+$dbg = "http://127.0.0.1:9333"
+$cr = Start-Process $chromeExe -PassThru -ArgumentList "--headless=new", "--remote-debugging-port=9333", "--user-data-dir=$work\ask-chrome", "--no-first-run", "about:blank"
+function PageTitle($url) {   # opens the address in a new tab and gives the title Chrome puts on it
+  $t = Invoke-RestMethod "$dbg/json/new?$url" -Method Put
+  $title = ""
+  for ($n = 0; $n -lt 8; $n++) { Start-Sleep 1; $title = @(Invoke-RestMethod "$dbg/json/list" | ForEach-Object { $_ } | Where-Object { $_.id -eq $t.id })[0].title; if ($title -and $title -ne "about:blank") { break } }
+  Invoke-RestMethod "$dbg/json/close/$($t.id)" | Out-Null
+  return $title
+}
+for ($i = 0; $i -lt 30; $i++) { try { Invoke-RestMethod "$dbg/json/version" | Out-Null; break } catch { Start-Sleep 1 } }
+$before = PageTitle "https://example.com/"
+Check "Chrome itself keeps the website shut and titles the page with its name" ([KidsPc.Shared.BlockedSites]::SiteInTitle("$before - Google Chrome") -eq "example.com") "title: $before"
+Start-Sleep 45   # Chrome reads its rules again once by itself soon after it starts; that must not be what opens the website
+$ask = Pipe @{ op = "request"; kind = "site"; detail = "example.com"; note = "for homework" }
+$row = @(Invoke-RestMethod "$hub/api/parent/requests" -WebSession $s | ForEach-Object { $_ } | Where-Object { $_.kind -eq "site" })
+Check "his ask for a website reaches the parents" ($ask.ok -and $row.Count -eq 1 -and $row[0].detail -eq "example.com" -and $row[0].note -eq "for homework") ($row | ConvertTo-Json)
+Check "a whole-web ask is refused" (-not (Pipe @{ op = "request"; kind = "site"; detail = "*" }).ok)
+function OpensWithin($url, $what) {   # in the Chrome that is already running
+  $said = Get-Date; $title = ""
+  while (((Get-Date) - $said).TotalSeconds -lt 40) { $title = PageTitle $url; if ($title -eq "Example Domain") { break } }
+  Check "$what opens in the running Chrome within 40 seconds (took $([int]((Get-Date) - $said).TotalSeconds) s)" ($title -eq "Example Domain") "title: $title"
+}
+Invoke-RestMethod "$hub/api/parent/requests/$($row[0].id)" -Method Post -WebSession $s -ContentType application/json -Body '{"approve":true}' | Out-Null
+OpensWithin "https://example.com/" "after a yes the website"
+Invoke-RestMethod "$hub/api/parent/sites" -Method Post -WebSession $s -ContentType application/json -Body '{"domain":"example.org"}' | Out-Null
+OpensWithin "https://example.org/" "a second website a parent allows"
+Check "and he isn't offered to ask again" ((Pipe @{ op = "site_state"; detail = "example.com" }).data.blocked -eq $false)
+Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" | Where-Object { $_.CommandLine -like "*ask-chrome*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+
 $bad = Pipe @{ op = "install"; gameId = 9999 }
 Check "install unapproved game refused" ($bad.data.action -eq "refused")
 
@@ -202,6 +260,8 @@ $srch = @(); for ($i = 0; $i -lt 10 -and $srch.Count -eq 0; $i++) { Start-Sleep 
 Check "chrome history: search reached the hub and is flagged" (@($srch | Where-Object { $_.term -eq "sexy pics" -and $_.flagged -eq 1 }).Count -eq 1) (Get-Content "$work\helper.out.log" -Tail 20 | Out-String)
 $pages = Invoke-RestMethod "$hub/api/parent/visits/adam" -WebSession $s
 Check "chrome history: page visit reached the hub" (@($pages | Where-Object { $_.domain -eq "en.wikipedia.org" }).Count -ge 1)
+$shut = @(); for ($i = 0; $i -lt 10 -and $shut.Count -eq 0; $i++) { $shut = @(Invoke-RestMethod "$hub/api/parent/visits/adam" -WebSession $s | Where-Object { $_.blocked -eq 1 }); if ($shut.Count -eq 0) { Start-Sleep 3 } }
+Check "blocked website reached the hub, an allowed one is not called blocked" ($shut.Count -eq 1 -and $shut[0].domain -eq "youtube.com") ($shut | ConvertTo-Json)
 $cp2 = Get-ItemProperty "HKLM:\SOFTWARE\Policies\Google\Chrome"
 Check "chrome search goes to Google Web results (no AI Overview)" ($cp2.DefaultSearchProviderSearchURL -like "*udm=14*")
 
@@ -440,6 +500,31 @@ try {
   [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
   $bmp.Save("$work\shell.png")
 } catch { Write-Host "screenshot skipped: $_" }
+
+# The Christmas tour, rehearsed on the real home screen: it opens, and Skip leaves him on his own games.
+Invoke-RestMethod "$hub/api/parent/playtimes/adam" -Method Put -WebSession $s -ContentType application/json `
+  -Body '{"days":[0,1,2,3,4,5,6],"daily_minutes":1440,"bedtime":"","windows":[]}' | Out-Null
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+$tourDir = Join-Path $env:LOCALAPPDATA "KidsPc"
+New-Item -ItemType Directory -Force $tourDir | Out-Null
+Remove-Item "$tourDir\tour.txt" -ErrorAction SilentlyContinue
+Set-Content "$tourDir\tour-rehearsal.txt" ""
+function SkipButton {
+  $mine = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::ProcessIdProperty, $shell.Id)
+  $name = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::NameProperty, "Skip, I'll explore")
+  foreach ($w in [System.Windows.Automation.AutomationElement]::RootElement.FindAll("Children", $mine)) {
+    $b = $w.FindFirst("Descendants", $name)
+    if ($b -and -not $b.Current.IsOffscreen) { return $b }
+  }
+}
+for ($i = 0; $i -lt 40; $i++) { $skip = SkipButton; if ($skip) { break }; Start-Sleep 1 }
+Check "Christmas rehearsal opens on the real home screen" ($null -ne $skip)
+if ($skip) {
+  $skip.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+  Start-Sleep 7   # past the next refresh, so it would show if it opened again
+  Check "Skip closes the tour for good" ($null -eq (SkipButton))
+}
+Check "a rehearsal leaves Christmas morning alone" (-not (Test-Path "$tourDir\tour.txt") -and -not (Test-Path "$tourDir\tour-rehearsal.txt"))
 
 Get-Process KidsPcShell -ErrorAction SilentlyContinue | Stop-Process -Force
 Stop-Process $helper -Force -ErrorAction SilentlyContinue

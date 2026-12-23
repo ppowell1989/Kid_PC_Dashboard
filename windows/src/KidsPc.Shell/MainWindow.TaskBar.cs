@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
+using KidsPc.Shared;
 
 namespace KidsPc.Shell;
 
@@ -17,6 +18,12 @@ public partial class MainWindow
         {
             _bar = new TaskBar(home: BringToFront, homeHandle: () => new WindowInteropHelper(this).Handle) { Owner = this };
             _bar.ShownChanged += MakeRoomForBar;
+            _bar.SiteSeen += async site =>
+            {
+                try { await _helper.GetAsync<object>(new PipeRequest("site_seen", Detail: site)); }
+                catch { /* helper restarting; the parents miss one line */ }
+            };
+            _bar.StuckSiteChanged += StuckOnSite;
             SizeChanged += (_, _) => MakeRoomForBar();
             MakeRoomForBar();
         }

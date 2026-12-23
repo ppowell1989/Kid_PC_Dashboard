@@ -178,6 +178,7 @@ public partial class MainWindow : Window
         BuildHomeTiles(rules);
         BuildFamily(rules);
         BuildCatalogue(rules);
+        TellOpenedSites(rules);
         MaybeStartTour(rules);
     }
 
@@ -226,6 +227,7 @@ public partial class MainWindow : Window
         LockAsk.Visibility = canAsk ? Visibility.Visible : Visibility.Collapsed;
         if (!canAsk) LockStatus.Text = "";
         LockOverlay.Visibility = Visibility.Visible;
+        SiteCard.Shut();
         _bar?.SetLocked(true);   // nothing to switch to while locked
         Topmost = true;      // stay above games while locked
         Activate();
@@ -295,25 +297,40 @@ public partial class MainWindow : Window
         _catalogueSig = sig;
         CatalogueTiles.Children.Clear();
         foreach (var g in notInstalled)
-            CatalogueTiles.Children.Add(Tile($"{g.Title}\n{Caption(g)}", async () =>
-            {
-                if (coming.TryGetValue(g.Id, out var words))
-                {
-                    // Minecraft goes on only with one press at the PC (Install in the Store or the launcher). After 30 minutes
-                    // the helper calls it stuck and the tile said "needs Mom or Dad" with nothing open (Adam's and Barrett's
-                    // PCs, 2026-12-18): a tap opens the launcher (or its Store page) again, so the press can happen.
-                    if (g.Launcher == "minecraft" && Launcher.OpenStore("minecraft", "the Minecraft Launcher"))
-                    {
-                        StatusLine.Text = $"Opening Minecraft. Press {(g.LaunchRef.Equals("java", StringComparison.OrdinalIgnoreCase) ? "Play" : "Install")} there to get {g.Title}.";
-                        return;
-                    }
-                    StatusLine.Text = ComingText(g, words);
-                    return;
-                }
-                await InstallAsync(g);
-            }, image: g.ImageUrl, small: true));
+            CatalogueTiles.Children.Add(Tile($"{g.Title}\n{Caption(g)}", async () => await GetGameAsync(g), image: g.ImageUrl, small: true));
         ReadyPanel.Visibility = notInstalled.Count > 0 ? Visibility.Visible : Visibility.Collapsed;   // everything approved is on his PC already
         Recolour(CatalogueTiles);
+    }
+
+    /// <summary>A tap on one of his games that isn't on the PC yet: say how far along it is, or start the install.</summary>
+    private async Task GetGameAsync(Game g)
+    {
+        if (_state?.Installing is { } coming && coming.TryGetValue(g.Id, out var words))
+        {
+            // Minecraft goes on only with one press at the PC (Install in the Store or the launcher). After 30 minutes
+            // the helper calls it stuck and the tile said "needs Mom or Dad" with nothing open (Adam's and Barrett's
+            // PCs, 2026-12-18): a tap opens the launcher (or its Store page) again, so the press can happen.
+            if (g.Launcher == "minecraft" && Launcher.OpenStore("minecraft", "the Minecraft Launcher"))
+            {
+                StatusLine.Text = $"Opening Minecraft. Press {(g.LaunchRef.Equals("java", StringComparison.OrdinalIgnoreCase) ? "Play" : "Install")} there to get {g.Title}.";
+                return;
+            }
+            StatusLine.Text = ComingText(g, words);
+            return;
+        }
+        await InstallAsync(g);
+    }
+
+    /// <summary>A search result that is already one of his games: plays it, or says how its install is going. Never asks.</summary>
+    private Button HisGameTile(GameHit hit, Game g)
+    {
+        bool Here() => _state!.InstalledGameIds.Contains(g.Id);
+        var caption = Here() ? "On your PC \u00B7 Play" : _state!.Installing?.GetValueOrDefault(g.Id) ?? "Ready for you \u00B7 Install";
+        return Tile($"{hit.Name}\n{caption}", async () =>
+        {
+            if (Here()) Launcher.LaunchGame(g);
+            else await GetGameAsync(g);
+        }, image: string.IsNullOrEmpty(hit.ImageUrl) ? g.ImageUrl : hit.ImageUrl, small: true, accentCaption: true);
     }
 
     /// <summary>What a tap on a game that's on its way tells him.</summary>
@@ -556,9 +573,14 @@ public partial class MainWindow : Window
         try
         {
             var hits = await _helper.GetAsync<List<GameHit>>(new PipeRequest("game_search", Detail: q)) ?? [];
-            SearchStatus.Text = hits.Count == 0 ? $"Nothing found for \"{q}\". You can still ask for it by name." : $"Games called \"{q}\". Tap one to ask Mom or Dad for it.";
+            Game? His(GameHit h) => h.GameId is { } id ? _state?.Rules?.Games.FirstOrDefault(x => x.Id == id) : null;
+            var have = hits.Count(h => His(h) is not null);
+            SearchStatus.Text = hits.Count == 0 ? $"Nothing found for \"{q}\". You can still ask for it by name."
+                : have == hits.Count ? $"Games called \"{q}\". {(have == 1 ? "This one is" : "These are")} yours already."
+                : $"Games called \"{q}\". Tap one to ask Mom or Dad for it{(have > 0 ? ", or to play one you have" : "")}.";
             foreach (var g in hits)
             {
+                if (His(g) is { } his) { SearchResults.Children.Add(HisGameTile(g, his)); continue; }
                 var asked = AlreadyAsked(g.Name);
                 var facts = asked ? "Asked, waiting" : HitFacts(g);
                 SearchResults.Children.Add(Tile(facts.Length == 0 ? g.Name : $"{g.Name}\n{facts}", () => ShowAsk(g), enabled: !asked, image: g.ImageUrl, small: true));

@@ -401,6 +401,7 @@ MIGRATIONS = [
     # them, cancelling that purchase gives them back. See skylight.game_offer.
     ("requests", "points", "INTEGER NOT NULL DEFAULT 0"),         # points he offered for this game (0 = a plain ask)
     ("requests", "price", "TEXT DEFAULT ''"),                     # the store price the points were worked out from
+    ("requests", "asked_by", "TEXT NOT NULL DEFAULT ''"),         # who asked, when it wasn't the kid ("Claude", fix.py)
     ("purchases", "points", "INTEGER NOT NULL DEFAULT 0"),        # points taken in Skylight when the parent pressed Buy
     ("purchases", "points_member", "TEXT DEFAULT ''"),            # whose Skylight points (so they can go back)
     ("purchases", "points_back", "INTEGER NOT NULL DEFAULT 0"),   # 1 = given back (the purchase was cancelled)

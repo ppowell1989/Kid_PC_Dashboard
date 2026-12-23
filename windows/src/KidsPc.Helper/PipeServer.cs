@@ -194,6 +194,16 @@ public sealed class PipeServer(HttpClient http, DeviceConfig cfg, StateCache cac
                 if (!string.IsNullOrWhiteSpace(req.Detail)) TellParents("app_closed", req.Detail.Length > 300 ? req.Detail[..300] : req.Detail);
                 return Ok(new { });
 
+            case "site_seen":   // Chrome shows a page titled with only a site's name: one the rules keep shut?
+                if (req.Detail is { Length: > 0 and <= 253 } site && cache.Rules?.Web is { } web && BlockedSites.IsBlocked(web, site))
+                    TellParents("site_blocked", site.ToLowerInvariant());
+                return Ok(new { });
+
+            case "site_state":   // the same page, for the "Ask Mom or Dad" card: does the allow-list keep it shut, and did he ask already?
+                return Ok(new SiteState(
+                    req.Detail is { Length: > 0 and <= 253 } shut && cache.Rules?.Web is { Mode: "allowlist" } list && BlockedSites.IsBlocked(list, shut),
+                    cache.Rules?.PendingRequests.Any(p => p.Kind == "site" && p.Detail.Equals(req.Detail, StringComparison.OrdinalIgnoreCase)) == true));
+
             default:
                 return new(false, $"unknown op {req.Op}");
         }
