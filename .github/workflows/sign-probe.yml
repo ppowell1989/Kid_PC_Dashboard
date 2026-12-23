@@ -1,0 +1,30 @@
+name: sign-probe
+on:
+  pull_request:
+    paths: [".github/workflows/sign-probe.yml"]
+jobs:
+  sign:
+    runs-on: macos-26-intel
+    timeout-minutes: 30
+    env:
+      ASC_KEY_ID: R2BTA5DT7F
+      ASC_ISSUER_ID: 306efd6b-8cda-4b0f-9dfb-60194e52f2f4
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+      TEAM_ID: QMJF64T6LA
+    steps:
+      - uses: actions/checkout@v4
+      - name: Archive without a certificate, export signed for the store, no upload
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | grep -v -i beta | sort -V | tail -1)/Contents/Developer"
+          brew install xcodegen; (cd ios && xcodegen generate)
+          KEY=$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8; printf '%s\n' "$ASC_KEY_P8" > "$KEY"
+          xcodebuild -project ios/KidsPCParent.xcodeproj -scheme KidsPCParent -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath build/KidsPCParent.xcarchive \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- AD_HOC_CODE_SIGNING_ALLOWED=YES PROVISIONING_PROFILE_SPECIFIER= \
+            DEVELOPMENT_TEAM="$TEAM_ID" CURRENT_PROJECT_VERSION=1 -quiet archive
+          echo "--- archive"; codesign -d --entitlements - build/KidsPCParent.xcarchive/Products/Applications/*.app 2>&1
+          sed "s/TEAM_ID/$TEAM_ID/" ios/ExportOptions.plist > build/ExportOptions.plist
+          /usr/libexec/PlistBuddy -c "Set :destination export" build/ExportOptions.plist || /usr/libexec/PlistBuddy -c "Add :destination string export" build/ExportOptions.plist
+          xcodebuild -exportArchive -archivePath build/KidsPCParent.xcarchive -exportOptionsPlist build/ExportOptions.plist -exportPath build/export \
+            -allowProvisioningUpdates -authenticationKeyPath "$KEY" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+          cd build/export && unzip -q *.ipa && echo "--- ipa" && codesign -dvv --entitlements - Payload/*.app 2>&1
