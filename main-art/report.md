@@ -20,11 +20,11 @@
 | Unrailed! | idea shelf: Play together | ok | Unrailed! |
 | Golf With Your Friends | idea shelf: Play together | ok | Golf With Your Friends |
 | Fall Guys | idea shelf: Play together | ok | Fall Guys |
-| Brawlhalla | idea shelf: Play together | error ConnectError | Brawlhalla |
+| Brawlhalla | idea shelf: Play together | ok | Brawlhalla |
 | Portal 2 | idea shelf: Puzzles and adventures | ok | Portal 2 |
 | A Short Hike | idea shelf: Puzzles and adventures | ok | A Short Hike |
 | Untitled Goose Game | idea shelf: Puzzles and adventures | ok | Untitled Goose Game |
-| Baba Is You | idea shelf: Puzzles and adventures | error ConnectError | Baba Is You |
+| Baba Is You | idea shelf: Puzzles and adventures | ok | Baba Is You |
 | Ori and the Blind Forest: Definitive Edition | idea shelf: Puzzles and adventures | ok | Ori and the Blind Forest: Definitive Edition |
 | Unpacking | idea shelf: Puzzles and adventures | ok | Unpacking |
 | Celeste | idea shelf: Puzzles and adventures | ok | Celeste |
@@ -36,7 +36,7 @@
 | Overwatch 2 | idea shelf: On Battle.net | ok | Overwatch® |
 | Hearthstone | idea shelf: On Battle.net | ok |  |
 | StarCraft II | idea shelf: On Battle.net | ok |  |
-| Rocket League | idea shelf: On Epic Games | error ConnectError | Rocket League® |
+| Rocket League | idea shelf: On Epic Games | ok | Rocket League® |
 | Fall Guys | idea shelf: On Epic Games | ok | Fall Guys |
 | Fortnite | idea shelf: On Epic Games | ok |  |
 | World of Warcraft (Midnight, current) | Battle.net list | ok |  |
