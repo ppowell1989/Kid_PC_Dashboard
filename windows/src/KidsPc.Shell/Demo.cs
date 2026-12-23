@@ -57,6 +57,7 @@ internal sealed class DemoHelper(string scene) : IHelper
                 new("steam:544550", "Stationeers", ArtFor(544550), "", "Construct and manage your own space station."),
                 new("steam:220200", "Kerbal Space Program", ArtFor(220200), "E", "Take charge of the space program for the alien race known as the Kerbals. Build spacecraft that fly (or don't) based on realistic physics.",
                     Points: new GamePoints(86, "$29.99", scene != "ask-short", scene == "ask-short" ? "You need 86 points. You have 42." : "")),
+                new("steam:620", "Portal 2", ArtFor(620), "E10+", GameId: 2),   // already his
                 new("steam:275850", "No Man's Sky", ArtFor(275850), "T", "A game about exploration and survival in an infinite procedurally generated universe."),
             },
             "game_discover" => _art?.Discover ?? DemoShelves(),

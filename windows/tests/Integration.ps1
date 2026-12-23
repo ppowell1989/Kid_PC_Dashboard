@@ -468,6 +468,31 @@ try {
   $bmp.Save("$work\shell.png")
 } catch { Write-Host "screenshot skipped: $_" }
 
+# The Christmas tour, rehearsed on the real home screen: it opens, and Skip leaves him on his own games.
+Invoke-RestMethod "$hub/api/parent/playtimes/adam" -Method Put -WebSession $s -ContentType application/json `
+  -Body '{"days":[0,1,2,3,4,5,6],"daily_minutes":1440,"bedtime":"","windows":[]}' | Out-Null
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+$tourDir = Join-Path $env:LOCALAPPDATA "KidsPc"
+New-Item -ItemType Directory -Force $tourDir | Out-Null
+Remove-Item "$tourDir\tour.txt" -ErrorAction SilentlyContinue
+Set-Content "$tourDir\tour-rehearsal.txt" ""
+function SkipButton {
+  $mine = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::ProcessIdProperty, $shell.Id)
+  $name = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::NameProperty, "Skip, I'll explore")
+  foreach ($w in [System.Windows.Automation.AutomationElement]::RootElement.FindAll("Children", $mine)) {
+    $b = $w.FindFirst("Descendants", $name)
+    if ($b -and -not $b.Current.IsOffscreen) { return $b }
+  }
+}
+for ($i = 0; $i -lt 40; $i++) { $skip = SkipButton; if ($skip) { break }; Start-Sleep 1 }
+Check "Christmas rehearsal opens on the real home screen" ($null -ne $skip)
+if ($skip) {
+  $skip.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+  Start-Sleep 7   # past the next refresh, so it would show if it opened again
+  Check "Skip closes the tour for good" ($null -eq (SkipButton))
+}
+Check "a rehearsal leaves Christmas morning alone" (-not (Test-Path "$tourDir\tour.txt") -and -not (Test-Path "$tourDir\tour-rehearsal.txt"))
+
 Get-Process KidsPcShell -ErrorAction SilentlyContinue | Stop-Process -Force
 Stop-Process $helper -Force -ErrorAction SilentlyContinue
 if ($AsSystem) { Unregister-ScheduledTask -TaskName "KidsPcHelperTest" -Confirm:$false -ErrorAction SilentlyContinue }
