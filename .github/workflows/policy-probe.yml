@@ -8,18 +8,20 @@ jobs:
   probe:
     runs-on: windows-latest
     timeout-minutes: 15
-    strategy: { fail-fast: false, matrix: { mode: [once, again], n: [1, 2, 3, 4] } }
+    strategy: { fail-fast: false, matrix: { mode: [machine, both, user], n: [1, 2] } }
     steps:
       - shell: pwsh
         run: |
-          Add-Type -Namespace P -Name U -MemberDefinition '[DllImport("userenv.dll", SetLastError=true)] public static extern bool RefreshPolicyEx(bool m, uint o);'
+          Add-Type -Namespace P -Name U -MemberDefinition '[DllImport("userenv.dll", SetLastError=true)] public static extern bool RefreshPolicyEx(bool m, uint o); [DllImport("userenv.dll", SetLastError=true)] public static extern bool RegisterGPNotification(IntPtr h, bool m);'
+          $ev = [Threading.AutoResetEvent]::new($false); [P.U]::RegisterGPNotification($ev.SafeWaitHandle.DangerousGetHandle(), $true)
+          $evU = [Threading.AutoResetEvent]::new($false); [P.U]::RegisterGPNotification($evU.SafeWaitHandle.DangerousGetHandle(), $false)
           $k = "HKLM:\SOFTWARE\Policies\Google\Chrome"
           function Allow($hosts) {
             Remove-Item "$k\URLAllowlist" -Recurse -Force -ErrorAction SilentlyContinue
             New-Item "$k\URLAllowlist" -Force | Out-Null
             $i = 1; foreach ($h in $hosts) { Set-ItemProperty "$k\URLAllowlist" "$i" $h -Type String; $i++ }
           }
-          function Announce { $r = [P.U]::RefreshPolicyEx($true, 1); if (-not $r) { Write-Host "RefreshPolicyEx failed $([Runtime.InteropServices.Marshal]::GetLastWin32Error())" } }
+          function Announce { if ("${{ matrix.mode }}" -ne "user") { [P.U]::RefreshPolicyEx($true, 1) | Out-Null }; if ("${{ matrix.mode }}" -ne "machine") { [P.U]::RefreshPolicyEx($false, 1) | Out-Null } }
           New-Item "$k\URLBlocklist" -Force | Out-Null; Set-ItemProperty "$k\URLBlocklist" "1" "*" -Type String
           $t0 = Get-Date
           Allow @("wikipedia.org"); Announce
@@ -27,22 +29,19 @@ jobs:
           $dbg = "http://127.0.0.1:9333"
           Start-Process "$env:ProgramFiles\Google\Chrome\Application\chrome.exe" -ArgumentList "--headless=new", "--remote-debugging-port=9333", "--user-data-dir=$env:RUNNER_TEMP\c", "--no-first-run", "about:blank"
           for ($i = 0; $i -lt 30; $i++) { try { Invoke-RestMethod "$dbg/json/version" | Out-Null; break } catch { Start-Sleep 1 } }
-          function PageTitle {
-            $t = Invoke-RestMethod "$dbg/json/new?https://example.com/" -Method Put; $x = ""
+          function PageTitle($h) {
+            $t = Invoke-RestMethod "$dbg/json/new?https://$h/" -Method Put; $x = ""
             for ($n = 0; $n -lt 16; $n++) { Start-Sleep -Milliseconds 500; $x = @(Invoke-RestMethod "$dbg/json/list" | ForEach-Object { $_ } | Where-Object { $_.id -eq $t.id })[0].title; if ($x -and $x -ne "about:blank") { break } }
             Invoke-RestMethod "$dbg/json/close/$($t.id)" | Out-Null; $x
           }
-          Write-Host "before: $(PageTitle)"
-          foreach ($round in 1..8) {
-            $open = $round % 2 -eq 1; $want = if ($open) { "Example Domain" } else { "example.com" }
-            Allow $(if ($open) { @("wikipedia.org", "example.com") } else { @("wikipedia.org") }); Announce
-            $s = Get-Date; $last = $s; $x = ""
-            while (((Get-Date) - $s).TotalSeconds -lt 60) {
-              $x = PageTitle; if ($x -eq $want) { break }
-              if ("${{ matrix.mode }}" -eq "again" -and ((Get-Date) - $last).TotalSeconds -gt 8) { Announce; $last = Get-Date }
-            }
-            Write-Host ("PROBE ${{ matrix.mode }} round {0} at +{1:n0}s: {2} after {3:n1}s" -f $round, ($s - $t0).TotalSeconds, $(if ($x -eq $want) { "ok" } else { "MISSED" }), ((Get-Date) - $s).TotalSeconds)
+          Write-Host "PROBE before: $(PageTitle 'example.com')"
+          $list = @("wikipedia.org")
+          foreach ($step in "+example.com", "+example.org", "+example.net", "-example.com", "-example.org") {
+            $h = $step.Substring(1); $open = $step[0] -eq "+"
+            $list = if ($open) { @($list) + $h } else { @($list | Where-Object { $_ -ne $h }) }
+            $null = $ev.WaitOne(0), $evU.WaitOne(0)
+            Allow $list; Announce; $s = Get-Date; $x = ""; $ok = $false
+            while (((Get-Date) - $s).TotalSeconds -lt 25) { $x = PageTitle $h; $ok = ($x -eq "Example Domain") -eq $open; if ($ok) { break } }
+            Write-Host ("PROBE ${{ matrix.mode }} {0}: {1} after {2:n1}s, notified machine={3} user={4}" -f $step, $(if ($ok) { "ok" } else { "MISSED" }), ((Get-Date) - $s).TotalSeconds, $ev.WaitOne(0), $evU.WaitOne(0))
           }
-          Get-WinEvent -FilterHashtable @{ LogName = "Microsoft-Windows-GroupPolicy/Operational"; StartTime = $t0.AddMinutes(-2) } -ErrorAction SilentlyContinue |
-            Sort-Object TimeCreated | ForEach-Object { "GP {0:HH:mm:ss.f} {1} {2}" -f $_.TimeCreated, $_.Id, ($_.Message -split "`n")[0] }
           exit 0
