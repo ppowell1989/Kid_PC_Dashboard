@@ -7,7 +7,7 @@
 | Minecraft: Java Edition | idea shelf: Build and create | ok |  |
 | Minecraft for Windows | idea shelf: Build and create | ok |  |
 | Stardew Valley | idea shelf: Build and create | ok | Stardew Valley |
-| Kerbal Space Program | idea shelf: Build and create | error ConnectTimeout | Kerbal Space Program |
+| Kerbal Space Program | idea shelf: Build and create | ok | Kerbal Space Program |
 | Planet Coaster | idea shelf: Build and create | ok | Planet Coaster |
 | Planet Zoo | idea shelf: Build and create | ok | Planet Zoo |
 | Townscaper | idea shelf: Build and create | ok | Townscaper |

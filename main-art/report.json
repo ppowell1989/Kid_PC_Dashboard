@@ -51,9 +51,12 @@
    "launcher": "steam",
    "ref": "220200",
    "url": "https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/220200/header.jpg",
-   "problem": "error ConnectTimeout",
+   "problem": "",
    "steam_name": "Kerbal Space Program",
-   "size": null
+   "size": [
+    460,
+    215
+   ]
   },
   {
    "key": "steam:493340",
