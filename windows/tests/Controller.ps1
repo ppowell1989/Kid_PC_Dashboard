@@ -19,7 +19,7 @@ Add-Type -Namespace Pad -Name Keys -MemberDefinition @'
 '@
 $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point(($bounds.Width - 2), ($bounds.Height - 2))
-$vk = @{ up = 0x26; down = 0x28; left = 0x25; right = 0x27; A = 0x0D; B = 0x1B }
+$vk = @{ up = 0x26; down = 0x28; left = 0x25; right = 0x27; A = 0x0D; B = 0x1B; tab = 0x09 }
 
 function Press([string] $key) {
   $arrow = if ($key -in "up", "down", "left", "right") { 1 } else { 0 }   # arrows are "extended" keys
@@ -34,10 +34,23 @@ function Shot([string] $name) {
   $g.Dispose(); $bmp.Dispose()
 }
 
-# scene, then steps: a button to press, or "=text" for what the ring must be on, or "#name" for a picture.
+# Windows' dotted keyboard outline once stood around the whole list of games. Its left edge would run down the strip left
+# of the tiles, where nothing else is dark.
+function DottedLine {
+  $bmp = New-Object System.Drawing.Bitmap 28, 500
+  $g = [System.Drawing.Graphics]::FromImage($bmp)
+  $g.CopyFromScreen(24, 350, 0, 0, $bmp.Size)
+  $dark = 0
+  for ($x = 0; $x -lt $bmp.Width; $x++) { for ($y = 0; $y -lt $bmp.Height; $y++) { if ($bmp.GetPixel($x, $y).GetBrightness() -lt 0.5) { $dark++ } } }
+  $g.Dispose(); $bmp.Dispose()
+  return $dark -gt 20
+}
+
+# scene, then steps: a button to press, or "=text" for what the ring must be on, or "#name" for a picture, or "!" for no dotted line.
 $runs = @(
   @("home", "down", "#home", "=Button", "right", "#home-right", "up", "#home-up", "down", "down", "#home-down", "down", "down", "down", "down", "=Steam", "#bar", "left", "left", "left", "=Home", "right", "right", "right", "right", "right", "right", "right", "right", "=Stores", "A", "=Button", "#stores", "B", "=Stores", "up", "#bar-up"),
   @("home", "down", "up", "up", "up", "#top", "A", "#top-pressed"),
+  @("home", "tab", "!", "tab", "!", "tab", "!", "tab", "!", "tab", "!", "tab", "!", "#tab-6", "tab", "!", "#tab-7", "tab", "!", "#tab-8", "tab", "!"),
   @("power", "down", "=Never mind", "up", "=Sign out", "#power", "B", "down", "#power-closed", "=Button"),
   @("stuck", "down", "=StuckBack", "up", "=Close", "#stuck"),
   @("ask", "down", "#ask", "=Button", "B", "#ask-closed"),
@@ -63,6 +76,7 @@ foreach ($run in $runs) {
   $trail = @()
   foreach ($step in $run[1..($run.Count - 1)]) {
     if ($step.StartsWith("#")) { Shot $step.Substring(1); continue }
+    if ($step -eq "!") { if (DottedLine) { Write-Host "FAIL  ${scene}: a dotted line around the games" -ForegroundColor Red; Shot "dotted"; $fail++ } else { Write-Host "PASS  ${scene}: no dotted line" -ForegroundColor Green }; continue }
     $on = if (Test-Path "$Out\picked.txt") { (Get-Content "$Out\picked.txt" -Raw).Trim() } else { "(nothing)" }
     if ($step.StartsWith("=")) {
       if ($on -like "*$($step.Substring(1))*") { Write-Host "PASS  ${scene}: on $on" -ForegroundColor Green }

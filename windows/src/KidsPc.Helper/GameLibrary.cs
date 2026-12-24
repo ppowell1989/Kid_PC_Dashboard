@@ -313,17 +313,12 @@ public sealed partial class GameLibrary(DeviceConfig cfg, ILogger<GameLibrary> l
         return Path.Combine(Path.GetPathRoot(Environment.SystemDirectory)!, "Users", cfg.KidUser);
     }
 
-    /// <summary>Java: the launcher has downloaded a game version (versions\&lt;name&gt;\&lt;name&gt;.jar) into his .minecraft.
+    /// <summary>Java: see <see cref="Minecraft.JavaReady"/>.
     /// Bedrock: Minecraft for Windows is installed on the PC.</summary>
     public bool MinecraftInstalled(string edition)
     {
         if (edition.Equals("bedrock", StringComparison.OrdinalIgnoreCase)) return Minecraft.BedrockInstalled();
-        try
-        {
-            var versions = Path.Combine(Minecraft.GameDir(KidProfile()), "versions");
-            return Directory.Exists(versions) && Directory.EnumerateFiles(versions, "*.jar", SearchOption.AllDirectories).Any();
-        }
-        catch { return false; }
+        return Minecraft.JavaReady(Minecraft.GameDir(KidProfile()));
     }
 
     public List<int> InstalledGameIds(Rules? rules)
