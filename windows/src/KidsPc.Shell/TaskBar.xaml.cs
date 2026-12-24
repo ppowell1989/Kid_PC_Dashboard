@@ -160,6 +160,14 @@ public partial class TaskBar : Window
         }
     }
 
+    /// <summary>During the Christmas tour the Stores button waits, so the tour is the only way on. Sound and Help keep working.</summary>
+    public void HoldStores(bool hold)
+    {
+        if (hold) StoresPopup.IsOpen = false;
+        StoresSlot.IsEnabled = !hold;
+        StoresSlot.Opacity = hold ? 0.35 : 1;
+    }
+
     private static string StoreGlyph(string id) => id switch
     {
         "minecraft" => "\uE80F",   // a house: build

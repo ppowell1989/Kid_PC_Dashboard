@@ -81,7 +81,8 @@ public partial class MainWindow
         _tourAt = Math.Max(0, _tour.FindIndex(s => s.Key == at));
         var brothers = (rules.Family ?? []).Select(f => f.Name).Append(rules.Kid.Name).Distinct().Order(StringComparer.CurrentCulture).ToList();
         TourNames.Text = $"{AndList(brothers)}!";
-        TourHello.Text = $"Hi {rules.Kid.Name}! This is your very own gaming PC. Want to see how it works? It takes two minutes.";
+        TourHello.Text = $"Hi {rules.Kid.Name}! This is your very own gaming PC. " + (guided ? "Let's see how it works. It takes two minutes." : "Want to see how it works? It takes two minutes.");
+        _bar?.HoldStores(guided);
         if (!_tourHooked) { _tourHooked = true; _tourTick.Tick += (_, _) => PlaceTour(); }
         _tourTick.Start();
         ShowTourStep();
@@ -175,6 +176,7 @@ public partial class MainWindow
             catch { /* it opens once more next time */ }
         }
         _tourAt = -1;
+        _bar?.HoldStores(false);
         _tourTick.Stop();
         TourOverlay.Visibility = Visibility.Collapsed;
         ClearScene();
