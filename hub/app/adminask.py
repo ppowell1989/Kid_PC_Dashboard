@@ -7,7 +7,8 @@ request's number); the helper starts exactly the program it asked about, checkin
 account stays a standard one and no password is typed or sent.
 
 "Every time" remembers this program for this kid: same path, same file contents, same options. An update to the program
-changes its contents, so it asks again.
+changes its contents, so it asks again. For the launcher of an approved game that needs these rights at every start
+(own_game: Marvel Rivals), any yes counts every time: the parents already said yes to the game.
 """
 from __future__ import annotations
 
@@ -40,6 +41,7 @@ class AdminAsk(BaseModel):
     sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     publisher: str = Field(default="", max_length=120)      # from a signature Windows found valid; '' = none
     game: str = Field(default="", max_length=120)           # what he was playing
+    own_game: bool = False                                  # the launcher of one of his games, which needs this at every start
 
 
 def expire(db: DB) -> None:
@@ -67,15 +69,15 @@ def device_admin_ask(a: AdminAsk, kid: Kid = Depends(current_device), db: DB = D
         raise HTTPException(429, "too many administrator requests are waiting already")
     with db.tx() as c:
         rid = c.execute("INSERT INTO requests(kid_id,kind,detail) VALUES(?,'admin',?)", (kid.id, a.program)).lastrowid
-        c.execute("INSERT INTO admin_asks(request_id,key,computer,path,args,publisher,game) VALUES(?,?,?,?,?,?,?)",
-                  (rid, key, a.computer, a.path, a.args, a.publisher, a.game))
+        c.execute("INSERT INTO admin_asks(request_id,key,computer,path,args,publisher,game,own_game) VALUES(?,?,?,?,?,?,?,?)",
+                  (rid, key, a.computer, a.path, a.args, a.publisher, a.game, int(a.own_game)))
     return {"id": rid, "state": "pending"}
 
 
 def details(db: DB, rid: int) -> dict:
-    return db.one("SELECT computer, path, args, publisher, game, always FROM admin_asks WHERE request_id=?", (rid,)) or {}
+    return db.one("SELECT computer, path, args, publisher, game, own_game, always FROM admin_asks WHERE request_id=?", (rid,)) or {}
 
 
 def approve(db: DB, kid_id: str, rid: int, always: bool, parent: str) -> None:
-    db.x("UPDATE admin_asks SET always=? WHERE request_id=?", (int(always), rid))
+    db.x("UPDATE admin_asks SET always=MAX(?, own_game) WHERE request_id=?", (int(always), rid))
     db.x("INSERT INTO commands(kid_id,kind,arg,created_by) VALUES(?,?,?,?)", (kid_id, "run_admin", str(rid), parent))

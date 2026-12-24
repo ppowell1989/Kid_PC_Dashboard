@@ -499,9 +499,11 @@ async function loadRequests() {
       <div class="muted">Buy takes the points; they go back if you cancel the purchase. Approve without buying, or Decline, leaves him his points.</div></div>` : "";
     // A program on his PC wants administrator rights. The PC runs just that one; his account doesn't change.
     const a = r.kind === "admin" && r.admin;
-    const admin = a ? `<div class="muted">${a.publisher ? `Made by <b>${esc(a.publisher)}</b>` : `<b class="bad">Unknown maker.</b> Say yes only if you know what this is.`}${a.game ? ` · while playing ${esc(a.game)}` : ""}</div>
+    const admin = a ? `<div class="muted">${a.publisher ? `Made by <b>${esc(a.publisher)}</b>` : `<b class="bad">Unknown maker.</b> Say yes only if you know what this is.`}${a.game ? ` · while playing ${esc(a.game)}` : ""}</div>${a.own_game ? `<div class="muted">This game needs it at every start. A yes counts every time, until the game updates this program.</div>` : ""}
       <details><summary class="muted">Details</summary><div class="muted" style="overflow-wrap:anywhere">${esc(a.path)}${a.args ? `<br>Options: ${esc(a.args)}` : ""}${a.computer ? `<br>On ${esc(a.computer)}` : ""}</div></details>` : "";
-    const actions = a
+    const actions = a && a.own_game
+      ? `<button class="good" data-decide="${r.id}" data-ok="1">Allow</button>`
+      : a
       ? `<button class="good" data-decide="${r.id}" data-ok="1">Allow once</button><button class="good" data-decide="${r.id}" data-ok="1" data-always="1">Allow every time</button>`
       : pts
       ? `<button class="hot" data-buyreq="${r.id}" data-kid="${esc(r.kid_id)}">Buy with ${r.points} points</button><button class="good" data-decide="${r.id}" data-ok="1">Approve, no points</button>`

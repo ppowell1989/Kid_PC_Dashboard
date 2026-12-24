@@ -161,8 +161,8 @@ else {
 }
 
 # ------------------------------------------------------------------ a game that asks for administrator rights (Marvel Rivals)
-# Its start program needs an administrator, and that question goes to the parents' phones. An earlier helper hid the
-# question with a compatibility setting, and the helper takes that off again. A stand-in with the same demand, name and Steam record; nothing of the real game.
+# Its start program needs an administrator. The helper sets it to start without Windows' question; AdminAsk.ps1 covers
+# how it then gets the rights. A stand-in with the same demand, name and Steam record; nothing of the real game.
 $apps = "${env:ProgramFiles(x86)}\Steam\steamapps"
 $game = "$apps\common\MarvelRivals"
 New-Item -ItemType Directory $game -Force | Out-Null
@@ -191,14 +191,14 @@ if ($ok -eq "exit 0") {
   $stay = Start-Process powershell.exe -ArgumentList "-NoProfile -Command Start-Sleep 300" -Credential $cred -LoadUserProfile -WorkingDirectory "C:\Users\Public" -WindowStyle Hidden -PassThru
   "`"AppState`"`n{`n`t`"appid`"`t`t`"2767030`"`n`t`"name`"`t`t`"Marvel Rivals`"`n`t`"StateFlags`"`t`t`"4`"`n`t`"installdir`"`t`t`"MarvelRivals`"`n}" | Set-Content "$apps\appmanifest_2767030.acf"
   $layers = "Registry::HKEY_USERS\$($acct.SID.Value)\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers"
-  # The old setting next to one of his own; only the old one may go.
+  # A setting of his own on it has to stay.
   if (-not (Test-Path $layers)) { New-Item $layers -Force | Out-Null }
-  Set-ItemProperty $layers -Name $launcher -Value "~ HIGHDPIAWARE RunAsInvoker"
+  Set-ItemProperty $layers -Name $launcher -Value "~ HIGHDPIAWARE"
   $layer = $null
-  for ($i = 0; $i -lt 24; $i++) { $layer = (Get-ItemProperty $layers -ErrorAction SilentlyContinue).$launcher; if ($layer -notmatch "RunAsInvoker") { break }; Start-Sleep 5 }
-  Check "the helper takes the old setting off the game and keeps his own" ($layer -eq "~ HIGHDPIAWARE") $layer
+  for ($i = 0; $i -lt 24; $i++) { $layer = (Get-ItemProperty $layers -ErrorAction SilentlyContinue).$launcher; if ($layer -match "RunAsInvoker") { break }; Start-Sleep 5 }
+  Check "the helper sets the game to start without the question and keeps his own setting" ($layer -eq "~ HIGHDPIAWARE RunAsInvoker") $layer
   $after = StartGameAsKid
-  Check "after: the game asks for an administrator again" ($after -eq 740) $after
+  Check "after: the game starts without Windows asking" ($after -eq 7) $after
   $stay | Stop-Process -Force -ErrorAction SilentlyContinue
 
   # The firewall stays on, stops asking, and lets the approved game through.
@@ -236,6 +236,41 @@ Check "a setup that isn't Microsoft's is not run" (-not (Test-Path "$work\fake-r
 # Windows can hold on to a setup for a moment after it ends; the helper's next look, a minute later, takes it off.
 for ($i = 0; $i -lt 30; $i++) { $left = Get-ChildItem $env:ProgramFiles -Filter "KidsPc-setup-*"; if (-not $left) { break }; Start-Sleep 5 }
 Check "no setup files stay behind" (-not $left) ($left | Out-String)
+
+# Minecraft Dungeons II's own setup step (Microsoft's GamingRepair), copied from the real game. Gaming Services are made up
+# here: a service entry that points at a file, which is what the helper looks at.
+$svc = "HKLM:\SYSTEM\CurrentControlSet\Services\GamingServices"
+$madeUp = -not (Test-Path $svc)
+if ($madeUp) {
+  Copy-Item "$redist\vcredist\2012\vcredist_x86.exe" "$work\GamingServices.exe"
+  New-Item $svc -Force | Out-Null
+  New-ItemProperty $svc ImagePath -Value "$work\GamingServices.exe" -PropertyType String -Force | Out-Null
+}
+$d2 = "${env:ProgramFiles(x86)}\Steam\steamapps\common\Minecraft Dungeons II"
+New-Item -ItemType Directory $d2 -Force | Out-Null
+$step = @'
+"InstallScript"
+{
+	"Run Process"
+	{
+		"GamingRuntime"
+		{
+			"HasRunKey"		"HKEY_LOCAL_MACHINE\\Software\\Minecraft Dungeons II\\GamingRepair"
+			"process 1"		"cmd.exe"
+			"command 1"		"/c start \"Gaming Runtime Installer\" /b /wait \"%INSTALLDIR%\\Engine\\Extras\\ThirdPartyNotUE\\GamingRepair\\exe\\GamingRepair.exe\" scenarioExternal"
+		}
+	}
+}
+'@
+# A step like it that writes somewhere else must be left alone. First, so it has been seen once the real one is done.
+$step.Replace("Minecraft Dungeons II\\GamingRepair", "Kids PC test\\Other") | Set-Content "$d2\installscript-a.vdf"
+$step | Set-Content "$d2\installscript-gamingrepair.vdf"
+$gr = $null
+for ($i = 0; $i -lt 30; $i++) { $gr = (Get-ItemProperty "HKLM:\SOFTWARE\WOW6432Node\Minecraft Dungeons II\GamingRepair" -ErrorAction SilentlyContinue).GamingRuntime; if ($gr) { break }; Start-Sleep 5 }
+Check "Minecraft Dungeons II's setup step is marked as done before Steam asks" ($gr -eq 1) $gr
+Check "a setup step that writes somewhere else is left alone" (-not (Test-Path "HKLM:\SOFTWARE\WOW6432Node\Kids PC test"))
+Remove-Item -Recurse -Force $d2
+if ($madeUp) { Remove-Item -Recurse -Force $svc }
 
 # A parent switches both off on the dashboard: the rules come off the PC again.
 Invoke-RestMethod "$hub/api/parent/kids/$KidUser/lockdown" -Method Put -WebSession $s -ContentType application/json -Body '{"app_control":false,"steam_store":true,"steam_community":false}' | Out-Null

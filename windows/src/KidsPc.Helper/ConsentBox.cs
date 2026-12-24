@@ -46,10 +46,15 @@ public static class ConsentBox
         catch { return false; }
     }
 
+    public static string CommandLine(int pid)
+    {
+        using var searcher = new ManagementObjectSearcher($"SELECT CommandLine FROM Win32_Process WHERE ProcessId = {pid}");
+        return searcher.Get().Cast<ManagementObject>().Select(m => m["CommandLine"] as string).FirstOrDefault() ?? "";
+    }
+
     public static AdminWish? Read(int consentPid)
     {
-        using var searcher = new ManagementObjectSearcher($"SELECT CommandLine FROM Win32_Process WHERE ProcessId = {consentPid}");
-        var line = searcher.Get().Cast<ManagementObject>().Select(m => m["CommandLine"] as string).FirstOrDefault() ?? "";
+        var line = CommandLine(consentPid);
         var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length < 4 || !int.TryParse(parts[^3], out var pid) || !int.TryParse(parts[^2], out var size) || size is < TextsFrom or > 1 << 20
             || !long.TryParse(parts[^1], System.Globalization.NumberStyles.HexNumber, null, out var address)) return null;
@@ -68,6 +73,12 @@ public static class ConsentBox
         if (data.Length < TextsFrom || BitConverter.ToInt64(data, 0) != data.Length) return null;
         if (Text(data, ProgramAt) is not { } exe || Text(data, CommandLineAt) is not { } line) return null;
         if (!Path.IsPathFullyQualified(exe) || exe.StartsWith(@"\\") || !exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || !File.Exists(exe)) return null;
+        return Split(exe, line);
+    }
+
+    /// <summary>Takes the program off its command line; what is left are its options. Null when the two don't belong together.</summary>
+    public static AdminWish? Split(string exe, string line)
+    {
         // The command line starts with the program, in quotes or not, by full path or by name. What follows are its options.
         line = line.Trim();
         string first, args;

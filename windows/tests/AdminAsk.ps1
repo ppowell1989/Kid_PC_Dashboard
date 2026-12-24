@@ -70,12 +70,15 @@ Check "the helper's part is up" (Until 30 { Test-Path "$work\ready" }) (Get-Cont
 
 # ---- 1. asked, approved once
 $p = OpenGame
+$null = $p.Handle       # so its exit code can be read later
 $req = Until 40 { Waiting | Select-Object -First 1 }
 Check "Windows' password box became a request" ($req.kind -eq "admin") ($req | ConvertTo-Json)
 Check "it names the program" ($req.detail -match "Cool Game Installer" -and $req.admin.path -eq $tool) ($req | ConvertTo-Json)
 Check "with its options" ($req.admin.args -eq '/quiet "two words"') $req.admin.args
 Check "and says nobody signed it" ($req.admin.publisher -eq "") $req.admin.publisher
 Check "the box is gone from the screen" (Until 10 { -not (Get-Process consent -ErrorAction SilentlyContinue) })
+$p.WaitForExit(20000) | Out-Null
+Check "the program that asked hears 'cancelled', like after a No" ($p.ExitCode -eq 1223) $p.ExitCode
 Check "nothing ran before the answer" ((Ran).Count -eq 0) (Ran)
 Decide $req.id @{ approve = $true }
 Until 20 { (Ran).Count -ge 1 } | Out-Null
@@ -113,6 +116,32 @@ AsSystem "one" "start askkid $tool /kid"
 Until 20 { (Ran).Count -ge 4 } | Out-Null
 Check "a standard account's own program runs as administrator" (@(Ran)[-1] -match "\\askkid\|True\|/kid$") "$(Ran) $(Get-Content "$work\one.log" -Raw)"
 Check "his account is still a standard one" (-not (Get-LocalGroupMember -SID S-1-5-32-544 | Where-Object Name -match "askkid"))
+
+# ---- 6. a game's launcher that needs the rights at every start (Marvel Rivals): no box at all, and one yes lasts
+$mr = "${env:ProgramFiles(x86)}\Steam\steamapps\common\MarvelRivals"
+New-Item -ItemType Directory $mr -Force | Out-Null
+@'
+using System.IO; using System.Security.Principal;
+class P { static void Main(string[] a) { var i = WindowsIdentity.GetCurrent(); var admin = new WindowsPrincipal(i).IsInRole(WindowsBuiltInRole.Administrator);
+  File.AppendAllText(@"C:\kidspc-adminask\rivals.txt", admin + "|" + string.Join(",", a) + "\r\n"); System.Threading.Thread.Sleep(admin ? 8000 : 60000); } }
+'@ | Set-Content "$work\m.cs"
+& $csc /nologo "/out:$mr\MarvelRivals_Launcher.exe" "/win32manifest:$work\p.manifest" "$work\m.cs" | Out-Host
+"class S { static int Main() { System.Environment.SetEnvironmentVariable(`"__COMPAT_LAYER`", `"RunAsInvoker`"); var i = new System.Diagnostics.ProcessStartInfo(@`"$mr\MarvelRivals_Launcher.exe`", `"-steam`"); i.UseShellExecute = false; System.Diagnostics.Process.Start(i); return 0; } }" | Set-Content "$work\t.cs"
+& $csc /nologo "/out:$work\Steam2.exe" "$work\t.cs" | Out-Host
+function OpenRivals { Start-Process "$work\Steam2.exe" -Credential $cred -LoadUserProfile -WorkingDirectory $work | Out-Null }
+function AsAdmin { @(Get-Content "$work\rivals.txt" -ErrorAction SilentlyContinue | Where-Object { $_ -eq "True|-steam" }).Count }
+OpenRivals
+$req = Until 40 { Waiting | Select-Object -First 1 }
+Check "the game's launcher became a request, without Windows' box" ($req.admin.own_game -eq 1 -and -not (Get-Process consent -ErrorAction SilentlyContinue)) ($req | ConvertTo-Json)
+Check "the copy without the rights is gone" (-not (Get-Process MarvelRivals_Launcher -ErrorAction SilentlyContinue))
+Decide $req.id @{ approve = $true }
+Until 20 { (AsAdmin) -ge 1 } | Out-Null
+Start-Sleep 4
+Check "a plain yes starts it as administrator, and it is left running" ((AsAdmin) -eq 1 -and (Get-Process MarvelRivals_Launcher -ErrorAction SilentlyContinue)) (Get-Content "$work\rivals.txt" -Raw -ErrorAction SilentlyContinue)
+Until 20 { -not (Get-Process MarvelRivals_Launcher -ErrorAction SilentlyContinue) } | Out-Null
+OpenRivals
+Until 30 { (AsAdmin) -ge 2 } | Out-Null
+Check "the next start needs no answer" ((AsAdmin) -eq 2 -and (Waiting).Count -eq 0) (Get-Content "$work\rivals.txt" -Raw -ErrorAction SilentlyContinue)
 
 New-Item "$work\stop" -ItemType File | Out-Null
 Start-Sleep 3
