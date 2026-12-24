@@ -47,7 +47,7 @@ $runs = @(
   @("lock-ask", "down", "=Ask for 15", "right", "=Ask for 30", "down", "#lock", "=Button"),
   @("call", "down", "up", "up", "up", "up", "#call"),
   @("catalogue", "down", "#catalogue", "down", "down", "down", "down", "#catalogue-down", "=Button", "B", "#catalogue-back"),
-  @("tour", "right", "=TourStart", "#tour", "right", "=Skip", "left", "A", "=TourGo", "#tour-1", "A", "A", "=TourGo", "#tour-3", "B", "#tour-back"),
+  @("tour", "right", "=TourStart", "#tour", "right", "=TourStart", "A", "left", "=TourPrev", "left", "=TourPrev", "right", "=TourGo", "#tour-1", "A", "A", "=TourGo", "#tour-3", "B", "#tour-back"),
   @("tour", "A", "A", "#tour-a"),
   @("tour-keys", "down", "=TourKeysPlay", "#tour-keys")
 )

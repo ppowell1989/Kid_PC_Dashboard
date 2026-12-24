@@ -49,11 +49,11 @@ public partial class MainWindow
         if (App.DemoScene is not (null or "tour")) return;
         var today = App.DemoScene is null ? DateTime.Now : new DateTime(2026, 12, 25, 7, 0, 0);
         if (_tourAt >= 0 || _state is not { Locked: false } || rules.Time.Locked) return;
-        if (App.DemoScene is null && RehearsalAsked()) { StartTour(christmas: true, rehearsal: true); return; }
+        if (App.DemoScene is null && RehearsalAsked()) { StartTour(christmas: true, rehearsal: true, guided: true); return; }
         if (_tourSeen || !IsChristmas(today)) return;
         _tourSeen = true;   // look at the file once per start
         try { if (File.Exists(TourSeenPath)) return; } catch { return; }
-        StartTour(christmas: true);
+        StartTour(christmas: true, guided: true);
     }
 
     /// <summary>Someone asked for a rehearsal. The file goes first, so one that can't be deleted never opens it over and over.</summary>
@@ -68,9 +68,12 @@ public partial class MainWindow
         catch { return false; }
     }
 
-    private void StartTour(bool christmas, string? at = null, bool rehearsal = false)
+    /// <param name="guided">Opened by itself on Christmas morning: every step to the end and into the game, with nothing to
+    /// skip it (Patrick, 2026-12-24). Opened from Help he can leave whenever he likes.</param>
+    private void StartTour(bool christmas, string? at = null, bool rehearsal = false, bool guided = false)
     {
         if (_state?.Rules is not { } rules) return;
+        TourSkipAll.Visibility = TourSkipRest.Visibility = TourSkipGame.Visibility = guided ? Visibility.Collapsed : Visibility.Visible;
         _tourChristmas = christmas;
         _tourRehearsal = rehearsal;
         _tour = TourSteps(rules);
