@@ -84,3 +84,17 @@ def test_too_many_waiting(parent):
     for i in range(10):
         assert ask(parent, args=str(i)).status_code == 200
     assert ask(parent, args="more").status_code == 429
+
+
+def test_a_games_own_launcher_needs_one_yes(parent):
+    """Marvel Rivals (2026-12-23): a yes on the alert counted for one start, and the next one asked again."""
+    db, settings = get_db(), get_settings()
+    push.scan(db, settings)
+    r = ask(parent, own_game=True).json()
+    [a] = push.scan(db, settings)
+    assert "every time" in a["body"]
+    [req] = parent.get("/api/parent/requests").json()
+    assert req["admin"]["own_game"] == 1
+    parent.post(f"/api/parent/requests/{r['id']}", json={"approve": True})
+    assert ask(parent, own_game=True).json() == {"id": r["id"], "state": "approved"}
+    assert ask(parent, own_game=True, sha256="b" * 64).json()["state"] == "pending"     # the game updated its launcher

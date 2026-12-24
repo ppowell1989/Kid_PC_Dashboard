@@ -99,7 +99,7 @@ def _request_alert(db: DB, settings: Settings, r: dict) -> dict:
         from . import adminask
         a = adminask.details(db, r["id"])
         title = f"{k}'s PC asks to run {r['detail']} as administrator"
-        body = (f"Made by {a['publisher']}" if a.get("publisher") else "Unknown maker") + (f", while playing {a['game']}" if a.get("game") else "") + ". Tap Yes or No."
+        body = (f"Made by {a['publisher']}" if a.get("publisher") else "Unknown maker") + (f", while playing {a['game']}" if a.get("game") else "") + (". Yes counts every time he plays." if a.get("own_game") else ". Tap Yes or No.")
     # Yes and No right on the alert for time, websites and administrator requests; a game needs the catalogue pick on the dashboard.
     cat = {"time": "REQUEST", "site": "REQUEST", "admin": "REQUEST"}.get(r["kind"], "OPEN")
     return {"cat": "requests", "kid": r["kid_id"], "title": title, "body": body, "link": "#home",

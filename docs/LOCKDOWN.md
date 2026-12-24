@@ -81,10 +81,12 @@ Its launcher needs administrator rights and has to run as the kid's own account:
 - With a parent's password it runs as the parent while Steam runs as the kid: "Failed to initialize Steam".
 - With the kid's ordinary rights (`RunAsInvoker`, tried first) it won't start the game: "Game files cannot be restored at
   this time". The game's files and the internet are fine when it says that.
-- With administrator rights on his own account it works. That is what a parent's yes does (next section). "Allow every
-  time" settles it until the launcher gets an update.
+- With administrator rights on his own account it works. That is what a parent's yes does (next section).
 
-The helper only takes the old `RunAsInvoker` setting off. "Check the PC" shows what is left under `run_as_kid`: empty is right.
+Letting Windows ask at each start made Steam and Windows show an error even when a parent had allowed it. So the helper
+sets `RunAsInvoker` on the launcher: Steam's start goes through without a question. The helper then closes that copy and
+starts the launcher with administrator rights. **One yes counts for every start** until the launcher gets an update.
+"Check the PC" shows the setting under `run_as_kid`: `RunAsInvoker` is right.
 
 ## What wants an administrator asks the parents' phones (`AdminRequests.cs`, `hub/app/adminask.py`)
 
@@ -95,6 +97,8 @@ box and sends the hub a request. The parents get an alert with Yes and No; Home 
   someone else). His account stays a standard one, and no password is typed or sent. The file is checked again first:
   if it changed since it asked, it doesn't run.
 - **Every time** remembers the program's path, contents and options for that kid. An update to it asks again.
+- The box is closed with the code Windows uses for "someone pressed No". Killed any other way, the program that asked shows
+  "cancelled due to restrictions in effect on this computer".
 - **No** also turns down the same program for the next 15 minutes without another alert. Unanswered requests end after 2 hours.
 - Windows' own tools (command line, registry editor and so on) are closed without asking anyone.
 - "Check the PC" lists the last boxes and what became of each under `admin_boxes`.

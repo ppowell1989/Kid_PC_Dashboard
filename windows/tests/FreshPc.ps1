@@ -161,8 +161,8 @@ else {
 }
 
 # ------------------------------------------------------------------ a game that asks for administrator rights (Marvel Rivals)
-# Its start program needs an administrator, and that question goes to the parents' phones. An earlier helper hid the
-# question with a compatibility setting, and the helper takes that off again. A stand-in with the same demand, name and Steam record; nothing of the real game.
+# Its start program needs an administrator. The helper sets it to start without Windows' question; AdminAsk.ps1 covers
+# how it then gets the rights. A stand-in with the same demand, name and Steam record; nothing of the real game.
 $apps = "${env:ProgramFiles(x86)}\Steam\steamapps"
 $game = "$apps\common\MarvelRivals"
 New-Item -ItemType Directory $game -Force | Out-Null
@@ -191,14 +191,14 @@ if ($ok -eq "exit 0") {
   $stay = Start-Process powershell.exe -ArgumentList "-NoProfile -Command Start-Sleep 300" -Credential $cred -LoadUserProfile -WorkingDirectory "C:\Users\Public" -WindowStyle Hidden -PassThru
   "`"AppState`"`n{`n`t`"appid`"`t`t`"2767030`"`n`t`"name`"`t`t`"Marvel Rivals`"`n`t`"StateFlags`"`t`t`"4`"`n`t`"installdir`"`t`t`"MarvelRivals`"`n}" | Set-Content "$apps\appmanifest_2767030.acf"
   $layers = "Registry::HKEY_USERS\$($acct.SID.Value)\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers"
-  # The old setting next to one of his own; only the old one may go.
+  # A setting of his own on it has to stay.
   if (-not (Test-Path $layers)) { New-Item $layers -Force | Out-Null }
-  Set-ItemProperty $layers -Name $launcher -Value "~ HIGHDPIAWARE RunAsInvoker"
+  Set-ItemProperty $layers -Name $launcher -Value "~ HIGHDPIAWARE"
   $layer = $null
-  for ($i = 0; $i -lt 24; $i++) { $layer = (Get-ItemProperty $layers -ErrorAction SilentlyContinue).$launcher; if ($layer -notmatch "RunAsInvoker") { break }; Start-Sleep 5 }
-  Check "the helper takes the old setting off the game and keeps his own" ($layer -eq "~ HIGHDPIAWARE") $layer
+  for ($i = 0; $i -lt 24; $i++) { $layer = (Get-ItemProperty $layers -ErrorAction SilentlyContinue).$launcher; if ($layer -match "RunAsInvoker") { break }; Start-Sleep 5 }
+  Check "the helper sets the game to start without the question and keeps his own setting" ($layer -eq "~ HIGHDPIAWARE RunAsInvoker") $layer
   $after = StartGameAsKid
-  Check "after: the game asks for an administrator again" ($after -eq 740) $after
+  Check "after: the game starts without Windows asking" ($after -eq 7) $after
   $stay | Stop-Process -Force -ErrorAction SilentlyContinue
 
   # The firewall stays on, stops asking, and lets the approved game through.
