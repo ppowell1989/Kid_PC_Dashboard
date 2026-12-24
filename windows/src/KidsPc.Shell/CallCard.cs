@@ -17,6 +17,9 @@ public sealed class CallCard : Window
     private static CallCard? _showing;
     private bool _done;
 
+    /// <summary>The card, while someone is ringing: a controller can reach its buttons from the home screen.</summary>
+    public static CallCard? Up => _showing is { IsVisible: true } ? _showing : null;
+
     private CallCard(FrameworkElement look, string name, string what, Action answer, Action decline)
     {
         WindowStyle = WindowStyle.None;

@@ -25,7 +25,7 @@ public partial class MainWindow : Window
         _poll.Tick += async (_, _) => await RefreshAsync();
         Loaded += async (_, _) =>
         {
-            DrawBackdrop(); StartTaskBar(); StartStuck(); await RefreshAsync(); _poll.Start(); StartChat(); StartCalls();
+            DrawBackdrop(); StartTaskBar(); StartStuck(); StartController(); await RefreshAsync(); _poll.Start(); StartChat(); StartCalls();
             if (App.DemoScene is { } scene) await ShowDemoSceneAsync(scene);
         };
         SizeChanged += (_, _) => DrawBackdrop();

@@ -178,6 +178,17 @@ public partial class TaskBar : Window
         ShowStores();
     }
 
+    /// <summary>The list that is open above the bar (Stores or Sound), for the controller; null when neither is.</summary>
+    public FrameworkElement? OpenList => (StoresPopup.IsOpen ? StoresPopup : SoundPopup.IsOpen ? SoundPopup : null)?.Child as FrameworkElement;
+
+    /// <summary>Closes that list. False when none was open.</summary>
+    public bool CloseLists()
+    {
+        if (OpenList is null) return false;
+        StoresPopup.IsOpen = SoundPopup.IsOpen = false;
+        return true;
+    }
+
     private void StoresClosed(object? s, EventArgs e)
     {
         _storesClosedAt = DateTime.Now;

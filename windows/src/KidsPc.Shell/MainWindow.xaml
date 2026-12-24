@@ -403,7 +403,7 @@
             </ScrollViewer>
             <TextBlock x:Name="StuckStatus" FontSize="16" Foreground="{DynamicResource Muted}" Margin="2,4,0,14" TextWrapping="Wrap"/>
             <DockPanel>
-              <Button DockPanel.Dock="Right" Style="{DynamicResource Pill}" Margin="12,0,0,0" Background="{DynamicResource Well}" Foreground="{DynamicResource Muted}"
+              <Button x:Name="StuckBack" DockPanel.Dock="Right" Style="{DynamicResource Pill}" Margin="12,0,0,0" Background="{DynamicResource Well}" Foreground="{DynamicResource Muted}"
                       BorderBrush="{DynamicResource Line}" Content="Back to my games" Click="CloseStuck"/>
               <Button x:Name="HelpButton" Style="{DynamicResource Pill}" Margin="0" HorizontalAlignment="Left" Click="AskForHelp">
                 <StackPanel Orientation="Horizontal">
