@@ -3,8 +3,9 @@
 LiveKit (open source, self-hosted) runs in the compose stack. The hub issues every access token, so
 nobody can join without a link from you.
 
-- **One room per kid** (`room-adam`, `room-barrett`). The kid's "Chat with a friend" tile lists his friends (and
-  brothers) with Call and Message. A friend's page has a Call button for each kid they are friends with.
+- **One room per kid** (`room-adam`, `room-barrett`). The kid's home screen has a "Friends and family" row
+  with Call and Message for each friend. Calls between the kids themselves are off unless a parent turns them on
+  (Settings > Playing together), because PCs side by side don't need them. A friend's page has a Call button for each kid they are friends with.
 - **Calls ring** (`hub/app/calls.py`). The kid's PC shows a ringing card over whatever is on screen (Answer, Not now, or
   F8 in a game that holds the mouse); the friend's page rings too, and when it is closed their phone or browser gets an
   alert (`hub/app/webpush.py`, standard Web Push, encrypted for that browser). Nobody answers in 45 seconds: it is a

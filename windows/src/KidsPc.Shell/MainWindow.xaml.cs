@@ -29,6 +29,7 @@ public partial class MainWindow : Window
             if (App.DemoScene is { } scene) await ShowDemoSceneAsync(scene);
         };
         SizeChanged += (_, _) => DrawBackdrop();
+        HomeScroll.SizeChanged += (_, _) => { if (_state?.Rules is { } r) BuildFamily(r); };   // how many people fit in the row
         Closed += (_, _) => _voice?.Close();   // the voice window has no owner any more, so it would outlive the shell
         Theme.Changed += OnThemeChanged;
         Launcher.Failed += (what, ex) => Dispatcher.Invoke(() => CouldNotStart(what, ex));
@@ -168,6 +169,7 @@ public partial class MainWindow : Window
         else
         {
             LockOverlay.Visibility = Visibility.Collapsed;
+            ShowLockChat();
             Topmost = StuckOverlay.Visibility == Visibility.Visible;   // "Something stuck?" stays above a frozen game
             _bar?.SetLocked(false);
         }
@@ -227,6 +229,7 @@ public partial class MainWindow : Window
         LockAsk.Visibility = canAsk ? Visibility.Visible : Visibility.Collapsed;
         if (!canAsk) LockStatus.Text = "";
         LockOverlay.Visibility = Visibility.Visible;
+        ShowLockChat();
         SiteCard.Shut();
         _bar?.SetLocked(true);   // nothing to switch to while locked
         Topmost = true;      // stay above games while locked
@@ -248,7 +251,7 @@ public partial class MainWindow : Window
         var percent = _state.InstallPercent ?? [];
         var onTheWay = rules.Games.Where(g => coming.ContainsKey(g.Id) && !_state.InstalledGameIds.Contains(g.Id)).ToList();
         // Only rebuild when something changed, so a tile doesn't lose its hover glow every time the shell polls.
-        var sig = string.Join("|", installed.Select(g => $"{g.Id}:{g.Title}:{g.ImageUrl}:{PlayedCaption(g)}:{g.Together}")) + $"|friends:{CanCallAnyone(rules)}|"
+        var sig = string.Join("|", installed.Select(g => $"{g.Id}:{g.Title}:{g.ImageUrl}:{PlayedCaption(g)}:{g.Together}")) + "|"
             + string.Join("|", onTheWay.Select(g => $"{g.Id}:{coming[g.Id]}:{percent.GetValueOrDefault(g.Id, -1)}"));
         if (sig == _homeSig && HomeTiles.Children.Count > 0) return;
         _homeSig = sig;
@@ -264,7 +267,6 @@ public partial class MainWindow : Window
             HomeTiles.Children.Add(tile);
         }
         HomeTiles.Children.Add(Tile("Web\nChrome", () => Launcher.LaunchChrome(), glyph: "\uE774"));
-        HomeTiles.Children.Add(Tile("Chat with a friend\nCall or message", OpenFriends, enabled: CanCallAnyone(rules), glyph: "\uE720"));
         Recolour(HomeTiles);
     }
 
@@ -703,7 +705,7 @@ public partial class MainWindow : Window
             };
             _voice = w; _voiceRoom = room; _voiceRoomName = vt!.Room;
             w.Show();
-            RedrawFamily();   // the Talk button turns into "You're in family voice" straight away
+            RedrawFamily();   // the Talk button turns into "Talking" straight away
             try { await _helper.GetAsync<object>(new PipeRequest("voice_state", Detail: room)); } catch { /* only feeds the Family row */ }
         }
         catch (HelperSaidNo no) { CallSays(no.Message); HangUpRinging(); }      // "Voice chat is off while the PC is locked."

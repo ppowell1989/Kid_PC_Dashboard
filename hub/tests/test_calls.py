@@ -194,6 +194,7 @@ def test_barrett_joins_adams_call_with_the_friend_they_share(parent):
 
 
 def test_brothers_ring_each_other(parent):
+    parent.put("/api/parent/family", json={"voice": True})
     assert parent.post("/api/device/call", headers=ADAM, json={"to": "kid:barrett"}).status_code == 403   # his PC is off
     news(parent, BARRETT)
     c = parent.post("/api/device/call", headers=ADAM, json={"to": "kid:barrett"}).json()
