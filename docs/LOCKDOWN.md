@@ -70,6 +70,10 @@ start. The helper now runs the same installers ahead of time and marks them as d
 to a folder the kid can't write in and only runs it if Microsoft signed it. DirectX and a game's own extras (such as an
 anti-cheat) are not covered: those go to the parents' phones. "Check the PC" shows it under `steam_components`.
 
+Microsoft's own games (Minecraft Dungeons II) bring a tool that installs Xbox Gaming Services the same way, and asked at
+every start too. The helper marks that step as done once Gaming Services are on the PC, and installs them itself if they
+are missing. It doesn't run the game's tool.
+
 ## Marvel Rivals needs an administrator (`AskForAdmin.cs`)
 
 Its launcher needs administrator rights and has to run as the kid's own account:

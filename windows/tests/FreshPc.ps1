@@ -237,6 +237,41 @@ Check "a setup that isn't Microsoft's is not run" (-not (Test-Path "$work\fake-r
 for ($i = 0; $i -lt 30; $i++) { $left = Get-ChildItem $env:ProgramFiles -Filter "KidsPc-setup-*"; if (-not $left) { break }; Start-Sleep 5 }
 Check "no setup files stay behind" (-not $left) ($left | Out-String)
 
+# Minecraft Dungeons II's own setup step (Microsoft's GamingRepair), copied from the real game. Gaming Services are made up
+# here: a service entry that points at a file, which is what the helper looks at.
+$svc = "HKLM:\SYSTEM\CurrentControlSet\Services\GamingServices"
+$madeUp = -not (Test-Path $svc)
+if ($madeUp) {
+  Copy-Item "$redist\vcredist\2012\vcredist_x86.exe" "$work\GamingServices.exe"
+  New-Item $svc -Force | Out-Null
+  New-ItemProperty $svc ImagePath -Value "$work\GamingServices.exe" -PropertyType String -Force | Out-Null
+}
+$d2 = "${env:ProgramFiles(x86)}\Steam\steamapps\common\Minecraft Dungeons II"
+New-Item -ItemType Directory $d2 -Force | Out-Null
+$step = @'
+"InstallScript"
+{
+	"Run Process"
+	{
+		"GamingRuntime"
+		{
+			"HasRunKey"		"HKEY_LOCAL_MACHINE\\Software\\Minecraft Dungeons II\\GamingRepair"
+			"process 1"		"cmd.exe"
+			"command 1"		"/c start \"Gaming Runtime Installer\" /b /wait \"%INSTALLDIR%\\Engine\\Extras\\ThirdPartyNotUE\\GamingRepair\\exe\\GamingRepair.exe\" scenarioExternal"
+		}
+	}
+}
+'@
+# A step like it that writes somewhere else must be left alone. First, so it has been seen once the real one is done.
+$step.Replace("Minecraft Dungeons II\\GamingRepair", "Kids PC test\\Other") | Set-Content "$d2\installscript-a.vdf"
+$step | Set-Content "$d2\installscript-gamingrepair.vdf"
+$gr = $null
+for ($i = 0; $i -lt 30; $i++) { $gr = (Get-ItemProperty "HKLM:\SOFTWARE\WOW6432Node\Minecraft Dungeons II\GamingRepair" -ErrorAction SilentlyContinue).GamingRuntime; if ($gr) { break }; Start-Sleep 5 }
+Check "Minecraft Dungeons II's setup step is marked as done before Steam asks" ($gr -eq 1) $gr
+Check "a setup step that writes somewhere else is left alone" (-not (Test-Path "HKLM:\SOFTWARE\WOW6432Node\Kids PC test"))
+Remove-Item -Recurse -Force $d2
+if ($madeUp) { Remove-Item -Recurse -Force $svc }
+
 # A parent switches both off on the dashboard: the rules come off the PC again.
 Invoke-RestMethod "$hub/api/parent/kids/$KidUser/lockdown" -Method Put -WebSession $s -ContentType application/json -Body '{"app_control":false,"steam_store":true,"steam_community":false}' | Out-Null
 for ($i = 0; $i -lt 18; $i++) { if (-not (Test-Path $safer) -and -not ((Get-Content $hostsFile -Raw) -match "steampowered")) { break }; Start-Sleep 5 }
