@@ -30,7 +30,7 @@ public partial class MainWindow
     private const double PersonWidth = 338, PersonGap = 22;   // the game tiles' own width, so the cards line up with them
 
     /// <summary>How many cards fit side by side (the row's padding and the scroll bar taken off).</summary>
-    private int PeopleThatFit() => Math.Max(2, (int)((HomeScroll.ActualWidth - 40 - 10 + PersonGap) / (PersonWidth + PersonGap)));
+    private int PeopleThatFit() => Math.Max(2, (int)((HomeScroll.ActualWidth - 40 - 10) / (PersonWidth + PersonGap)));
 
     private void BuildFamily(Rules rules)
     {
