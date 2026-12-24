@@ -48,10 +48,25 @@ public partial class MainWindow
             if ((at - _mouseAt).Length > 6) { _mouseAt = at; DropRing(); }
         };
         Deactivated += (_, _) => DropRing();
-        _padWatch.Tick += (_, _) => Safely(KeepRing);
+        _padWatch.Tick += (_, _) => Safely(() => { KeepRing(); KeepFront(); });
         _padWatch.Start();
         _padRead.Tick += (_, _) => Safely(ReadXInput);
         _padRead.Start();
+    }
+
+    private DateTime _frontLook = DateTime.MinValue;
+    private int _frontLost;
+
+    /// <summary>The front belongs to a window nobody can see for a couple of seconds: take it back, or his controller (and
+    /// keyboard) stays dead until he clicks something.</summary>
+    private void KeepFront()
+    {
+        if (App.DemoScene is not null || DateTime.Now < _frontLook) return;
+        _frontLook = DateTime.Now.AddSeconds(1);
+        if (!OpenWindows.FrontIsLost()) { _frontLost = 0; return; }
+        if (++_frontLost < 3) return;   // between two windows, or a game just starting, there is briefly none
+        if (_frontLost == 3) ShellLog.Write("nothing on the screen had the keyboard: gave it back");
+        if (_frontLost % 3 == 0 && _frontLost < 30) OpenWindows.FindFront(new System.Windows.Interop.WindowInteropHelper(this).Handle);
     }
 
     // ------------------------------------------------------------------ the keys a Steam Controller sends
