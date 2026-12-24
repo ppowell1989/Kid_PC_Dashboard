@@ -7,8 +7,8 @@ using KidsPc.Shared;
 namespace KidsPc.Shell;
 
 /// <summary>
-/// Calling a friend or a brother, and being called. The "Chat with a friend" tile lists who he can talk to, with Call and
-/// Message on each. The hub keeps who is ringing whom (hub/app/calls.py); this asks it for news every two seconds, shows
+/// Calling a friend or a brother, and being called. Each friend has Call and Message on the home screen
+/// (MainWindow.Family.cs); the list here is everybody, for when they don't all fit there. The hub keeps who is ringing whom (hub/app/calls.py); this asks it for news every two seconds, shows
 /// the ringing card, and opens the voice window once there is somebody to talk to or to wait for.
 /// </summary>
 public partial class MainWindow
@@ -22,12 +22,10 @@ public partial class MainWindow
 
     private void StartCalls()
     {
-        if (App.DemoScene is not null) return;
+        if (App.DemoScene is not null) { _ = PollCallsAsync(); return; }   // who is around, once
         _callPoll.Tick += async (_, _) => await PollCallsAsync();
         _callPoll.Start();
     }
-
-    private bool CanCallAnyone(Rules rules) => rules.Friends.Count > 0 || (rules.FamilyVoice && rules.Family is { Count: > 0 });
 
     private async Task PollCallsAsync()
     {
@@ -37,6 +35,7 @@ public partial class MainWindow
         {
             _calls = await _helper.GetAsync<CallNews>(new PipeRequest("calls", Detail: _voiceRoomName));
             if (_calls is null) return;
+            if (_state?.Rules is { } rules) BuildFamily(rules);   // a friend came or went
             foreach (var o in _calls.Outgoing.Where(o => o.State != "ringing" && _ringing.Remove(o.Id)))
                 if (o.State != "answered")
                     _voice?.Ended(o.State == "declined" ? $"{o.Name} can't talk right now." : $"{o.Name} didn't answer. {o.Name} will see that you called.", last: _ringing.Count == 0);
@@ -141,7 +140,7 @@ public partial class MainWindow
     private void BuildFriends()
     {
         if (_state?.Rules is not { } rules) return;
-        var friends = _calls?.Friends ?? rules.Friends.Select(f => new FriendAround(f.Code, f.FriendName, "")).ToList();
+        var friends = FriendsNow(rules);
         var brothers = rules.FamilyVoice ? rules.Family ?? [] : [];
         var sig = string.Join("|", friends.Select(f => $"{f.Id}:{f.Name}:{f.State}:{f.With}")) + "||" + string.Join("|", brothers.Select(b => $"{b.Id}:{b.Online}:{b.Locked}:{b.InFamilyVoice}:{b.Running}")) + _voiceRoom;
         if (sig == _friendsSig) return;
@@ -149,14 +148,7 @@ public partial class MainWindow
         FriendsList.Children.Clear();
         foreach (var f in friends)
         {
-            var (words, green) = f.State switch
-            {
-                "here" => ("On the chat page now", true),
-                "alerts" => ("Gets an alert when you call", true),
-                "talking" => (f.With.Length > 0 ? $"Talking with {f.With}" : "In your call", true),
-                "away" => ("Not around right now, but will see that you called", false),
-                _ => ("", false),
-            };
+            var (words, green) = FriendWords(f);
             FriendsList.Children.Add(FriendRow(f.Name, words, green, f.State == "talking" ? "Join" : "Call", f.Id, f.Id));
         }
         foreach (var b in brothers)
@@ -166,6 +158,19 @@ public partial class MainWindow
             FriendsList.Children.Add(FriendRow(b.Name, words, can, b.InFamilyVoice ? "Join" : "Call", can ? $"kid:{b.Id}" : "", "kids"));
         }
     }
+
+    private List<FriendAround> FriendsNow(Rules rules) =>
+        _calls?.Friends ?? rules.Friends.Select(f => new FriendAround(f.Code, f.FriendName, "")).ToList();
+
+    /// <summary>What a friend is up to, and whether calling is likely to reach them.</summary>
+    private static (string Words, bool Around) FriendWords(FriendAround f) => f.State switch
+    {
+        "here" => ("On the chat page now", true),
+        "alerts" => ("Gets an alert when you call", true),
+        "talking" => (f.With.Length > 0 ? $"Talking with {f.With}" : "In your call", true),
+        "away" => ("Not around right now, but will see that you called", false),
+        _ => ("", false),
+    };
 
     private Border FriendRow(string name, string words, bool green, string call, string to, string conv)
     {
@@ -194,8 +199,7 @@ public partial class MainWindow
             actions.Children.Add(ActionButton("Message", async () =>
             {
                 FriendsOverlay.Visibility = Visibility.Collapsed;
-                if (!ChatOpen) ToggleChat(this, new RoutedEventArgs());
-                await SwitchConvAsync(conv);
+                await OpenChatAsync(conv);
             }, quiet: true));
         var callButton = ActionButton(call, () => _ = CallAsync(to), enabled: to.Length > 0);
         actions.Children.Add(callButton);

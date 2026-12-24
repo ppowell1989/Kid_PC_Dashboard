@@ -46,6 +46,11 @@ public partial class MainWindow
                 await Task.Delay(300);
                 ShowGroupAsk(["kid:barrett", "friend:b", "relative:d"], "Minecraft weekend");
                 break;
+            case "new-message":   // Max and Mom wrote while he was playing: their cards and "All chats" say so
+                await PollConvsAsync();
+                _chatSeen["friend-demo"] = _chatSeen["family"] = 0;
+                UpdateBadge();
+                break;
             case "asked":   // "Ask for more time" pressed over and over: one ask goes out, and the button says so
                 for (var i = 0; i < 5; i++) AskTimeButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
                 break;

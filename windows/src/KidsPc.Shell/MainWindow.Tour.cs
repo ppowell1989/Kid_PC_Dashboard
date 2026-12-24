@@ -100,8 +100,14 @@ public partial class MainWindow
         };
         if (brothers.Count > 0)
             steps.Add(new("family", $"See what {bro} is doing".Replace(" and ", " or "),
-                "When he's in a game you have too, press Join to jump into the same game."
-                + (rules.FamilyVoice ? " Press Talk to talk to each other while you play." : ""), () => FamilyCards.Children.OfType<FrameworkElement>()));
+                "When he's in a game you have too, press Join game to jump into the same one."
+                + (rules.FamilyVoice ? " Press Talk to talk to each other while you play." : ""), () => People("brother")));
+        var friends = FriendsNow(rules).Select(f => f.Name).ToList();
+        steps.Add(new("chat", friends.Count > 0 ? "Your friends, Mom and Dad" : "Write to Mom and Dad",
+            (friends.Count > 0
+                ? $"Press Call to talk with {(friends.Count < 4 ? AndList(friends).Replace(" and ", " or ") : "a friend")} while you play, or Message to write. "
+                : "Press Message to write to them. When they say yes to a friend, you'll find your friend here too. ")
+            + "You can send pictures. Mom and Dad can read the chats.", () => [AllChats, .. People("friend"), .. People("parents")]));
         steps.Add(new("time", "Your time for today",
             $"Playing games and using the web uses it up. Looking around in here doesn't. When {rules.WarningMinutes} minutes are left you get a warning, so save your game. "
             + "Need longer? Press Ask for more time and Mom or Dad will see it.", () => [TimeCard, AskTimeButton]));
@@ -111,8 +117,6 @@ public partial class MainWindow
         steps.Add(new("more", "Want another game?",
             "Search for any game, or scroll down for ideas. Click one and press Ask Mom or Dad. If they say yes, it shows up in My games when it's ready.",
             () => [NavMore, SearchRow], Catalogue: true));
-        steps.Add(new("chat", "Chat",
-            $"Write to Mom and Dad{(brothers.Count > 0 ? $", {bro}" : "")} or a friend they said yes to. You can send pictures too. Mom and Dad can read the chats.", () => [ChatPill]));
         steps.Add(new("web", "The web", "This opens Chrome. If a website won't open, a card pops up so you can ask Mom or Dad for it.", WebTile));
         steps.Add(new("themes", "Make it yours", "Pick how your PC looks. You can change it whenever you want.", () => [ThemesButton], Try: "Pick a look now",
             OnTry: () => OpenThemes(this, new RoutedEventArgs())));
@@ -132,6 +136,9 @@ public partial class MainWindow
         var top = tiles[0].TranslatePoint(new Point(), HomeTiles).Y;
         return tiles.TakeWhile(t => Math.Abs(t.TranslatePoint(new Point(), HomeTiles).Y - top) < 20);
     }
+
+    /// <summary>Cards in the "Friends and family" row: "brother", "friend" or "parents".</summary>
+    private IEnumerable<FrameworkElement> People(string who) => FamilyCards.Children.OfType<FrameworkElement>().Where(c => c.Tag is string t && t == who);
 
     private IEnumerable<FrameworkElement> WebTile() => HomeTiles.Children.OfType<Button>().Where(b => b.Tag is "\uE774").Take(1);
 
@@ -167,8 +174,6 @@ public partial class MainWindow
         _tourAt = -1;
         _tourTick.Stop();
         TourOverlay.Visibility = Visibility.Collapsed;
-        ChatArea.Visibility = Visibility.Visible;
-        ChatArea.IsHitTestVisible = true;
         ClearScene();
         TourPickRows.Children.Clear();
         TourKeysTile.Content = null;
@@ -220,8 +225,6 @@ public partial class MainWindow
         if (TourNow is not { } step) return;
         var aside = LockOverlay.Visibility == Visibility.Visible || ChatOpen;
         TourOverlay.Visibility = aside ? Visibility.Collapsed : Visibility.Visible;
-        ChatArea.Visibility = aside || step.Key == "chat" ? Visibility.Visible : Visibility.Hidden;   // it sits above the dimming
-        ChatArea.IsHitTestVisible = aside;
         if (aside) return;
         if (TourOverlay.ActualWidth < 10) TourOverlay.UpdateLayout();
         double w = TourOverlay.ActualWidth, h = TourOverlay.ActualHeight;

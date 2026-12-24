@@ -7,13 +7,13 @@
 param([Parameter(Mandatory)] [string] $BuildDir, [string] $Out = "shots", [int] $Width = 1920, [int] $Height = 1080)
 $ErrorActionPreference = "Stop"
 # Every screen in the default look, then a few screens in each of the other themes. "theme/scene"; no theme = clean.
-$shots = "home", "catalogue", "search", "ask", "ask-short", "chat", "chat-friend", "chat-group", "chat-ask-group", "voice", "calling", "friends", "call", "family", "warning", "asked", "lock-ask", "lock", "themes", "power", "stores", "stuck", "sound", "site-ask", "site-open",
+$shots = "home", "catalogue", "search", "ask", "ask-short", "chat", "chat-friend", "chat-group", "chat-ask-group", "voice", "calling", "friends", "call", "family", "new-message", "warning", "asked", "lock-ask", "lock", "themes", "power", "stores", "stuck", "sound", "site-ask", "site-open",
          "tour", "tour-games", "tour-family", "tour-time", "tour-points", "tour-more", "tour-chat", "tour-web", "tour-themes", "tour-bar", "tour-keys", "tour-picks", "tour-plain",
          "blocks/tour", "blocks/tour-games", "royale/tour-time", "speedway/tour-more", "retro/tour-games", "retro/tour-keys", "retro/tour-picks", "blocks/tour-keys",
-         "blocks/home", "blocks/asked", "blocks/catalogue", "blocks/ask", "blocks/voice", "blocks/friends", "blocks/call", "blocks/family", "blocks/themes", "blocks/power", "blocks/stores", "blocks/stuck", "blocks/site-ask", "retro/site-ask",
+         "blocks/home", "blocks/new-message", "blocks/asked", "blocks/catalogue", "blocks/ask", "blocks/voice", "blocks/friends", "blocks/call", "blocks/family", "blocks/themes", "blocks/power", "blocks/stores", "blocks/stuck", "blocks/site-ask", "retro/site-ask",
          "royale/home", "royale/catalogue", "royale/chat", "royale/chat-friend", "royale/chat-group", "royale/chat-ask-group", "royale/lock", "royale/stores", "royale/sound",
-         "speedway/home", "speedway/catalogue", "speedway/warning", "speedway/stores", "speedway/sound",
-         "retro/home", "retro/catalogue", "retro/voice", "retro/friends", "retro/call", "retro/lock", "retro/power", "retro/stores", "retro/stuck"
+         "speedway/home", "speedway/tour-chat", "speedway/new-message", "speedway/catalogue", "speedway/warning", "speedway/stores", "speedway/sound",
+         "retro/home", "retro/tour-chat", "retro/catalogue", "retro/voice", "retro/friends", "retro/call", "retro/lock", "retro/power", "retro/stores", "retro/stuck"
 # Every Battle.net and Epic game's real art, when the art data file is there (hub/tests/art_demo.py, see build.yml).
 if ($env:KIDSPC_DEMO_ART -and (Test-Path $env:KIDSPC_DEMO_ART)) { $shots += "art", "art-catalogue" }
 New-Item -ItemType Directory -Force $Out | Out-Null

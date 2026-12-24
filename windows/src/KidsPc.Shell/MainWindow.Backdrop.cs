@@ -317,7 +317,7 @@ public partial class MainWindow
             $"Welcome to {kidName}'s galaxy",
             "Save your game before the time runs out",
             "Want a new game? Press Get more games and ask Mom or Dad",
-            "Need to tell Mom or Dad something? Family chat is in the corner",
+            "Need to tell Mom or Dad something? Press Message next to Mom and Dad",
             "Be a good teammate") + dot;
         Ticker.UpdateLayout();
         ScrollTicker(48, 20);

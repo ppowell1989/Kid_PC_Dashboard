@@ -107,9 +107,20 @@
 
       <ScrollViewer x:Name="HomeScroll" VerticalScrollBarVisibility="Auto" Margin="-20,-14,-20,0" Padding="20,14,20,0">
         <StackPanel>
-          <!-- Family: what his brother is playing, Join, and the family voice room (cards built in MainWindow.Family.cs) -->
+          <!-- Everybody he can reach: brother, friends, Mom and Dad (cards built in MainWindow.Family.cs) -->
           <StackPanel x:Name="FamilyPanel" Visibility="Collapsed" Margin="0,0,0,24">
-            <TextBlock Style="{DynamicResource Heading}" Margin="0,0,0,14" Text="Family"/>
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+              <TextBlock Style="{DynamicResource Heading}" VerticalAlignment="Center" Text="Friends and family"/>
+              <Button x:Name="AllChats" Style="{DynamicResource Pill}" Margin="18,0,0,0" FontSize="15" Padding="16,7,16,8" Background="{DynamicResource Card}" Foreground="{DynamicResource Text}" BorderBrush="{DynamicResource Line}" Click="ToggleChat">
+                <StackPanel Orientation="Horizontal">
+                  <TextBlock Text="&#xE8BD;" FontFamily="{DynamicResource Icons}" FontSize="16" Foreground="{DynamicResource Accent}" VerticalAlignment="Center" Margin="0,1,9,0"/>
+                  <TextBlock Text="All chats" VerticalAlignment="Center"/>
+                  <Border x:Name="ChatBadge" Background="{DynamicResource Bad}" CornerRadius="10" MinWidth="20" Height="20" Padding="5,0" Margin="9,0,0,0" Visibility="Collapsed">
+                    <TextBlock x:Name="ChatBadgeText" Foreground="White" FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                  </Border>
+                </StackPanel>
+              </Button>
+            </StackPanel>
             <WrapPanel x:Name="FamilyCards"/>
           </StackPanel>
           <WrapPanel x:Name="HomeTiles"/>
@@ -306,7 +317,7 @@
       </Grid>
     </Grid>
 
-    <!-- ======================= Chat with a friend: who to call or write to (MainWindow.Calls.cs) ======================= -->
+    <!-- ======================= Everybody he can call or write to, when they don't all fit on the home screen (MainWindow.Calls.cs) ======================= -->
     <Grid x:Name="FriendsOverlay" Background="{DynamicResource Scrim}" Visibility="Collapsed">
       <Grid Width="720" HorizontalAlignment="Center" VerticalAlignment="Center">
         <Border Style="{DynamicResource Shadow}"/>
@@ -414,12 +425,13 @@
          Family, his brothers, and each friend a parent invited. Built in MainWindow.Chat.cs. -->
     <Grid x:Name="ChatArea" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,44,40">
       <Grid HorizontalAlignment="Right" VerticalAlignment="Bottom">
-        <Button x:Name="ChatPill" Style="{DynamicResource Pill}" Margin="0" FontSize="19" Padding="24,14,24,15" Click="ToggleChat">
+        <!-- Only on the lock screen; everywhere else the chats open from "Friends and family" -->
+        <Button x:Name="LockChat" Style="{DynamicResource Pill}" Margin="0" FontSize="19" Padding="24,14,24,15" Visibility="Collapsed" Click="ToggleChat">
           <StackPanel Orientation="Horizontal">
             <TextBlock Text="&#xE8BD;" FontFamily="{DynamicResource Icons}" FontSize="21" VerticalAlignment="Center" Margin="0,2,10,0"/>
-            <TextBlock Text="Chat" VerticalAlignment="Center"/>
-            <Border x:Name="ChatBadge" Background="{DynamicResource Bad}" CornerRadius="12" MinWidth="24" Height="24" Padding="6,0" Margin="10,0,0,0" Visibility="Collapsed">
-              <TextBlock x:Name="ChatBadgeText" Foreground="White" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            <TextBlock Text="Family chat" VerticalAlignment="Center"/>
+            <Border x:Name="LockChatBadge" Background="{DynamicResource Bad}" CornerRadius="12" MinWidth="24" Height="24" Padding="6,0" Margin="10,0,0,0" Visibility="Collapsed">
+              <TextBlock x:Name="LockChatBadgeText" Foreground="White" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Border>
           </StackPanel>
         </Button>

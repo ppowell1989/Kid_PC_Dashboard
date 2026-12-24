@@ -11,7 +11,8 @@ using KidsPc.Shared;
 namespace KidsPc.Shell;
 
 /// <summary>
-/// Chat docked in the bottom-right corner. One pill per conversation: Family (Mom, Dad and both kids), his
+/// The chat panel, opened from the "Friends and family" row on the home screen (or from a new-message card), and from
+/// its own button on the lock screen. One pill per conversation: Family (Mom, Dad and both kids), his
 /// brothers, and each friend a parent invited. The hub decides which ones he has and when they work (only
 /// Family while the PC is locked); Mom and Dad can read all of them, and the panel says so.
 /// Pictures come from his newest screenshots or the clipboard; there is no file browser to wander off in.
@@ -73,8 +74,7 @@ public partial class MainWindow
                 ChatToast.Show(this, from, news.LastText.Length > 0 ? news.LastText : news.Kind == "family" ? "Family chat" : news.Title, async () =>
                 {
                     BringToFront();
-                    if (!ChatOpen) ToggleChat(this, new RoutedEventArgs());
-                    else if (_conv != to) await SwitchConvAsync(to);
+                    await OpenChatAsync(to);
                 });
             }
             _convsStarted = true;
@@ -125,8 +125,9 @@ public partial class MainWindow
     private void UpdateBadge()
     {
         var n = _convs.Count(Unread);
-        ChatBadge.Visibility = n > 0 ? Visibility.Visible : Visibility.Collapsed;
-        ChatBadgeText.Text = n > 9 ? "9+" : n.ToString();
+        ChatBadge.Visibility = LockChatBadge.Visibility = n > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ChatBadgeText.Text = LockChatBadgeText.Text = n > 9 ? "9+" : n.ToString();
+        if (_state?.Rules is { } rules) BuildFamily(rules);   // "New message" on that person's card
     }
 
     private string _pillSig = "";
@@ -346,15 +347,23 @@ public partial class MainWindow
         ShowBig(null, new Uri(file));
     }
 
+    /// <summary>The lock screen covers the home screen, so there the chat has a button of its own (family chat works while locked).</summary>
+    private void ShowLockChat() =>
+        LockChat.Visibility = LockOverlay.Visibility == Visibility.Visible && !ChatOpen ? Visibility.Visible : Visibility.Collapsed;
+
+    // Opens on the conversation with something new in it, else where he was.
     private async void ToggleChat(object s, RoutedEventArgs e)
     {
-        var open = !ChatOpen;
-        ChatPanel.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
-        ChatPill.Visibility = open ? Visibility.Collapsed : Visibility.Visible;
-        if (!open) return;
-        // Open on the conversation with something new in it, else where he was.
-        var fresh = _convs.FirstOrDefault(Unread);
-        if (fresh is not null && fresh.Id != _conv) { await SwitchConvAsync(fresh.Id); }
+        if (!ChatOpen) { await OpenChatAsync(_convs.FirstOrDefault(Unread)?.Id ?? _conv); return; }
+        ChatPanel.Visibility = Visibility.Collapsed;
+        ShowLockChat();
+    }
+
+    private async Task OpenChatAsync(string conv)
+    {
+        ChatPanel.Visibility = Visibility.Visible;
+        ShowLockChat();
+        if (conv != _conv || _askingGroup) { await SwitchConvAsync(conv); }
         else
         {
             _chatSeen[_conv] = CurrentConv.LastOtherId;

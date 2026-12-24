@@ -906,13 +906,17 @@ def device_voice_token(call: int = 0, kid: Kid = Depends(current_device), db: DB
 # Family: brothers see each other, join the same game, talk in one family voice room ----------
 
 FAMILY_ROOM = calls.FAMILY_ROOM   # kid friend rooms are room-<kid id>, so this can't clash
-FAMILY_DEFAULTS = {"see": True, "join": True, "voice": True}
+# Calls between the kids start off: brothers side by side talk without a headset. A parent can turn them on.
+FAMILY_DEFAULTS = {"see": True, "join": True, "voice": False}
 ONLINE_WINDOW = timedelta(minutes=3)
 
 
 def family_settings(db: DB) -> dict:
     row = db.one("SELECT value FROM kv WHERE key='family'")
-    return {**FAMILY_DEFAULTS, **(json.loads(row["value"]) if row else {})}
+    saved = json.loads(row["value"]) if row else {}
+    if saved.pop("v", 1) < 2:
+        saved.pop("voice", None)   # saved while "on" was the default, along with another switch: nobody picked it
+    return {**FAMILY_DEFAULTS, **saved}
 
 
 def presence(db: DB, settings: Settings, kid: Kid) -> dict:
@@ -1044,7 +1048,7 @@ def parent_family(parent: str = Depends(current_parent), db: DB = Depends(get_db
 @app.put("/api/parent/family")
 def parent_set_family(f: FamilySettings, parent: str = Depends(current_parent), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
     new = {**family_settings(db), **{k: v for k, v in f.model_dump().items() if v is not None}}
-    db.x("INSERT INTO kv(key,value) VALUES('family',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (json.dumps(new),))
+    db.x("INSERT INTO kv(key,value) VALUES('family',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (json.dumps({**new, "v": 2}),))
     if not new["voice"]:
         # Turned off mid-call: take the kids out of the room now. Best effort, LiveKit may be down.
         for k in settings.kids:
