@@ -51,6 +51,9 @@ public partial class MainWindow
                 _chatSeen["friend-demo"] = _chatSeen["family"] = 0;
                 UpdateBadge();
                 break;
+            case "asked":   // "Ask for more time" pressed over and over: one ask goes out, and the button says so
+                for (var i = 0; i < 5; i++) AskTimeButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                break;
             case "power":
                 OpenPower(this, new RoutedEventArgs());
                 break;

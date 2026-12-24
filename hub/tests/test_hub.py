@@ -50,6 +50,25 @@ def test_time_request_flow(parent):
     assert parent.post(f"/api/parent/requests/{rid}", json={"approve": True}).status_code == 409
 
 
+def test_one_time_ask_at_a_time(parent):
+    first = parent.post("/api/device/requests", headers=ADAM, json={"kind": "time", "detail": "15"}).json()
+    again = parent.post("/api/device/requests", headers=ADAM, json={"kind": "time", "detail": "30"}).json()
+    assert again["duplicate"] and again["id"] == first["id"]
+    assert [r["detail"] for r in parent.get("/api/parent/requests").json()] == ["15"]
+    parent.post(f"/api/parent/requests/{first['id']}", json={"approve": False})
+    assert "duplicate" not in parent.post("/api/device/requests", headers=ADAM, json={"kind": "time", "detail": "30"}).json()
+
+
+def test_time_ask_nobody_answered_does_not_block_the_next_day(parent):
+    db = parent.app.state.db
+    old = parent.post("/api/device/requests", headers=ADAM, json={"kind": "time", "detail": "15"}).json()["id"]
+    game = parent.post("/api/device/requests", headers=ADAM, json={"kind": "game", "detail": "Terraria"}).json()["id"]
+    db.x("UPDATE requests SET created_at='2026-11-23 20:00:00'")   # yesterday, for the tests' clock
+    assert [r["id"] for r in parent.get("/api/device/rules", headers=ADAM).json()["pending_requests"]] == [game]   # a game ask waits as long as it takes
+    new = parent.post("/api/device/requests", headers=ADAM, json={"kind": "time", "detail": "15"}).json()
+    assert new["id"] != old and "duplicate" not in new
+
+
 def test_game_request_needs_catalogue_pick(parent):
     gid = parent.post("/api/parent/games", json={"title": "Rocket League", "launcher": "steam", "launch_ref": "252950"}).json()["id"]
     rid = parent.post("/api/device/requests", headers=ADAM, json={"kind": "game", "detail": "Rocket League"}).json()["id"]
