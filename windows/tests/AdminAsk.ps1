@@ -65,20 +65,6 @@ function AsSystem($name, $arguments) {
   Register-ScheduledTask $name -Action $a -User SYSTEM -RunLevel Highest -Force | Out-Null
   Start-ScheduledTask $name
 }
-# TEMPORARY: what a program hears when the box is killed the old way, and what Windows then shows
-"class S { static int Main() { var i = new System.Diagnostics.ProcessStartInfo(@`"$tool`"); i.ErrorDialog = true; try { System.Diagnostics.Process.Start(i); return 0; } catch (System.ComponentModel.Win32Exception e) { return e.NativeErrorCode; } } }" | Set-Content "$work\u.cs"
-& $csc /nologo "/out:$work\LauncherUi.exe" "$work\u.cs" | Out-Host
-foreach ($exe in "Launcher.exe", "LauncherUi.exe") { foreach ($code in -1, 1223) {
-  $q = Start-Process "$work\$exe" -Credential $cred -LoadUserProfile -WorkingDirectory $work -PassThru; $null = $q.Handle
-  $c = Until 30 { Get-Process consent -ErrorAction SilentlyContinue }
-  if ($code -eq -1) { $c | Stop-Process -Force } else {
-    Add-Type -Namespace K -Name T -MemberDefinition '[DllImport("kernel32.dll")] public static extern System.IntPtr OpenProcess(uint a, bool i, int p); [DllImport("kernel32.dll")] public static extern bool TerminateProcess(System.IntPtr h, uint c);' -ErrorAction SilentlyContinue
-    [K.T]::TerminateProcess([K.T]::OpenProcess(1, $false, $c.Id), 1223) | Out-Null }
-  Start-Sleep 4; $q.Refresh()
-  Write-Host "EXPERIMENT $exe killed with ${code}: ended=$($q.HasExited) exit=$(if ($q.HasExited) { $q.ExitCode }) window='$(if (-not $q.HasExited) { $q.MainWindowTitle })'"
-  if (-not $q.HasExited) { $q | Stop-Process -Force }
-} }
-
 AsSystem "asks" "$hub dev-adam $env:USERNAME $work"
 Check "the helper's part is up" (Until 30 { Test-Path "$work\ready" }) (Get-Content "$work\asks.log" -Raw -ErrorAction SilentlyContinue)
 
