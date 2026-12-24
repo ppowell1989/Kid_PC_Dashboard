@@ -9,6 +9,9 @@
         <ResourceDictionary Source="/KidsPcShell;component/Themes/Clean.xaml"/>
       </ResourceDictionary.MergedDictionaries>
 
+      <!-- No dotted keyboard outline from Windows anywhere: the controller's ring shows what is picked (see App.xaml.cs too). -->
+      <Style x:Key="{x:Static SystemParameters.FocusVisualStyleKey}" TargetType="Control"/>
+
       <FontFamily x:Key="Icons">Segoe Fluent Icons, Segoe MDL2 Assets, Segoe UI Symbol</FontFamily>
 
       <!-- A choice in the theme picker. Tag="on" marks the one in use. Not themed itself: it shows other themes. -->
