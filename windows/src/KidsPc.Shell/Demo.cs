@@ -41,6 +41,7 @@ internal sealed class DemoHelper(string scene) : IHelper
 
     /// <summary>Scenes "art" and "art-catalogue": the hub's real game art for every Battle.net and Epic game, from the
     /// JSON file in KIDSPC_DEMO_ART (hub/tests/art_demo.py writes it), so CI shows each picture on real Windows tiles.</summary>
+    private int _asks;
     private sealed record DemoArt(List<Game> Games, Discover Discover);
     private readonly DemoArt? _art = scene.StartsWith("art") && Environment.GetEnvironmentVariable("KIDSPC_DEMO_ART") is { Length: > 0 } f && File.Exists(f)
         ? System.Text.Json.JsonSerializer.Deserialize<DemoArt>(File.ReadAllText(f), Json.Options) : null;
@@ -61,6 +62,8 @@ internal sealed class DemoHelper(string scene) : IHelper
                 new("steam:275850", "No Man's Sky", ArtFor(275850), "T", "A game about exploration and survival in an infinite procedurally generated universe."),
             },
             "game_discover" => _art?.Discover ?? DemoShelves(),
+            // "asked" presses the button several times: only the first press may get this far.
+            "request" => ++_asks == 1 ? new { sent = true } : throw new HelperSaidNo("Asked twice!"),
             "buy_time" => new BoughtTime(15, 10, 32),
             "chat_convs" => new ChatList(
             [
@@ -90,7 +93,7 @@ internal sealed class DemoHelper(string scene) : IHelper
     {
         var time = scene switch
         {
-            "lock" => new TimeState(90, 0, 90, 0, 150, true, "time", false),
+            "lock" or "lock-ask" => new TimeState(90, 0, 90, 0, 150, true, "time", false),
             "warning" => new TimeState(90, 15, 97, 8, 150, false, "", true),
             _ => new TimeState(90, 0, 28, 62, 150, false, "", false),
         };
