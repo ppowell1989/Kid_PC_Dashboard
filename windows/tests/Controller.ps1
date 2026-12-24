@@ -36,7 +36,7 @@ function Shot([string] $name) {
 
 # scene, then steps: a button to press, or "=text" for what the ring must be on, or "#name" for a picture.
 $runs = @(
-  @("home", "down", "#home", "=Button", "right", "#home-right", "up", "#home-up", "down", "down", "#home-down", "down", "down", "down", "down", "=Steam", "#bar", "left", "=Home", "right", "right", "right", "right", "right", "right", "=Stores", "A", "=Button", "#stores", "B", "=Stores", "up", "#bar-up"),
+  @("home", "down", "#home", "=Button", "right", "#home-right", "up", "#home-up", "down", "down", "#home-down", "down", "down", "down", "down", "=Steam", "#bar", "left", "left", "=Home", "right", "right", "right", "right", "right", "right", "right", "=Stores", "A", "=Button", "#stores", "B", "=Stores", "up", "#bar-up"),
   @("home", "down", "up", "up", "up", "#top", "A", "#top-pressed"),
   @("power", "down", "=Never mind", "up", "=Sign out", "#power", "B", "down", "#power-closed", "=Button"),
   @("stuck", "down", "=StuckBack", "up", "=Close", "#stuck"),
