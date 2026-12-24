@@ -28,9 +28,13 @@ public static class KeyGuard
     private const int WH_KEYBOARD_LL = 13;
     private const int VK_ESCAPE = 0x1B, VK_CONTROL = 0x11, VK_SHIFT = 0x10, VK_LWIN = 0x5B, VK_RWIN = 0x5C;
     private const int WM_KEYDOWN = 0x100, WM_SYSKEYDOWN = 0x104;
+    private const int LLKHF_INJECTED = 0x10;
 
     /// <summary>Ctrl+Shift+Esc was pressed: the kid screen shows "Something stuck?".</summary>
     public static event Action? StuckKeys;
+
+    /// <summary>The last key came from a program, not from a keyboard: Steam, passing on a controller's buttons.</summary>
+    public static bool LastKeyWasSent { get; private set; }
 
     private static HookProc? _proc;     // kept so the delegate is not collected while Windows still calls it
     private static IntPtr _hook;
@@ -53,6 +57,7 @@ public static class KeyGuard
         if (code >= 0)
         {
             var key = Marshal.ReadInt32(lParam);    // KBDLLHOOKSTRUCT.vkCode
+            LastKeyWasSent = (Marshal.ReadInt32(lParam, 8) & LLKHF_INJECTED) != 0;
             if (key is VK_LWIN or VK_RWIN) return 1;
             // Ctrl+Shift+Esc (Task Manager on other PCs): "something is stuck". Seen here even when a game has frozen,
             // because this hook runs in the shell, not in the game.

@@ -289,6 +289,13 @@ public static class Launcher
         return Try(what, () => Open(uri));
     }
 
+    /// <summary>Steam's on-screen keyboard, which a controller can type on. Nothing happens when Steam isn't running.</summary>
+    public static void ShowSteamKeyboard()
+    {
+        try { if (Process.GetProcessesByName("steam").Length > 0) Open("steam://open/keyboard"); }
+        catch (Exception ex) { ShellLog.Write($"controller: no on-screen keyboard: {ex.Message}"); }
+    }
+
     private static void StartEpic(string uri)
     {
         var psi = new ProcessStartInfo(Epic.LauncherExe) { UseShellExecute = false };

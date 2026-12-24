@@ -160,6 +160,14 @@ public partial class TaskBar : Window
         }
     }
 
+    /// <summary>During the Christmas tour the Stores button waits, so the tour is the only way on. Sound and Help keep working.</summary>
+    public void HoldStores(bool hold)
+    {
+        if (hold) StoresPopup.IsOpen = false;
+        StoresSlot.IsEnabled = !hold;
+        StoresSlot.Opacity = hold ? 0.35 : 1;
+    }
+
     private static string StoreGlyph(string id) => id switch
     {
         "minecraft" => "\uE80F",   // a house: build
@@ -176,6 +184,17 @@ public partial class TaskBar : Window
         if (DateTime.Now - _storesClosedAt < TimeSpan.FromMilliseconds(300)) return;
         if (StoresPopup.IsOpen) { StoresPopup.IsOpen = false; return; }
         ShowStores();
+    }
+
+    /// <summary>The list that is open above the bar (Stores or Sound), for the controller; null when neither is.</summary>
+    public FrameworkElement? OpenList => (StoresPopup.IsOpen ? StoresPopup : SoundPopup.IsOpen ? SoundPopup : null)?.Child as FrameworkElement;
+
+    /// <summary>Closes that list. False when none was open.</summary>
+    public bool CloseLists()
+    {
+        if (OpenList is null) return false;
+        StoresPopup.IsOpen = SoundPopup.IsOpen = false;
+        return true;
     }
 
     private void StoresClosed(object? s, EventArgs e)

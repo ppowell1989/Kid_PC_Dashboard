@@ -182,7 +182,7 @@
         <TextBlock x:Name="TourHello" FontSize="25" Foreground="#E3ECFF" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="760" Margin="0,18,0,34"/>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
           <Button x:Name="TourStart" Style="{DynamicResource Pill}" FontSize="23" Padding="36,17,36,18" Background="#D7373F" Foreground="White" Content="Show me around" Click="TourNext"/>
-          <Button Style="{DynamicResource Pill}" FontSize="23" Padding="30,17,30,18" Margin="6,0,0,0" Background="#33FFFFFF" Foreground="White" BorderBrush="#66FFFFFF" Content="Skip, I'll explore" Click="TourSkip"/>
+          <Button x:Name="TourSkipAll" Style="{DynamicResource Pill}" FontSize="23" Padding="30,17,30,18" Margin="6,0,0,0" Background="#33FFFFFF" Foreground="White" BorderBrush="#66FFFFFF" Content="Skip, I'll explore" Click="TourSkip"/>
         </StackPanel>
       </StackPanel>
 
@@ -199,7 +199,7 @@
             <DockPanel Margin="0,24,0,0">
               <Button x:Name="TourGo" DockPanel.Dock="Right" Style="{DynamicResource Pill}" FontSize="19" Padding="30,12,30,13" Margin="0" Content="Next" Click="TourNext"/>
               <Button x:Name="TourPrev" DockPanel.Dock="Right" Style="{DynamicResource Pill}" Background="{DynamicResource Well}" Foreground="{DynamicResource Text}" FontSize="19" Padding="24,12,24,13" Content="Back" Click="TourBack"/>
-              <Button Style="{DynamicResource Pill}" Margin="0" HorizontalAlignment="Left" Background="{DynamicResource Well}" Foreground="{DynamicResource Muted}" FontSize="19" Padding="24,12,24,13" Content="Skip" Click="TourSkip"/>
+              <Button x:Name="TourSkipRest" Style="{DynamicResource Pill}" Margin="0" HorizontalAlignment="Left" Background="{DynamicResource Well}" Foreground="{DynamicResource Muted}" FontSize="19" Padding="24,12,24,13" Content="Skip" Click="TourSkip"/>
             </DockPanel>
           </StackPanel>
         </Border>
@@ -219,7 +219,7 @@
             <TextBlock x:Name="TourKeysCoop" FontSize="20" LineHeight="28" Foreground="{DynamicResource Text}" TextWrapping="Wrap" Margin="0,8,0,24"/>
             <DockPanel>
               <Button x:Name="TourKeysPlay" DockPanel.Dock="Right" Style="{DynamicResource Pill}" FontSize="19" Padding="30,12,30,13" Margin="0" Click="PlayLearnGame"/>
-              <Button DockPanel.Dock="Right" Style="{DynamicResource Pill}" Background="{DynamicResource Well}" Foreground="{DynamicResource Text}" FontSize="19" Padding="24,12,24,13" Content="Go to my games" Click="TourSkip"/>
+              <Button x:Name="TourSkipGame" DockPanel.Dock="Right" Style="{DynamicResource Pill}" Background="{DynamicResource Well}" Foreground="{DynamicResource Text}" FontSize="19" Padding="24,12,24,13" Content="Go to my games" Click="TourSkip"/>
               <Button Style="{DynamicResource Pill}" Margin="0" HorizontalAlignment="Left" Background="{DynamicResource Well}" Foreground="{DynamicResource Text}" FontSize="19" Padding="24,12,24,13" Content="Back" Click="TourBack"/>
             </DockPanel>
           </StackPanel>
@@ -403,7 +403,7 @@
             </ScrollViewer>
             <TextBlock x:Name="StuckStatus" FontSize="16" Foreground="{DynamicResource Muted}" Margin="2,4,0,14" TextWrapping="Wrap"/>
             <DockPanel>
-              <Button DockPanel.Dock="Right" Style="{DynamicResource Pill}" Margin="12,0,0,0" Background="{DynamicResource Well}" Foreground="{DynamicResource Muted}"
+              <Button x:Name="StuckBack" DockPanel.Dock="Right" Style="{DynamicResource Pill}" Margin="12,0,0,0" Background="{DynamicResource Well}" Foreground="{DynamicResource Muted}"
                       BorderBrush="{DynamicResource Line}" Content="Back to my games" Click="CloseStuck"/>
               <Button x:Name="HelpButton" Style="{DynamicResource Pill}" Margin="0" HorizontalAlignment="Left" Click="AskForHelp">
                 <StackPanel Orientation="Horizontal">

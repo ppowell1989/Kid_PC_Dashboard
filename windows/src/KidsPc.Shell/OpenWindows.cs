@@ -140,6 +140,29 @@ internal static class OpenWindows
         finally { if (attached) AttachThreadInput(me, fgThread, false); }
     }
 
+    /// <summary>Nothing on the screen has the keyboard: the window in front is a store's and hidden (Steam in the
+    /// background, a window <see cref="StrayWindows"/> put away), or there is none. A controller then does nothing at all,
+    /// because its keys go to a window nobody can see. Seen on Adam's PC, 2026-12-24.</summary>
+    public static bool FrontIsLost()
+    {
+        var h = GetForegroundWindow();
+        return h == IntPtr.Zero || (!IsWindowVisible(h) && StrayWindows.InFront() is not null);
+    }
+
+    /// <summary>Gives the front back to what he sees on top: one of his programs, else the home screen.</summary>
+    public static void FindFront(IntPtr home)
+    {
+        var his = List().Where(w => !IsIconic(w.Handle)).Select(w => w.Handle).ToHashSet();
+        var top = home;
+        EnumWindows((h, _) =>
+        {
+            if (h != home && !his.Contains(h)) return true;
+            top = h;
+            return false;
+        }, IntPtr.Zero);
+        ForceToFront(top);
+    }
+
     /// <summary>A picture of the main screen as it is now, for "Get help". Null if Windows won't give one.</summary>
     public static System.Windows.Media.Imaging.BitmapSource? Screenshot()
     {
