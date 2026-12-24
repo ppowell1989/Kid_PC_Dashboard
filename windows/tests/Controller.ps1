@@ -15,6 +15,7 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type -Namespace Pad -Name Keys -MemberDefinition @'
 [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, System.IntPtr extra);
 [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr h);
+[System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] public static extern System.IntPtr FindWindow(string cls, string title);
 '@
 $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point(($bounds.Width - 2), ($bounds.Height - 2))
@@ -35,16 +36,15 @@ function Shot([string] $name) {
 
 # scene, then steps: a button to press, or "=text" for what the ring must be on, or "#name" for a picture.
 $runs = @(
-  @("home", "down", "#home", "=Button", "right", "#home-right", "up", "#home-up", "down", "down", "#home-down", "down", "down", "down", "down", "=Home", "#bar", "up", "#bar-up"),
+  @("home", "down", "#home", "=Button", "right", "#home-right", "up", "#home-up", "down", "down", "#home-down", "down", "down", "down", "down", "=Steam", "#bar", "left", "=Home", "right", "right", "right", "right", "right", "right", "=Stores", "A", "=Button", "#stores", "B", "=Stores", "up", "#bar-up"),
   @("home", "down", "up", "up", "up", "#top", "A", "#top-pressed"),
   @("power", "down", "=Never mind", "up", "=Sign out", "#power", "B", "down", "#power-closed", "=Button"),
   @("stuck", "down", "=StuckBack", "up", "=Close", "#stuck"),
   @("ask", "down", "#ask", "=Button", "B", "#ask-closed"),
   @("themes", "down", "=Done", "down", "#themes", "right", "A", "#themes-picked"),
   @("chat", "up", "#chat", "=Button", "B", "#chat-closed"),
-  @("stores", "down", "#stores", "=Button", "B", "#stores-closed"),
   @("sound", "down", "#sound", "=Button", "right", "=Slider", "right", "#sound-louder"),
-  @("lock", "down", "=Ask for 15", "right", "=Ask for 30", "down", "#lock", "=Button"),
+  @("lock-ask", "down", "=Ask for 15", "right", "=Ask for 30", "down", "#lock", "=Button"),
   @("call", "down", "up", "up", "up", "up", "#call"),
   @("catalogue", "down", "#catalogue", "down", "down", "down", "down", "#catalogue-down", "=Button", "B", "#catalogue-back"),
   @("tour", "right", "=TourStart", "#tour", "right", "=Skip", "left", "A", "=TourGo", "#tour-1", "A", "A", "=TourGo", "#tour-3", "B", "#tour-back"),
@@ -58,7 +58,7 @@ foreach ($run in $runs) {
   Remove-Item "$Out\picked.txt" -ErrorAction SilentlyContinue
   $p = Start-Process $exe -ArgumentList "--demo", $scene, "--theme", "clean" -PassThru
   Start-Sleep 7
-  [void] [Pad.Keys]::SetForegroundWindow($p.MainWindowHandle)
+  [void] [Pad.Keys]::SetForegroundWindow([Pad.Keys]::FindWindow([NullString]::Value, "Home"))   # the kid screen itself, not a list floating over it
   Start-Sleep -Milliseconds 300
   $trail = @()
   foreach ($step in $run[1..($run.Count - 1)]) {
