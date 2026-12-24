@@ -446,8 +446,18 @@ def auto_update(db: DB, kid_id: str) -> bool:
     return (db.one("SELECT value FROM kv WHERE key=?", (f"auto_update:{kid_id}",)) or {}).get("value") == "1"
 
 
+def expire_time_asks(db: DB, settings: Settings) -> None:
+    """More time is about today. One nobody answered goes at midnight: the kid can't ask again while it waits, and a
+    yes the next morning would add minutes to the wrong day."""
+    midnight = rules.local_now(settings.timezone).replace(hour=0, minute=0, second=0, microsecond=0)
+    db.x("""UPDATE requests SET state='declined', decided_by='nobody in time', decided_at=datetime('now')
+            WHERE kind='time' AND state='pending' AND created_at < ?""",
+         (midnight.astimezone(ZoneInfo("UTC")).strftime("%Y-%m-%d %H:%M:%S"),))
+
+
 @app.get("/api/device/rules")
 def device_rules(kid: Kid = Depends(current_device), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
+    expire_time_asks(db, settings)
     st = today_state(db, settings, kid)
     games = games_for(db, settings, kid.id)
     # A game is no use without the program it installs through, so approving a Battle.net (or Epic) game is
@@ -679,7 +689,10 @@ async def device_request(req: KidRequest, kid: Kid = Depends(current_device), db
         if not o["can_pay"] and not (dup and dup["points"] >= o["points"]):
             raise HTTPException(400, o["why"] or "Can't check your points right now. Try again in a minute.")
         pts, price = o["points"], o["price"]
-    dup = db.one("SELECT id, points FROM requests WHERE kid_id=? AND kind=? AND detail=? AND state='pending' AND asked_by=''", (kid.id, req.kind, req.detail))
+    if req.kind == "time":
+        expire_time_asks(db, settings)
+    # One ask for time at a time, whatever the minutes: asking for 15 and then 30 is the same question twice.
+    dup = db.one("SELECT id, points FROM requests WHERE kid_id=? AND kind=? AND (detail=? OR kind='time') AND state='pending' AND asked_by=''", (kid.id, req.kind, req.detail))
     if dup:
         if pts and not dup["points"]:   # he asked before and now offers his points for it
             db.x("UPDATE requests SET points=?, price=?, ref=COALESCE(NULLIF(ref,''),?) WHERE id=?", (pts, price, req.ref, dup["id"]))
@@ -1172,8 +1185,9 @@ def parent_visits(kid_id: str, source: str | None = None, limit: int = 200, days
 
 
 @app.get("/api/parent/requests")
-def parent_requests(state: str = "pending", parent: str = Depends(current_parent), db: DB = Depends(get_db)):
+def parent_requests(state: str = "pending", parent: str = Depends(current_parent), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
     adminask.expire(db)
+    expire_time_asks(db, settings)
     rows = db.q("SELECT * FROM requests WHERE state=? ORDER BY created_at DESC LIMIT 100", (state,))
     for r in rows:
         if r["kind"] == "admin":

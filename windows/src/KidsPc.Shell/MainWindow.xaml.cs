@@ -154,7 +154,7 @@ public partial class MainWindow : Window
         }
         else if (_state.Locked)
         {
-            var pending = rules.PendingRequests.Any(r => r.Kind == "time");
+            var pending = TimeAskWaiting(rules);
             var title = t.LockReason switch
             {
                 "bedtime" => "It's bedtime", "paused" => "Mom or Dad paused the PC",
@@ -175,6 +175,7 @@ public partial class MainWindow : Window
         _bar?.SetStores(rules.ManagedApps);
         _bar?.SetNetwork(_state.HubReachable);
         ShowPoints(rules);
+        ShowTimeAsk();
         BuildHomeTiles(rules);
         BuildFamily(rules);
         BuildCatalogue(rules);
@@ -224,7 +225,8 @@ public partial class MainWindow : Window
     {
         LockTitle.Text = title;
         LockSub.Text = sub;
-        LockAsk.Visibility = canAsk ? Visibility.Visible : Visibility.Collapsed;
+        _lockCanAsk = canAsk;
+        ShowTimeAsk();
         if (!canAsk) LockStatus.Text = "";
         LockOverlay.Visibility = Visibility.Visible;
         SiteCard.Shut();
@@ -549,12 +551,6 @@ public partial class MainWindow : Window
         if (SearchStatus.Text.StartsWith("Sent")) { _askedThisSession.Add(title); _justAsked[title] = DateTimeOffset.Now; if (_state?.Rules is { } rules) BuildAsked(rules); }
         AskGameBox.Clear();
     }
-
-    private async void AskForTime(object s, RoutedEventArgs e) =>
-        await SendRequest("time", (string)((Button)s).Tag, "Sent! Waiting for Mom or Dad.", LockStatus);
-
-    private async void AskForTimeHome(object s, RoutedEventArgs e) =>
-        await SendRequest("time", "15", "Asked for 15 more minutes. Waiting for Mom or Dad.");
 
     private async void SearchKeyDown(object s, System.Windows.Input.KeyEventArgs e)
     {
