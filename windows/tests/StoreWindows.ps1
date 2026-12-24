@@ -61,7 +61,7 @@ try {
 # Minecraft: Java Edition as "ready to play": the launcher shows Play before the game itself is downloaded (2026-12-24).
 $mc = [Reflection.Assembly]::LoadFrom((Resolve-Path "$BuildDir\Shell\KidsPc.Shared.dll").Path).GetType("KidsPc.Shared.Minecraft").GetMethod("JavaReady")
 $dir = Join-Path $work "dotminecraft"; Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
-function Ready { $mc.Invoke($null, [object[]]@($dir)) }
+function Ready { $a = [object[]]::new(1); $a[0] = $dir.PSObject.BaseObject; $mc.Invoke($null, $a) }
 New-Item -ItemType Directory -Force "$dir\versions\26.4.1" | Out-Null
 Check "Java Edition: not ready when the launcher knows no version" (-not (Ready))
 Set-Content "$dir\versions\26.4.1\26.4.1.json" "{}"
