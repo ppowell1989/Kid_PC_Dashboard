@@ -21,6 +21,7 @@ public sealed class StateCache
     /// <summary>Which voice room the shell has open ("", "family" or "friends"), reported to the hub for the Family row.</summary>
     public string Voice { get { lock (_gate) return _voice; } set { lock (_gate) _voice = value; } }
 
+    public void RemoveMessage(int id) { lock (_gate) _messages.RemoveAll(m => m.Id == id); }
     public void AddMessage(ParentMessage m) { lock (_gate) { _messages.Add(m); if (_messages.Count > 5) _messages.RemoveAt(0); } }
 
     // The lock comes with the rules. Setting it later left a gap after every start-up and sign-in in which the

@@ -16,7 +16,7 @@ public partial class MainWindow : Window
     private bool _warnedToday;
     private VoiceWindow? _voice;
     private readonly HashSet<int> _dismissed = [];
-    private int _shownMessage = -1;
+    private int? _shownMessage;    // null: none yet. The PC's own messages have negative numbers
 
     public MainWindow()
     {
@@ -486,11 +486,11 @@ public partial class MainWindow : Window
         Topmost = wasTop;
     }
 
-    private void DismissMessage(object s, RoutedEventArgs e) => ForgetMessage(_shownMessage);
+    private void DismissMessage(object s, RoutedEventArgs e) { if (_shownMessage is { } id) ForgetMessage(id); }
 
     private void ForgetMessage(int id)
     {
-        if (id >= 0) _dismissed.Add(id);
+        _dismissed.Add(id);
         if (id == _shownMessage) MessageBanner.Visibility = LockMessage.Visibility = Visibility.Collapsed;
     }
 

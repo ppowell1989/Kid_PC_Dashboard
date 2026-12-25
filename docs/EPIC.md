@@ -17,6 +17,10 @@ a parent approves a game on the hub, and the kid's PC puts it on by itself.
   progress from the launcher's install record (`C:\ProgramData\Epic\EpicGamesLauncher\Data\Manifests\*.item`).
 - **Easy Anti-Cheat.** Fortnite, Fall Guys and Rocket League use it, and its service needs an admin. Once a
   game is installed the helper runs the game's own `EasyAntiCheat_EOS_Setup.exe install <id>` as SYSTEM.
+  The launcher runs that step again before every start until its own record says it worked, and a parent's yes can't
+  tell it so ("LS-0019-IS-PQE1223"). So the helper writes that record itself once Windows' list of installed anti-cheats has
+  the game (`EpicSetup.cs`), while the launcher is closed. If the launcher asks before that, the helper closes it, writes
+  the record and tells the kid to open the game again; the parents aren't asked.
 - **Launches** a game from its tile through the Epic app in the background (`?action=launch&silent=true`).
 - **Closes unapproved Epic games.** Anything running from an Epic game's folder that a parent hasn't
   approved is closed, like an unapproved Steam game, and shows in Activity as a blocked game.

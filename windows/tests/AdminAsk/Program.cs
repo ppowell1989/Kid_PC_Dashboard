@@ -17,7 +17,8 @@ var cfg = new DeviceConfig { HubUrl = args[0], DeviceToken = args[1], KidUser = 
 var http = new HttpClient { BaseAddress = new Uri(cfg.HubUrl), Timeout = TimeSpan.FromSeconds(10) };
 http.DefaultRequestHeaders.Authorization = new("Bearer", cfg.DeviceToken);
 var events = new EventQueue();
-var admin = new AdminRequests(http, cfg, new StateCache(), events, logs.CreateLogger<AdminRequests>());
+var admin = new AdminRequests(http, cfg, new StateCache(), events, logs.CreateLogger<AdminRequests>(),
+    new GameLibrary(cfg, logs.CreateLogger<GameLibrary>()));
 await admin.StartAsync(default);
 File.WriteAllText(Path.Combine(args[3], "ready"), "");
 while (!File.Exists(Path.Combine(args[3], "stop")))
