@@ -144,6 +144,7 @@ public partial class MainWindow : Window
         else
         {
             MessageBanner.Visibility = LockMessage.Visibility = Visibility.Collapsed;
+            ChatToast.CloseStaying();
         }
 
         if (_state.Locked && !t.Locked && _state.HubReachable)

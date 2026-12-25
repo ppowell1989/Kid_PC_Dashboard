@@ -18,10 +18,12 @@ namespace KidsPc.Shell;
 public sealed class ChatToast : Window
 {
     private static ChatToast? _showing;
+    private readonly bool _stay;
     private readonly DispatcherTimer _hide = new() { Interval = TimeSpan.FromSeconds(8) };
 
     private ChatToast(FrameworkElement look, string heading, string text, Action onClick, bool stay)
     {
+        _stay = stay;
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
         Background = Brushes.Transparent;
@@ -60,6 +62,9 @@ public sealed class ChatToast : Window
             if (!stay) _hide.Start();
         };
     }
+
+    /// <summary>Takes down a card that waits for a click, once its message is gone (answered, or cleared on the home screen).</summary>
+    public static void CloseStaying() { if (_showing is { _stay: true } card) card.Close(); }
 
     /// <summary>Shows the card (replacing one that is still up) and plays a sound. With <paramref name="stay"/> it
     /// stays until clicked instead of going away after 8 seconds.</summary>
