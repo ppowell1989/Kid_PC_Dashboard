@@ -755,25 +755,22 @@ public sealed partial class GameDeployer(DeviceConfig cfg, GameLibrary library, 
     }
 
     private readonly HashSet<string> _antiCheatDone = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _antiCheatNoted = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Many Epic games (Fortnite, Fall Guys, Rocket League) use Easy Anti-Cheat, whose service needs an admin
     /// to install. The kid's account can't, so the game would ask for an admin password on its first start. The helper
     /// is SYSTEM, so it installs it once per game: EasyAntiCheat_EOS_Setup.exe install PRODUCTID, with the id from the
-    /// Settings.json beside it. GUESS at the arguments and file names. Best effort, in the background.</summary>
+    /// Settings.json beside it. The launcher also has to be told (<see cref="EpicSetup"/>), or it asks at every start.
+    /// Best effort, in the background.</summary>
     private void EnsureAntiCheat(Game g, EpicInstall rec)
     {
-        if (!_antiCheatDone.Add(rec.AppName)) return;
+        if (!_antiCheatDone.Add(rec.AppName)) { NoteAntiCheat(g, rec); return; }
         _ = Task.Run(async () =>
         {
             try
             {
-                var setup = Directory.EnumerateFiles(rec.Folder, "EasyAntiCheat_EOS_Setup.exe",
-                    new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, MaxRecursionDepth = 6 }).FirstOrDefault();
-                if (setup is null) return;
-                var settings = Path.Combine(Path.GetDirectoryName(setup)!, "Settings.json");
-                if (!File.Exists(settings)) return;
-                var id = Regex.Match(await File.ReadAllTextAsync(settings), "\"productid\"\\s*:\\s*\"([A-Za-z0-9]+)\"", RegexOptions.IgnoreCase).Groups[1].Value;
-                if (id == "") return;
+                if (EpicSetup.SetupIn(rec.Folder) is not { } setup || EpicSetup.IdFor(setup) is not { } id) return;
+                if (EpicSetup.Installed(id)) return;
                 using var p = Process.Start(new ProcessStartInfo(setup, $"install {id}") { UseShellExecute = false, CreateNoWindow = true })!;
                 await p.WaitForExitAsync().WaitAsync(TimeSpan.FromMinutes(3));
                 log.LogInformation("Easy Anti-Cheat for {Title}: exit {Code}", g.Title, p.ExitCode);
@@ -781,6 +778,19 @@ public sealed partial class GameDeployer(DeviceConfig cfg, GameLibrary library, 
             }
             catch (Exception ex) { log.LogWarning("Easy Anti-Cheat for {Title}: {Msg}", g.Title, ex.Message); }
         });
+    }
+
+    /// <summary>Tells the launcher the step is done, as soon as the launcher is closed.</summary>
+    private void NoteAntiCheat(Game g, EpicInstall rec)
+    {
+        if (_antiCheatNoted.Contains(rec.AppName) || EpicSetup.LauncherRunning()) return;
+        try
+        {
+            if (!EpicSetup.MarkDone(rec)) return;
+            _antiCheatNoted.Add(rec.AppName);
+            log.LogInformation("{Title}: the Epic launcher knows its setup is done", g.Title);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { log.LogDebug("{Title}'s Epic record: {Msg}", g.Title, ex.Message); }
     }
 
     private GameInstallStatus RemoveEpic(Game g, bool gameRunning)

@@ -24,7 +24,7 @@ namespace KidsPc.Helper;
 /// A game whose launcher always needs these rights (<see cref="AskForAdmin"/>) never brings the box up: its start is
 /// caught here, and the launcher is started again with the rights once a parent said yes.
 /// </summary>
-public sealed class AdminRequests(HttpClient http, DeviceConfig cfg, StateCache cache, EventQueue events, ILogger<AdminRequests> log) : BackgroundService
+public sealed class AdminRequests(HttpClient http, DeviceConfig cfg, StateCache cache, EventQueue events, ILogger<AdminRequests> log, GameLibrary? library = null) : BackgroundService
 {
     private sealed record Ask(string Exe, string Args, string Sha256, string Program);
     private sealed record Answer(int Id, string State);
@@ -102,7 +102,7 @@ public sealed class AdminRequests(HttpClient http, DeviceConfig cfg, StateCache 
                 if (outcome.StartsWith(Left, StringComparison.Ordinal))
                 {
                     outcome = "not started" + outcome[Left.Length..];
-                    Tell(1_000_000_000 + p.Id, "That game can't start right now: this PC can't reach the home server. Try again in a minute.");
+                    Tell(int.MaxValue - 1, "That game can't start right now: this PC can't reach the home server. Try again in a minute.");
                 }
                 lock (_seen) _seen.Add(new(DateTimeOffset.Now, PcHealth.CurrentGame, wish.Exe, outcome, []));
                 log.LogInformation("{Exe} needs an administrator: {Outcome}", wish.Exe, outcome);
@@ -136,9 +136,34 @@ public sealed class AdminRequests(HttpClient http, DeviceConfig cfg, StateCache 
             events.Add("tool_blocked", Path.GetFileNameWithoutExtension(wish.Exe) + " (as administrator)");
             return "closed: one of Windows' own tools";
         }
+        if (EpicAlreadyDone(wish) is { } game)
+        {
+            Close(box);
+            return game;
+        }
         return await DecideAsync(wish, ownGame: false, () => Close(box), ct);
     }
 
+    /// <summary>The Epic launcher wants to install Easy Anti-Cheat for a game that has it already. No parent has to decide
+    /// that, and their yes wouldn't help: the launcher only sees its own box closed. It is told that the step is done
+    /// (<see cref="EpicSetup"/>), for which it has to be closed; he opens the game again. Null: not that, so ask.</summary>
+    private string? EpicAlreadyDone(AdminWish wish)
+    {
+        if (library is null || !Path.GetFileName(wish.Exe).Equals(EpicSetup.SetupExe, StringComparison.OrdinalIgnoreCase)) return null;
+        try
+        {
+            if (EpicSetup.IdIn(wish.Args) is not { } id || !EpicSetup.Installed(id)) return null;
+            var rec = library.EpicInstalls().FirstOrDefault(e => wish.Exe.StartsWith(e.Folder + "\\", StringComparison.OrdinalIgnoreCase));
+            if (rec is null) return null;
+            foreach (var p in Process.GetProcessesByName("EpicGamesLauncher")) using (p) { p.Kill(entireProcessTree: true); p.WaitForExit(5000); }
+            if (!EpicSetup.MarkDone(rec)) return null;
+            Tell(EpicReady, "Your game is ready now. Open it again.");
+            return "closed: Easy Anti-Cheat was installed already, and the Epic launcher knows it now";
+        }
+        catch (Exception ex) { log.LogWarning("Epic's setup step: {Msg}", ex.Message); return null; }
+    }
+
+    private const int EpicReady = int.MaxValue;
     private const string Left = "left on the screen";
 
     private async Task<string> DecideAsync(AdminWish wish, bool ownGame, Action close, CancellationToken ct)
@@ -189,6 +214,7 @@ public sealed class AdminRequests(HttpClient http, DeviceConfig cfg, StateCache 
             Own[pid] = 0;
             _ownSince = DateTimeOffset.Now;
             _asks.TryRemove(id, out _);
+            Untell(id);   // "needs a grown-up's OK" is answered
             events.Add("admin_ran", ask.Program);
             log.LogInformation("started {Exe} as administrator (process {Pid})", ask.Exe, pid);
             return (true, "running");
@@ -230,8 +256,21 @@ public sealed class AdminRequests(HttpClient http, DeviceConfig cfg, StateCache 
         finally { CloseHandle(token); }
     }
 
-    /// <summary>Negative numbers: they must not clash with the parents' own messages, which are numbered by the hub.</summary>
-    private void Tell(int id, string text) => cache.AddMessage(new ParentMessage(-id, "This PC", text, DateTimeOffset.Now));
+    private readonly ConcurrentDictionary<int, int> _told = new();   // what a message is about (a request's number) -> the message's
+    private int _message = -Random.Shared.Next(1, 1_000_000_000);
+
+    /// <summary>One message per subject: a newer one takes the place of the older. Each has a number of its own, so it shows
+    /// even when he pressed OK on the last one. Negative: they must not clash with the parents' own messages, which are
+    /// numbered by the hub.</summary>
+    private void Tell(int subject, string text)
+    {
+        Untell(subject);
+        var id = Interlocked.Decrement(ref _message);
+        _told[subject] = id;
+        cache.AddMessage(new ParentMessage(id, "This PC", text, DateTimeOffset.Now));
+    }
+
+    private void Untell(int subject) { if (_told.TryRemove(subject, out var id)) cache.RemoveMessage(id); }
 
     private static string Hash(string file)
     {
