@@ -42,15 +42,15 @@ def test_unknown_game_id_is_ignored(parent):
     assert b["running"] == "Something" and b["game_title"] == "" and b["join_game"] is None
 
 
-def test_calls_between_the_kids_are_off_until_a_parent_turns_them_on(parent):
-    assert parent.get("/api/device/rules", headers=ADAM).json()["family_voice"] is False
-    assert parent.get("/api/device/family-voice-token", headers=ADAM).status_code == 403
-    # Saved by an older hub, where flipping any switch also wrote down "voice": on. That wasn't a choice.
-    parent.app.state.db.x("INSERT INTO kv(key,value) VALUES('family','{\"see\": true, \"join\": false, \"voice\": true}')")
-    assert parent.get("/api/parent/family").json()["settings"] == {"see": True, "join": False, "voice": False}
-    parent.put("/api/parent/family", json={"voice": True})
-    assert parent.get("/api/parent/family").json()["settings"] == {"see": True, "join": False, "voice": True}
+def test_calls_between_the_kids_are_on_until_a_parent_turns_them_off(parent):
     assert parent.get("/api/device/rules", headers=ADAM).json()["family_voice"] is True
+    assert parent.get("/api/device/family-voice-token", headers=ADAM).status_code == 200
+    # Saved while the default was off, where flipping any switch also wrote down "voice": off. That wasn't a choice.
+    parent.app.state.db.x("INSERT INTO kv(key,value) VALUES('family','{\"see\": true, \"join\": false, \"voice\": false, \"v\": 2}')")
+    assert parent.get("/api/parent/family").json()["settings"] == {"see": True, "join": False, "voice": True}
+    parent.put("/api/parent/family", json={"voice": False})
+    assert parent.get("/api/parent/family").json()["settings"] == {"see": True, "join": False, "voice": False}
+    assert parent.get("/api/device/rules", headers=ADAM).json()["family_voice"] is False
 
 
 def test_family_voice_token_and_presence(parent):
@@ -71,7 +71,7 @@ def test_parent_switches(parent):
     parent.post("/api/device/heartbeat", headers=ADAM, json={"running": "Brawlhalla", "active": True, "game_id": both})
     assert parent.get("/api/parent/family").json()["playing_together"]
 
-    assert parent.put("/api/parent/family", json={"join": False}).json() == {"see": True, "join": False, "voice": False}
+    assert parent.put("/api/parent/family", json={"join": False}).json() == {"see": True, "join": False, "voice": True}
     assert sibling(parent, ADAM)["join_game"] is None
 
     parent.put("/api/parent/family", json={"voice": True})
