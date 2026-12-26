@@ -218,10 +218,10 @@ def run(a) -> int:
     r = A.post("/api/device/chat/picture", json={"data": png(), "text": "my base", "conv": "kids"})
     check("Adam sends a screenshot", r.status_code in (200, 201), r.text[:200])
     r = B.get("/api/device/family-voice-token")
-    check("calls between the kids are off to start with", r.status_code == 403, r.text[:200])
-    P.put("/api/parent/family", json={"voice": True})
+    check("calls between the kids are on to start with", r.status_code == 200 and r.json().get("token"), r.text[:200])
+    P.put("/api/parent/family", json={"voice": False})
     r = B.get("/api/device/family-voice-token")
-    check("family voice token", r.status_code == 200 and r.json().get("token"), r.text[:200])
+    check("a parent can turn calls between the kids off", r.status_code == 403, r.text[:200])
 
     # Friends: invite link, voice join, friend chat, revoke -------------------------------------------------
     r = P.post("/api/parent/invites", json={"kid_id": "adam", "friend_name": "Sam"})
