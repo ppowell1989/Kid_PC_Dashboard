@@ -508,7 +508,7 @@ Invoke-RestMethod "$hub/api/parent/playtimes/adam" -Method Put -WebSession $s -C
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 $tourDir = Join-Path $env:LOCALAPPDATA "KidsPc"
 New-Item -ItemType Directory -Force $tourDir | Out-Null
-Remove-Item "$tourDir\tour.txt" -ErrorAction SilentlyContinue
+Set-Content "$tourDir\tour.txt" "seen before"   # or, from Dec 25 to Jan 1, the real tour opens as soon as the rehearsal closes
 Set-Content "$tourDir\tour-rehearsal.txt" ""
 function TourButton([string[]] $names) {
   $mine = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::ProcessIdProperty, $shell.Id)
@@ -534,7 +534,7 @@ if ($on) {
   Start-Sleep 7   # past the next refresh, so it would show if it opened again
   Check "Next leads through the whole tour and closes it for good" ($steps -ge 6 -and $steps -lt 20 -and $null -eq (TourButton "Show me around", "Next", "Go to my games")) "$steps presses"
 }
-Check "a rehearsal leaves Christmas morning alone" (-not (Test-Path "$tourDir\tour.txt") -and -not (Test-Path "$tourDir\tour-rehearsal.txt"))
+Check "a rehearsal leaves Christmas morning alone" ((Get-Content "$tourDir\tour.txt") -eq "seen before" -and -not (Test-Path "$tourDir\tour-rehearsal.txt"))
 
 Get-Process KidsPcShell -ErrorAction SilentlyContinue | Stop-Process -Force
 Stop-Process $helper -Force -ErrorAction SilentlyContinue
