@@ -19,7 +19,7 @@ for try in 1 2 3 4 5 6 7 8; do
     git fetch -q --depth 1 --filter=blob:none origin ci-screenshots
     parent=(-p "$(git rev-parse FETCH_HEAD)")
     git read-tree FETCH_HEAD
-    git rm -r -q --cached --ignore-unmatch -- "$slug"
+    git rm -r -f -q --cached --ignore-unmatch -- "$slug"
   fi
   git add -- "$slug"
   tree="$(git write-tree)"
