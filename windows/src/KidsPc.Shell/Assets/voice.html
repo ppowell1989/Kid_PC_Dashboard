@@ -80,7 +80,7 @@ const esc = (s) => String(s).replace(/[<>&"]/g, "");
 if (/^[a-z]+$/.test(p.get("theme") || "")) document.body.classList.add(p.get("theme"));   // the shell's current look
 const demo = p.get("url") === "demo";
 const family = p.get("room") === "family";   // the family room: brothers only, no invite links
-if (family) $("#hint").textContent = "This button only changes your own microphone. Only your family can join this room.";   // "KidsPcShell.exe --demo voice": a made-up room, for looking at the design
+if (family) $("#hint").textContent = "This button only changes your own microphone. You can call a friend while you talk, and they come into this call.";   // "KidsPcShell.exe --demo voice": a made-up room, for looking at the design
 
 // ---------------------------------------------------------------- calls. The shell (VoiceWindow.xaml.cs) says who is
 // being rung and when that ended; this page shows it, plays the tone, and asks for the window to close when it's over.
