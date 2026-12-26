@@ -6,6 +6,7 @@
 - allowed: programs or folders (full Windows paths) a parent let through anyway.
 - steam_store (closed by default): when False, the Steam store doesn't load on his PC. The Steam library, installs and
   approved games keep working; buying stays with the parents.
+- steam_store_until: the store is open until then, for accepting a Steam gift (gifts.py), and closes again by itself.
 - steam_community (open by default, Patrick 2026-12-22): Steam adds friends on its community pages, so with these closed
   the kids can't become Steam friends. False closes them, and with them public profiles and forums.
 
@@ -15,6 +16,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -25,7 +27,7 @@ from .security import current_parent
 
 router = APIRouter()
 
-DEFAULTS = {"app_control": True, "steam_store": False, "steam_community": True, "allowed": []}
+DEFAULTS = {"app_control": True, "steam_store": False, "steam_community": True, "steam_store_until": None, "allowed": []}
 MAX_ALLOWED = 100
 # A full Windows path to a program or folder: C:\..., at least one folder deep, no "..".
 _PATH = re.compile(r"^[A-Za-z]:\\(?:[^<>:\"/\\|?*\x00-\x1f]+\\?)+$")
@@ -41,9 +43,18 @@ def lockdown_for(db: DB, kid_id: str) -> dict:
             out["steam_store"] = bool(saved.get("steam_store", False))
             out["steam_community"] = bool(saved.get("steam_community", True))
             out["allowed"] = [p for p in saved.get("allowed", []) if isinstance(p, str)][:MAX_ALLOWED]
-        except (ValueError, AttributeError):
+            until = datetime.fromisoformat(saved["steam_store_until"]) if saved.get("steam_store_until") else None
+            if until and until > datetime.now(timezone.utc):
+                out["steam_store_until"] = until.isoformat()
+        except (ValueError, AttributeError, TypeError):
             pass
     return out
+
+
+def open_store_for(db: DB, kid_id: str, minutes: int) -> None:
+    """Open the Steam store on this kid's PCs for a while. Nothing has to run to close it: the time just passes."""
+    until = datetime.now(timezone.utc) + timedelta(minutes=minutes)
+    _save(db, kid_id, {**lockdown_for(db, kid_id), "steam_store_until": until.isoformat(timespec="seconds")})
 
 
 def _save(db: DB, kid_id: str, value: dict) -> dict:
@@ -102,6 +113,7 @@ def put_lockdown(kid_id: str, body: LockdownIn, parent: str = Depends(current_pa
         cur["app_control"] = body.app_control
     if body.steam_store is not None:
         cur["steam_store"] = body.steam_store
+        cur["steam_store_until"] = None   # closing it closes it now, also when a gift had it open for a while
     if body.steam_community is not None:
         cur["steam_community"] = body.steam_community
     return _save(db, kid.id, cur)

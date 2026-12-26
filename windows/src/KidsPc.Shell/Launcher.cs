@@ -117,6 +117,16 @@ public static class Launcher
                         Process.Start(new ProcessStartInfo(Steam, "-silent") { UseShellExecute = false })?.Dispose();
                     });
                     break;
+                case "steam_gift" when File.Exists(Steam):
+                    // A parent opened the store for a gift. Steam puts its gift window up when it starts, so start it anew, on his screen.
+                    _ = Task.Run(async () =>
+                    {
+                        Process.Start(new ProcessStartInfo(Steam, "-shutdown") { UseShellExecute = false })?.Dispose();
+                        for (var i = 0; i < 30 && Process.GetProcessesByName("steam").Length > 0; i++) await Task.Delay(1000);
+                        BringBack("steam");
+                        Process.Start(new ProcessStartInfo(Steam) { UseShellExecute = false })?.Dispose();
+                    });
+                    break;
                 case "steam_shutdown" when File.Exists(Steam):
                     // So a game a parent asked to remove can come off: Steam mustn't be holding its files.
                     Process.Start(new ProcessStartInfo(Steam, "-shutdown") { UseShellExecute = false })?.Dispose();

@@ -35,7 +35,7 @@ public sealed class SteamLock(EventQueue events, ILogger<SteamLock> log)
 
     public void Apply(Lockdown? lockdown)
     {
-        var closed = (Store: !(lockdown?.SteamStore ?? false), Community: !(lockdown?.SteamCommunity ?? false));
+        var closed = (Store: !(lockdown?.StoreOpenNow ?? false), Community: !(lockdown?.SteamCommunity ?? false));
         if (_applied == closed && DateTimeOffset.Now - _checkedAt < TimeSpan.FromMinutes(5)) return;
         try
         {

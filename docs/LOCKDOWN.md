@@ -43,6 +43,13 @@ The helper adds a marked block to `C:\Windows\System32\drivers\etc\hosts` pointi
 overlay) don't load. Sign-in, the library, downloads and approved games use other servers and keep working. Buying
 stays with the parents (the dashboard's Buy).
 
+**Steam gifts** (`SteamGifts.cs`, `hub/app/gifts.py`). A gift is accepted on a store page (`store.steampowered.com/gifts`),
+so with the store closed Steam's gift window came up empty (both PCs, 2026-12-25). Steam writes in its `webhelper.txt` log
+when it opens that window; the helper sees it and the parents get "Adam got a Steam gift" with Yes and No. Yes opens the
+store on that PC for 30 minutes (`steam_store_until`), and once no game is running the PC restarts Steam, which shows
+waiting gifts at every start. The whole store loads during that time. A no is quiet for 12 hours. The game itself still
+has to be approved on the dashboard, and allowed for him in Steam Family if Steam asks.
+
 **Steam friends and community** has its own switch and is **open** by default: Steam adds friends on
 `steamcommunity.com` (invite links on `s.team`), so with those closed the brothers couldn't become Steam friends.
 Open also means public profiles, groups and forums load, and strangers can send friend requests.

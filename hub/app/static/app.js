@@ -487,7 +487,7 @@ async function loadRequests() {
   const [reqs, games] = await Promise.all([api("/api/parent/requests"), api("/api/parent/games")]);
   state.shownSig = "";   // the next check takes the page as it is now
   $("#requests").innerHTML = reqs.length ? reqs.map((r) => {
-    const what = r.kind === "time" ? `${fmtMin(+r.detail) || esc(r.detail)} more time` : r.kind === "game" ? `Game: ${esc(r.detail)}` : r.kind === "admin" ? `Run ${esc(r.detail)} as administrator` : `Website: ${esc(r.detail)}`;
+    const what = r.kind === "time" ? `${fmtMin(+r.detail) || esc(r.detail)} more time` : r.kind === "game" ? `Game: ${esc(r.detail)}` : r.kind === "admin" ? `Run ${esc(r.detail)} as administrator` : r.kind === "gift" ? "Accept a Steam gift" : `Website: ${esc(r.detail)}`;
     const gamePick = r.kind === "game"
       ? `<select data-gamefor="${r.id}"><option value="">Choose the game…</option>
            <optgroup label="Already in the catalogue">${games.map((g) => `<option value="${g.id}">${esc(g.title)}</option>`).join("")}</optgroup>
@@ -512,6 +512,7 @@ async function loadRequests() {
     return `<div class="card req"><div class="who">${r.asked_by ? `${esc(r.asked_by)} asks for` : `${esc(kidName(r.kid_id))}${a ? "'s PC asks to" : " asks for"}`}<span class="muted">${esc(localTime(r.created_at))}</span></div><div class="what">${what}</div>
       ${paid}${admin}${r.note ? `<div class="note">"${esc(r.note)}"</div>` : ""}
       ${r.kind === "site" ? `<div class="muted">${r.asked_by ? `To fix something on ${esc(kidName(r.kid_id))}'s PC. ` : ""}Yes opens it for every kid. <a href="https://${esc(r.detail)}" target="_blank" rel="noopener noreferrer">Look at it first</a></div>` : ""}
+      ${r.kind === "gift" ? `<div class="muted">A gift is waiting in Steam. Yes opens the Steam store on ${esc(kidName(r.kid_id))}'s PC for 30 minutes so it can be accepted, then closes it again. Look in Steam for who sent it.</div>` : ""}
       ${gamePick}${give}
       <div class="actions even"><button class="ghost no" data-decide="${r.id}" data-ok="0">Decline</button>${actions}</div></div>`;
   }).join("") : "";
@@ -1023,8 +1024,9 @@ async function loadPcs() {
     const L = k.lockdown || { app_control: true, steam_store: false, steam_community: true, allowed: [] };
     const lockApps = pcRow(L.app_control ? "ok" : "bad", "Only installed programs can run", L.app_control ? "Anything else is stopped" : "Off: anything can run",
       switchBtn(L.app_control, "Only installed programs can run", `data-lockapps="${p.id}" data-on="${L.app_control ? 1 : 0}"`));
-    const lockStore = pcRow("ok", "Steam store", L.steam_store ? "Open" : "Closed",
-      switchBtn(L.steam_store, "Steam store", `data-lockstore="${p.id}" data-open="${L.steam_store ? 1 : 0}"`));
+    const giftUntil = L.steam_store_until ? new Date(L.steam_store_until).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
+    const lockStore = pcRow("ok", "Steam store", L.steam_store ? "Open" : giftUntil ? `Open until ${giftUntil}, for a gift` : "Closed",
+      switchBtn(L.steam_store || !!giftUntil, "Steam store", `data-lockstore="${p.id}" data-open="${L.steam_store || giftUntil ? 1 : 0}"`));
     const lockCommunity = pcRow("ok", "Steam friends and community", L.steam_community ? "Open" : "Closed",
       switchBtn(L.steam_community, "Steam friends and community", `data-lockcommunity="${p.id}" data-open="${L.steam_community ? 1 : 0}"`));
     const allowed = (L.allowed || []).map((a) => pcRow("ok", esc(a.split("\\").pop()), `Allowed by you: ${esc(a)}`,
@@ -1064,7 +1066,7 @@ async function loadPcs() {
       sysRows.length ? pcSec(`soft-${p.id}`, open, "Kids PC software", soft.tone === "bad" ? "bad" : "ok", soft.tone === "bad" ? "Update failed" : soft.now ? "Update ready" : newer ? "Update on its way" : "Up to date",
         `<p class="hint">Nothing to set up here: the hub installs these by itself and keeps them working.</p>
          <ul class="list">${sysRows.map((r) => r.html).join("")}${hasPc ? updates : ""}</ul>${newer ? `<p class="hint">${newer}</p>` : ""}`) : "",
-      hasPc ? pcSec(`lock-${p.id}`, open, "Lockdown", L.app_control ? "ok" : "bad", L.app_control ? (L.steam_store ? "On, Steam store open" : "On") : "Anything can run",
+      hasPc ? pcSec(`lock-${p.id}`, open, "Lockdown", L.app_control ? "ok" : "bad", L.app_control ? (L.steam_store || giftUntil ? "On, Steam store open" : "On") : "Anything can run",
         `<ul class="list">${lockApps}${lockStore}${lockCommunity}${allowed}</ul>`) : "",
       hasPc ? pcSec(`fix-${p.id}`, open, "Troubleshooting access", fx[p.id].on ? "needs" : "ok", fx[p.id].on ? "On" : "Off", fixBody(p, fx[p.id], fixKey)) : "",
       hwt ? pcSec(`hw-${p.id}`, open, "Hardware test", hwt.tone, hwt.status, hwt.body) : "",

@@ -7,7 +7,7 @@ STRAY = "C:\\Users\\adam\\Downloads\\Cool Game.exe"
 
 def test_lockdown_is_on_by_default_and_reaches_the_pc(parent):
     lock = parent.get("/api/device/rules", headers=ADAM).json()["lockdown"]
-    assert lock == {"app_control": True, "steam_store": False, "steam_community": True, "allowed": []}
+    assert lock == {"app_control": True, "steam_store": False, "steam_community": True, "steam_store_until": None, "allowed": []}
     adam = next(k for k in parent.get("/api/parent/overview").json()["kids"] if k["id"] == "adam")
     assert adam["lockdown"]["app_control"] is True
 
