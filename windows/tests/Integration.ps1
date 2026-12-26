@@ -503,13 +503,14 @@ try {
 
 # The Christmas tour, rehearsed on the real home screen: it opens, nothing skips it, and going through
 # it step by step leaves him on his own games.
+# From December 25 to January 1 the real tour opens by itself too, so it is marked as seen before the PC unlocks.
+$tourDir = Join-Path $env:LOCALAPPDATA "KidsPc"
+New-Item -ItemType Directory -Force $tourDir | Out-Null
+Set-Content "$tourDir\tour.txt" "seen before"
+Set-Content "$tourDir\tour-rehearsal.txt" ""
 Invoke-RestMethod "$hub/api/parent/playtimes/adam" -Method Put -WebSession $s -ContentType application/json `
   -Body '{"days":[0,1,2,3,4,5,6],"daily_minutes":1440,"bedtime":"","windows":[]}' | Out-Null
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-$tourDir = Join-Path $env:LOCALAPPDATA "KidsPc"
-New-Item -ItemType Directory -Force $tourDir | Out-Null
-Set-Content "$tourDir\tour.txt" "seen before"   # or, from Dec 25 to Jan 1, the real tour opens as soon as the rehearsal closes
-Set-Content "$tourDir\tour-rehearsal.txt" ""
 function TourButton([string[]] $names) {
   $mine = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::ProcessIdProperty, $shell.Id)
   foreach ($w in [System.Windows.Automation.AutomationElement]::RootElement.FindAll("Children", $mine)) {

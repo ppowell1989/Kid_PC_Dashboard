@@ -279,7 +279,7 @@ async function loadFamilySwitches() {
     <h2>Playing together</h2>
     ${sw("see", "See each other", "Each PC shows what the others are playing.")}
     ${sw("join", "Join each other's games", "One tap starts the same game, only if it's approved for both.")}
-    ${sw("voice", "Calls between the kids", "Adds a Talk button for each other. Handy when their PCs are in different rooms. Turning it off ends a call.")}
+    ${sw("voice", "Calls between the kids", "Adds a Talk button for each other, to talk over their headsets while they play. Turning it off ends a call.")}
   </div>`;
   document.querySelectorAll("[data-family]").forEach((c) => (c.onchange = async () => {
     try { await api("/api/parent/family", { method: "PUT", body: { [c.dataset.family]: c.checked } }); } catch (err) { c.checked = !c.checked; oops(err); }
