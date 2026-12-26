@@ -900,6 +900,7 @@ def device_voice_token(call: int = 0, kid: Kid = Depends(current_device), db: DB
     room = calls.room_for(db, kid, call) if call else calls.kid_room(kid.id)
     if room == FAMILY_ROOM and not family_settings(db)["voice"]:
         raise HTTPException(403, "Family voice is turned off. Ask Mom or Dad.")
+    calls.check_kid_fits(db, settings, kid, room)
     return {"url": settings.livekit.url, "room": room, "token": livekit_token(settings, f"kid-{kid.id}", kid.name, room)}
 
 
@@ -982,7 +983,9 @@ def now_doing(db: DB, settings: Settings, kid: Kid, s: dict | None, online: bool
             out["text"] = f"On {v['domain'].removeprefix('www.')}"
             out["detail"] = (v["title"] or "")[:120]
     room = (s["voice"] or "") if not locked else ""
-    if room == "family":
+    if room and (who := calls.people_with(db, settings, kid)):
+        out["voice"] = f"In a call with {', '.join(who)}"
+    elif room == "family":
         others = [k.name for k in settings.kids if k.id != kid.id and presence(db, settings, k)["voice"] == "family"]
         out["voice"] = "In family voice" + (f" with {', '.join(others)}" if others else "")
     elif room == "friends":
@@ -1041,7 +1044,7 @@ def parent_family(parent: str = Depends(current_parent), db: DB = Depends(get_db
         k["in_family_voice"] = k.pop("voice") == "family"
     games = [k["game_id"] for k in kids if k["game_id"]]
     together = len(games) > 1 and len(set(games)) == 1
-    return {"settings": family_settings(db), "kids": kids, "playing_together": together,
+    return {"settings": family_settings(db), "kids": kids, "playing_together": together, "calls": calls.going_on(db, settings),
             "voice_count": sum(k["in_family_voice"] for k in kids)}
 
 
@@ -2474,9 +2477,8 @@ def parent_revoke_invite(code: str, parent: str = Depends(current_parent), db: D
     inv = db.one("SELECT * FROM invites WHERE code=?", (code,))
     if not inv:
         raise HTTPException(404)
-    rooms = [calls.kid_room(i["kid_id"]) for i in friends.of_person(db, inv["person"]) if i["kid_id"]]
     friends.revoke(db, inv["person"])
-    _kick(settings, friends.identity(inv["person"]), rooms)
+    _kick(settings, friends.identity(inv["person"]), calls.rooms(settings))
     return {}
 
 
@@ -2489,7 +2491,7 @@ def parent_invite_kids(code: str, body: InviteKids, parent: str = Depends(curren
     for k in body.kid_ids:
         kid_or_404(settings, k)
     gone = friends.set_kids(db, inv["person"], list(dict.fromkeys(body.kid_ids)))
-    _kick(settings, friends.identity(inv["person"]), [calls.kid_room(k) for k in gone])
+    _kick(settings, friends.identity(inv["person"]), list({r for k in gone for r in (calls.kid_room(k), calls.room_of_kid(k)) if r}))
     return {"kid_ids": [i["kid_id"] for i in friends.of_person(db, inv["person"])]}
 
 
@@ -2515,7 +2517,7 @@ def voice_join(code: str, kid: str = "", db: DB = Depends(get_db), settings: Set
     if (inv.get("kind") or "friend") == "relative":
         raise HTTPException(403, "Calls aren't on for family member links yet. Messages work below.")
     who = kid_or_404(settings, inv["kid_id"])
-    room = calls.kid_room(who.id)
+    room = calls.friend_room(db, settings, inv["person"], who)
     db.x("INSERT INTO events(kid_id,kind,detail,at) VALUES(?,?,?,?)",
          (who.id, "friend_joined_voice", inv["friend_name"], rules.local_now(settings.timezone).isoformat(timespec="seconds")))
     # Identity is tied to the invite, so revoking it lets the hub kick that friend (see voice/README).
