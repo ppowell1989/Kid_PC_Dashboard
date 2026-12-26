@@ -147,7 +147,8 @@ $steamLogs = "${env:ProgramFiles(x86)}\Steam\logs"
 New-Item -ItemType Directory -Force $steamLogs | Out-Null
 "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] CreatingView 1 browser:65536 popup:196610 url:https://store.steampowered.com/gifts" | Add-Content "$steamLogs\webhelper.txt"
 $gift = $null
-for ($i = 0; $i -lt 12; $i++) { $gift = Invoke-RestMethod "$hub/api/parent/requests" -WebSession $s | ForEach-Object { $_ } | Where-Object { $_.kind -eq "gift" } | Select-Object -First 1; if ($gift) { break }; Start-Sleep 5 }
+for ($i = 0; $i -lt 12; $i++) { try { $gift = Invoke-RestMethod "$hub/api/parent/requests" -WebSession $s | ForEach-Object { $_ } | Where-Object { $_.kind -eq "gift" } | Select-Object -First 1 } catch { Write-Host "asked again: $($_.Exception.Message)" }   # the helper is still changing network settings: a connection can drop
+  if ($gift) { break }; Start-Sleep 5 }
 Check "a waiting Steam gift asks the parents" ([bool]$gift)
 if ($gift) {
   Invoke-RestMethod "$hub/api/parent/requests/$($gift.id)" -Method Post -WebSession $s -ContentType application/json -Body '{"approve":true}' | Out-Null
