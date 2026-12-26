@@ -26,7 +26,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, BeforeValidator, Field
 
-from . import adguard, adminask, calls, chat, fix, friends, lockdown, media, push, remote, consoles, discover, gamesearch, gmailapi, mailcodes, skylight, installs, purchases, retention, rules, steamlink, updates, xbox
+from . import adguard, adminask, calls, chat, fix, friends, gifts, lockdown, media, push, remote, consoles, discover, gamesearch, gmailapi, mailcodes, skylight, installs, purchases, retention, rules, steamlink, updates, xbox
 from .config import Kid, Settings, get_settings
 from .db import DB
 from .security import (SESSION_COOKIE, SESSION_SECONDS, current_device, current_extension, current_parent, livekit_admin_token, livekit_token,
@@ -839,6 +839,9 @@ def device_events(events: list[Event], kid: Kid = Depends(current_device), db: D
                 db.x("INSERT INTO visits(kid_id,source,domain,title,blocked,at) VALUES(?,'chrome',?,?,1,?)",
                      (kid.id, host, host, _hub_time(e.at, settings.timezone)))
             continue
+        if e.kind == "steam_gift":     # Steam wants to show him a gift, and the store it is accepted on is closed
+            gifts.ask(db, kid.id)
+            continue
         if e.kind in SAME_AS_LAST_SKIPPED:
             last = db.one("SELECT detail FROM events WHERE kid_id=? AND kind=? ORDER BY at DESC, id DESC LIMIT 1", (kid.id, e.kind))
             if last and last["detail"] == e.detail:
@@ -1232,6 +1235,8 @@ async def parent_decide(rid: int, d: Decision, parent: str = Depends(current_par
             approve(db, kid.id, d.game_id)
         elif r["kind"] == "admin":
             adminask.approve(db, kid.id, rid, d.always, parent)
+        elif r["kind"] == "gift":
+            lockdown.open_store_for(db, kid.id, gifts.OPEN_MINUTES)
     db.x("UPDATE requests SET state=?, decided_by=?, decided_at=datetime('now'), reason=? WHERE id=?",
          ("approved" if d.approve else "declined", parent, d.reason.strip(), rid))
     if r["kind"] == "site" and d.approve:
@@ -1254,6 +1259,9 @@ async def parent_decide(rid: int, d: Decision, parent: str = Depends(current_par
             text = f"Yes! {what} can run now. If your game closed, open it again in a minute.{note}"
     else:
         text = f"Not this time: {what}.{kept}{note}"
+    if r["kind"] == "gift":
+        text = (f"Yes! Steam opens your gift when you're not in a game. You have {gifts.OPEN_MINUTES} minutes to accept it.{note}" if d.approve
+                else f"Not now: your Steam gift stays waiting in Steam.{note}")
     db.x("INSERT INTO commands(kid_id,kind,arg,created_by) VALUES(?,?,?,?)", (kid.id, "message", text[:300], parent))
     return db.one("SELECT * FROM requests WHERE id=?", (rid,))
 

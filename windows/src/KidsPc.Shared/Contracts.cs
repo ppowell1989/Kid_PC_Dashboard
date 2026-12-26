@@ -94,7 +94,12 @@ public sealed record Lockdown(
     [property: JsonPropertyName("app_control")] bool AppControl = true,
     List<string>? Allowed = null,
     [property: JsonPropertyName("steam_store")] bool SteamStore = false,
-    [property: JsonPropertyName("steam_community")] bool SteamCommunity = false);
+    [property: JsonPropertyName("steam_community")] bool SteamCommunity = false,
+    // The store is open until then, so a gift can be accepted (SteamGifts.cs), and closed again after it.
+    [property: JsonPropertyName("steam_store_until")] DateTimeOffset? SteamStoreUntil = null)
+{
+    [JsonIgnore] public bool StoreOpenNow => SteamStore || SteamStoreUntil > DateTimeOffset.Now;
+}
 
 /// <summary>How the helper keeps drivers current. NvidiaPin "" = newest WHQL driver that has been out a week.</summary>
 public sealed record DriverRules(bool Auto = true, [property: JsonPropertyName("nvidia_pin")] string NvidiaPin = "");
@@ -120,6 +125,7 @@ public sealed record InstallItem([property: JsonPropertyName("game_id")] int Gam
 /// epic_install (Arg = Epic app name: opens the Epic launcher's Install box for it), epic_start (opens it to be signed in),
 /// minecraft_start (opens the Minecraft Launcher, to be signed in or to press Play there), minecraft_bedrock_store (opens
 /// Minecraft for Windows' page in the Microsoft Store, to press Install),
+/// steam_gift (restarts Steam on his screen: it shows waiting gifts when it starts),
 /// steam_signin and battlenet_signin (a parent's Sign in button: the app in the foreground).
 /// The shell carries out each Id once.</summary>
 public sealed record Nudge(string Id, string Kind, string Arg = "");

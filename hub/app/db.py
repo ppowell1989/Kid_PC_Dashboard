@@ -44,7 +44,7 @@ CREATE TABLE IF NOT EXISTS status (        -- last heartbeat per kid
 CREATE TABLE IF NOT EXISTS requests (
     id          INTEGER PRIMARY KEY,
     kid_id      TEXT NOT NULL,
-    kind        TEXT NOT NULL CHECK (kind IN ('game','time','site','admin')),
+    kind        TEXT NOT NULL CHECK (kind IN ('game','time','site','admin','gift')),
     detail      TEXT NOT NULL,          -- game title / minutes / domain
     note        TEXT DEFAULT '',
     state       TEXT NOT NULL DEFAULT 'pending' CHECK (state IN ('pending','approved','declined')),
@@ -442,6 +442,7 @@ class DB:
         ("commands", "'hwtest_stop','desktop')", "'hwtest_stop','desktop','curseforge')"),
         ("commands", "'desktop','curseforge')", "'desktop','curseforge','run_admin')"),
         ("requests", "'game','time','site')", "'game','time','site','admin')"),
+        ("requests", "'time','site','admin')", "'time','site','admin','gift')"),
     ]
 
     def _widen_launchers(self) -> None:

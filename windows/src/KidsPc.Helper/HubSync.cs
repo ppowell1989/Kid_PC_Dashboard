@@ -98,7 +98,7 @@ public sealed class StateCache
 }
 
 /// <summary>Every PollSeconds: report what is running, pull rules, enforce them.</summary>
-public sealed class HubSync(HttpClient http, DeviceConfig cfg, StateCache cache, GameLibrary library, Enforcer enforcer, ChromePolicy chrome, AppInstaller apps, EventQueue events, CommandRunner commands, Updater updater, NetworkFilter dns, GameDeployer deployer, KidLockdown lockdown, AppControl appControl, SteamLock steamLock, TimeZoneSync clock, GamePrograms gamePrograms, AskForAdmin askForAdmin, GameFirewall gameFirewall, SteamRuntimes steamRuntimes, AddOns addons, ILogger<HubSync> log)
+public sealed class HubSync(HttpClient http, DeviceConfig cfg, StateCache cache, GameLibrary library, Enforcer enforcer, ChromePolicy chrome, AppInstaller apps, EventQueue events, CommandRunner commands, Updater updater, NetworkFilter dns, GameDeployer deployer, KidLockdown lockdown, AppControl appControl, SteamLock steamLock, SteamGifts steamGifts, TimeZoneSync clock, GamePrograms gamePrograms, AskForAdmin askForAdmin, GameFirewall gameFirewall, SteamRuntimes steamRuntimes, AddOns addons, ILogger<HubSync> log)
     : BackgroundService
 {
     // Play the hub never heard about, because it couldn't be reached (network cable out, Wi-Fi off, hub down).
@@ -209,6 +209,7 @@ public sealed class HubSync(HttpClient http, DeviceConfig cfg, StateCache cache,
             {
                 appControl.Apply(rulesNow);
                 steamLock.Apply(rulesNow.Lockdown);
+                steamGifts.Tick(rulesNow.Lockdown, kidHere, storeGame);
             }
             var minutesStale = (int)(DateTimeOffset.Now - cache.FetchedAt).TotalMinutes;
             var locked = rulesNow is null

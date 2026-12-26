@@ -142,6 +142,22 @@ Check "Windows' own writable folders refused" ($denied -contains "$env:SystemRoo
 Check "Steam store closed in the hosts file" ((Get-Content $hostsFile -Raw) -match "0\.0\.0\.0 store\.steampowered\.com")
 Check "Steam community open, so friends can be added" (-not ((Get-Content $hostsFile -Raw) -match "steamcommunity"))
 
+# A Steam gift: Steam's log says it opened its gift window, a parent says yes, and the store opens for a while.
+$steamLogs = "${env:ProgramFiles(x86)}\Steam\logs"
+New-Item -ItemType Directory -Force $steamLogs | Out-Null
+"[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] CreatingView 1 browser:65536 popup:196610 url:https://store.steampowered.com/gifts" | Add-Content "$steamLogs\webhelper.txt"
+$gift = $null
+for ($i = 0; $i -lt 12; $i++) { $gift = Invoke-RestMethod "$hub/api/parent/requests" -WebSession $s | ForEach-Object { $_ } | Where-Object { $_.kind -eq "gift" } | Select-Object -First 1; if ($gift) { break }; Start-Sleep 5 }
+Check "a waiting Steam gift asks the parents" ([bool]$gift)
+if ($gift) {
+  Invoke-RestMethod "$hub/api/parent/requests/$($gift.id)" -Method Post -WebSession $s -ContentType application/json -Body '{"approve":true}' | Out-Null
+  for ($i = 0; $i -lt 12; $i++) { if (-not ((Get-Content $hostsFile -Raw) -match "store\.steampowered")) { break }; Start-Sleep 5 }
+  Check "a yes opens the Steam store" (-not ((Get-Content $hostsFile -Raw) -match "store\.steampowered"))
+  Invoke-RestMethod "$hub/api/parent/kids/$KidUser/lockdown" -Method Put -WebSession $s -ContentType application/json -Body '{"steam_store":false}' | Out-Null
+  for ($i = 0; $i -lt 12; $i++) { if ((Get-Content $hostsFile -Raw) -match "store\.steampowered") { break }; Start-Sleep 5 }
+  Check "the Steam store closes again" ((Get-Content $hostsFile -Raw) -match "store\.steampowered")
+}
+
 # What a real kid would try: a program copied somewhere he can write, started as him. Windows must refuse it,
 # while a program from Windows' own folder still starts.
 $stray = "C:\Users\Public\kidspc-stray.exe"
