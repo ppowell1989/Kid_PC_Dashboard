@@ -9,8 +9,8 @@ namespace KidsPc.Shell;
 /// <summary>
 /// The "Friends and family" row at the top of the home screen, and the one place to reach anybody: his brother with what
 /// he is playing and a one-tap Join, each friend with Message and Call, and Mom and Dad (the family chat). "All chats"
-/// next to the heading opens the chat panel, group chats included. The boys sit next to each other, so a brother has no
-/// Talk button unless a parent turns calls between the kids on.
+/// next to the heading opens the chat panel, group chats included. A brother has a
+/// Talk button too, unless a parent turns calls between the kids off.
 /// The row never wraps: friends who don't fit are behind a last card that opens the whole list.
 /// Colours and shapes come from the theme by resource name, so the row follows whichever look is picked.
 /// </summary>
