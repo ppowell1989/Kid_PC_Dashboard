@@ -91,7 +91,7 @@ discord_oauth:                    # only used when friend_verification = discord
 # fetch it from the hub (the PCs never talk to GitHub). The repo is private, so this needs a
 # fine-grained GitHub token with read-only "Contents" access to this one repo.
 # A downloaded build installs at the PC's next restart or sign-in. On the dashboard a parent can
-# press "Install now", or set one PC (a test PC, say) to take every build the moment it arrives.
+# press "Install now", or set one PC (a test PC, say) to take every build once no game or call has been open for five minutes.
 # The dashboard also says when a newer build is still being made, by comparing the release with
 # the newest change on `branch`.
 updates:

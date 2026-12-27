@@ -32,6 +32,7 @@ public partial class MainWindow : Window
         Closed += (_, _) => _voice?.Close();   // the voice window has no owner any more, so it would outlive the shell
         Theme.Changed += OnThemeChanged;
         Launcher.MayStart = MayStart;
+        Launcher.Starting += async () => { try { await _helper.GetAsync<object>(new PipeRequest("game_start")); } catch { /* only holds an update back */ } };
         Launcher.Failed += (what, ex) => Dispatcher.Invoke(() => CouldNotStart(what, ex));
     }
 

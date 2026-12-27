@@ -36,9 +36,13 @@ public static class Launcher
     /// <summary>False while his time is up and he is only finishing a game: nothing else starts (null = Chrome or a store).</summary>
     public static Func<int?, bool> MayStart { get; set; } = _ => true;
 
+    /// <summary>He pressed a game or a store. The helper is told, so an update doesn't go in while it is still starting.</summary>
+    public static event Action? Starting;
+
     public static bool LaunchGame(Game g)
     {
         if (!MayStart(g.Id)) return false;
+        Starting?.Invoke();
         if (g.Launcher is "steam" or "battlenet" or "epic" or "minecraft") KidOpenedStoreAt = DateTimeOffset.Now;
         return Try(g.Title, () => StartGame(g));
     }
@@ -233,6 +237,7 @@ public static class Launcher
     public static bool OpenStore(string store, string name)
     {
         if (!MayStart(null)) return false;
+        Starting?.Invoke();
         KidOpenedStoreAt = DateTimeOffset.Now;
         return Try(name, () =>
         {

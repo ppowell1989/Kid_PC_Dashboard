@@ -90,12 +90,18 @@ public sealed class PipeServer(HttpClient http, DeviceConfig cfg, StateCache cac
                 var r = await http.PostAsJsonAsync("/api/device/requests", new { kind = req.Kind, detail = req.Detail, note = req.Note ?? "", @ref = req.Ref ?? "" }, ct);
                 return r.IsSuccessStatusCode ? Ok(new { sent = true }) : new(false, "The hub did not accept the request.");
 
+            case "game_start":   // he pressed a game or a store: it can take a minute before any of its programs shows
+                cache.Quiet.Busy();
+                return Ok(new { });
+
             case "voice_token":   // Detail = the call it is for (its room), or nothing for his own room
+                cache.Quiet.Busy();
                 if (cache.Snapshot([]).Locked) return new(false, "Voice chat is off while the PC is locked.");
                 return await HubJson<VoiceToken>(await http.GetAsync($"/api/device/voice-token?call={(long.TryParse(req.Detail, out var forCall) ? forCall : 0)}", ct), ct);
 
             // Calls that ring (the hub keeps who is ringing whom).
-            case "calls":   // Detail = the voice room he is in right now, if any
+            case "calls":   // Detail = the voice room he is in right now, if any (asked every 2 seconds)
+                if (!string.IsNullOrEmpty(req.Detail)) cache.Quiet.Busy();
                 return await HubJson<CallNews>(await http.GetAsync($"/api/device/calls?room={Uri.EscapeDataString(req.Detail ?? "")}", ct), ct);
 
             case "call":   // Detail = a friend's chat id, or kid:<id> for a brother
