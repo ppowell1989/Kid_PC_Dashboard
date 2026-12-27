@@ -24,6 +24,7 @@ public sealed class TimeWarningCard : Window
 
     private TimeWarningCard(FrameworkElement look, string title, string text, string? button, Action? act, TimeSpan stay)
     {
+        Title = "Time warning";   // never shown; TimeCard.ps1 finds the card by it
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
         Background = Brushes.Transparent;
