@@ -33,8 +33,12 @@ public static class Launcher
     /// his to see for a while after that, so <see cref="StrayWindows"/> leaves them alone.</summary>
     public static DateTimeOffset KidOpenedStoreAt { get; private set; } = DateTimeOffset.MinValue;
 
+    /// <summary>False while his time is up and he is only finishing a game: nothing else starts (null = Chrome or a store).</summary>
+    public static Func<int?, bool> MayStart { get; set; } = _ => true;
+
     public static bool LaunchGame(Game g)
     {
+        if (!MayStart(g.Id)) return false;
         if (g.Launcher is "steam" or "battlenet" or "epic" or "minecraft") KidOpenedStoreAt = DateTimeOffset.Now;
         return Try(g.Title, () => StartGame(g));
     }
@@ -77,14 +81,14 @@ public static class Launcher
         }
     }
 
-    public static bool LaunchChrome() => Try("Chrome", () =>
+    public static bool LaunchChrome() => MayStart(null) && Try("Chrome", () =>
     {
         if (App.DemoScene is not null) return;
         Process.Start(new ProcessStartInfo(Chrome, "--start-maximized") { UseShellExecute = false });
     });
 
     /// <summary>A link from chat, in Chrome. Only web addresses; Chrome's own rules decide whether the site opens.</summary>
-    public static bool OpenLink(string link) => Try("Chrome", () =>
+    public static bool OpenLink(string link) => MayStart(null) && Try("Chrome", () =>
     {
         if (App.DemoScene is not null) return;
         var url = link.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? "https://" + link : link;
@@ -228,6 +232,7 @@ public static class Launcher
     /// windows are not tidied away (see <see cref="StrayWindows"/>).</summary>
     public static bool OpenStore(string store, string name)
     {
+        if (!MayStart(null)) return false;
         KidOpenedStoreAt = DateTimeOffset.Now;
         return Try(name, () =>
         {

@@ -133,6 +133,12 @@ public sealed class PipeServer(HttpClient http, DeviceConfig cfg, StateCache cac
                 return res;
             }
 
+            case "finish_game":   // "Finish my game" on the time warning: the game he is in stays open until he leaves it
+                if (cache.Rules is not { FinishMinutes: > 0 } fin || !(fin.Time.Warn || cache.GraceUntil is not null)) return new(false, "You can ask Mom or Dad for more time.");
+                if (!cache.InGame) return new(false, "This is for when you're in a game.");
+                cache.Finishing = true;   // HubSync's next look (a few seconds) takes it from here
+                return Ok(new { });
+
             case "game_discover":   // "Get more games" shelves to browse; the hub applies the parent's rating cap
                 return Ok(await http.GetFromJsonAsync<Discover>("/api/device/games/discover", Json.Options, ct) ?? new Discover("", []));
 

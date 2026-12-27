@@ -68,6 +68,7 @@
       <Border x:Name="WarningBanner" DockPanel.Dock="Top" Background="{DynamicResource WarnSoft}" BorderBrush="{DynamicResource WarnLine}" BorderThickness="2" CornerRadius="{DynamicResource RCard}"
               Padding="22,14" Margin="0,0,0,16" Visibility="Collapsed">
         <DockPanel>
+          <Button x:Name="FinishButton" DockPanel.Dock="Right" Style="{DynamicResource Pill}" Margin="14,0,0,0" Content="Finish my game" Click="PressFinish" Visibility="Collapsed"/>
           <TextBlock DockPanel.Dock="Left" Text="&#xE916;" FontFamily="{DynamicResource Icons}" FontSize="26" Foreground="{DynamicResource WarnText}" VerticalAlignment="Center" Margin="0,0,16,0"/>
           <TextBlock x:Name="WarningText" Foreground="{DynamicResource WarnText}" FontSize="22" FontFamily="{DynamicResource Display}" TextWrapping="Wrap" VerticalAlignment="Center"/>
         </DockPanel>

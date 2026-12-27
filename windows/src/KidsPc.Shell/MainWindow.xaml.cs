@@ -13,7 +13,6 @@ public partial class MainWindow : Window
     private readonly IHelper _helper = App.DemoScene is null ? new PipeHelper() : new DemoHelper(App.DemoScene);
     private readonly DispatcherTimer _poll = new() { Interval = TimeSpan.FromSeconds(5) };
     private ShellState? _state;
-    private bool _warnedToday;
     private VoiceWindow? _voice;
     private readonly HashSet<int> _dismissed = [];
     private int? _shownMessage;    // null: none yet. The PC's own messages have negative numbers
@@ -32,6 +31,7 @@ public partial class MainWindow : Window
         HomeScroll.SizeChanged += (_, _) => { if (_state?.Rules is { } r) BuildFamily(r); };   // how many people fit in the row
         Closed += (_, _) => _voice?.Close();   // the voice window has no owner any more, so it would outlive the shell
         Theme.Changed += OnThemeChanged;
+        Launcher.MayStart = MayStart;
         Launcher.Failed += (what, ex) => Dispatcher.Invoke(() => CouldNotStart(what, ex));
     }
 
@@ -111,14 +111,7 @@ public partial class MainWindow : Window
         if (!_state.HubReachable) StatusLine.Text = "Can't reach the home server. Your time is still counting down.";
         else if (DateTimeOffset.Now > _statusHold) StatusLine.Text = "";
 
-        if (t.Warn)
-        {
-            WarningText.Text = $"{t.MinutesLeft} minute{(t.MinutesLeft == 1 ? "" : "s")} left. Time to find a place to save.";
-            WarningBanner.Visibility = Visibility.Visible;
-            if (!_warnedToday) { _warnedToday = true; BringToFront(); }   // pull the shell in front of the game once so the warning is seen
-        }
-        if (!t.Warn) { WarningBanner.Visibility = Visibility.Collapsed; if (t.MinutesLeft > rules.WarningMinutes) _warnedToday = false; }
-        ShowGrace();
+        ShowTimeWarning(rules);
 
         var msg = _state.Messages?.LastOrDefault(m => !_dismissed.Contains(m.Id));
         if (msg is not null)
@@ -184,23 +177,6 @@ public partial class MainWindow : Window
         BuildCatalogue(rules);
         TellOpenedSites(rules);
         MaybeStartTour(rules);
-    }
-
-    private DateTimeOffset? _graceTold;
-
-    /// <summary>Time ran out mid-game and the game has a few minutes to finish: say so on the banner, on the bar,
-    /// and once in a corner card over the game (which doesn't take the keyboard from it).</summary>
-    private void ShowGrace()
-    {
-        if (_state?.GraceUntil is not { } until || _state.Locked) return;
-        var words = $"Time's up! Finish your match or save. The game closes at {until.LocalDateTime:h:mm tt}.";
-        WarningText.Text = words;
-        WarningBanner.Visibility = Visibility.Visible;
-        var left = Math.Max(0, (int)Math.Ceiling((until - DateTimeOffset.Now).TotalMinutes));
-        _bar?.SetTime($"Finish up: {left}m", "FuelEmpty", raw: true);
-        if (_graceTold == until) return;
-        _graceTold = until;
-        ChatToast.Show(this, "Time's up", words, () => { }, stay: false);
     }
 
     /// <summary>"at 3:30 PM", "tomorrow at 3:30 PM" or "on Saturday at 9:00 AM", from the hub's next_play.</summary>

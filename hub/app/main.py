@@ -411,6 +411,7 @@ class Heartbeat(BaseModel):
     # Minutes played while the PC couldn't reach the hub (cable out, Wi-Fi off, hub down). The helper keeps
     # count and sends them with the first heartbeat that gets through, so going offline isn't free time.
     offline_minutes: int = Field(default=0, ge=0, le=24 * 60)
+    finishing: bool = False      # his time is up and the game he was in may go on so he can finish the match
     games: dict[int, GameInstallState] = Field(default_factory=dict)   # approved games by catalogue id: where each stands on this PC
     disk_free_gb: float | None = Field(default=None, ge=0)              # free space on the drive games go to
     computer: clipped(64) = ""                                          # Windows' computer name, for the kid's PC page
@@ -514,6 +515,7 @@ def device_rules(kid: Kid = Depends(current_device), db: DB = Depends(get_db), s
         "family_voice": family_settings(db)["voice"],
         "timezone": settings.timezone,   # the PC's clock follows the hub, which decides "today" and bedtime
         "grace_minutes": settings.grace_minutes,   # a few minutes to finish the match when time runs out mid-game
+        "finish_minutes": settings.finish_minutes,   # how long "Finish my game" can keep his game open after that
         "drivers": drivers_for(db, kid.id),   # NVIDIA and Windows Update drivers kept current by the helper
         # Skylight chore points he can spend on extra time (None when Skylight isn't linked for him)
         "points": skylight.offer(db, kid.id, rules.day_key(rules.local_now(settings.timezone)), st.lock_reason, st.minutes_to_stop),
@@ -529,7 +531,9 @@ def device_heartbeat(hb: Heartbeat, kid: Kid = Depends(current_device), db: DB =
     now = rules.local_now(settings.timezone)
     prev = db.one("SELECT counted_at FROM status WHERE kid_id=?", (kid.id,))
     counted_at = prev["counted_at"] if prev else 0
-    if hb.active and now_ts - counted_at >= HEARTBEAT_COUNT_SECONDS:
+    # Finishing a match after his time ran out isn't counted, or the next minutes a parent gives him would go to it.
+    finishing = hb.finishing and today_state(db, settings, kid, now).locked
+    if hb.active and not finishing and now_ts - counted_at >= HEARTBEAT_COUNT_SECONDS:
         db.x("""INSERT INTO usage(kid_id,day,minutes) VALUES(?,?,1)
                 ON CONFLICT(kid_id,day) DO UPDATE SET minutes = minutes + 1""", (kid.id, rules.day_key(now)))
         counted_at = now_ts
@@ -583,10 +587,10 @@ def device_heartbeat(hb: Heartbeat, kid: Kid = Depends(current_device), db: DB =
         track_session(db, kid.id, "play", hb.running[:80], now)
     if hb.voice and not st.locked:
         track_session(db, kid.id, "voice", hb.voice, now)
-    db.x("""INSERT INTO status(kid_id,seen_at,running,counted_at,locked,game_id,voice) VALUES(?,?,?,?,?,?,?)
+    db.x("""INSERT INTO status(kid_id,seen_at,running,counted_at,locked,game_id,voice,finishing) VALUES(?,?,?,?,?,?,?,?)
             ON CONFLICT(kid_id) DO UPDATE SET seen_at=excluded.seen_at, running=excluded.running,
-            counted_at=excluded.counted_at, locked=excluded.locked, game_id=excluded.game_id, voice=excluded.voice""",
-         (kid.id, now.isoformat(), hb.running, counted_at, int(st.locked), game_id, hb.voice if not st.locked else ""))
+            counted_at=excluded.counted_at, locked=excluded.locked, game_id=excluded.game_id, voice=excluded.voice, finishing=excluded.finishing""",
+         (kid.id, now.isoformat(), hb.running, counted_at, int(st.locked), game_id, hb.voice if not st.locked else "", int(finishing)))
     return {"time": st.__dict__}
 
 
@@ -959,7 +963,9 @@ def now_doing(db: DB, settings: Settings, kid: Kid, s: dict | None, online: bool
             out["detail"] = f"Last on {day}{seen.strftime('%-I:%M %p')}"
         return out
     running = (s["running"] or "").strip()
-    if locked:
+    finishing = locked and bool(s["finishing"]) and bool(running)
+    out["finishing"] = finishing   # his time is up; the match he was in may end first
+    if locked and not finishing:
         out.update(kind="locked", text="Locked", detail={"time": "Out of time for today", "bedtime": "Bedtime", "paused": "Paused by a parent",
                                                          "outside_hours": "Not play time"}.get(lock_reason, ""))
     elif running and running != "Chrome":
