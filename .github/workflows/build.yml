@@ -168,20 +168,7 @@ jobs:
         shell: bash
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          slug="${GITHUB_REF_NAME//\//-}-controller"
-          url="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          for try in 1 2 3; do
-            rm -rf pub && git init -q pub && cd pub
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            if git fetch -q --depth 1 "$url" ci-screenshots; then git checkout -q -b ci-screenshots FETCH_HEAD; else git checkout -q --orphan ci-screenshots; fi
-            rm -rf "$slug" && mkdir -p "$slug" && cp -r ../controller-shots/. "$slug/"
-            git add -A
-            git commit -q -m "Controller screenshots: ${GITHUB_REF_NAME} @ ${GITHUB_SHA::7}" || { echo "No change"; exit 0; }
-            if git push -q "$url" ci-screenshots; then exit 0; fi
-            cd .. && sleep $((try * 5))
-          done
-          exit 1
+          bash .github/publish-shots.sh controller-shots "${GITHUB_REF_NAME//\//-}-controller" "Controller screenshots: ${GITHUB_REF_NAME} @ ${GITHUB_SHA::7}"
 
   screenshots:
     # Real Windows screenshots of every shell screen (demo data), so the design is checked on actual pixels.
@@ -211,20 +198,7 @@ jobs:
         shell: bash
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          slug="${GITHUB_REF_NAME//\//-}"
-          url="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          for try in 1 2 3; do
-            rm -rf pub && git init -q pub && cd pub
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            if git fetch -q --depth 1 "$url" ci-screenshots; then git checkout -q -b ci-screenshots FETCH_HEAD; else git checkout -q --orphan ci-screenshots; fi
-            rm -rf "$slug" && mkdir -p "$slug" && cp ../shots/* "$slug/"
-            git add -A
-            git commit -q -m "Shell screenshots: ${GITHUB_REF_NAME} @ ${GITHUB_SHA::7}" || { echo "No change"; exit 0; }
-            if git push -q "$url" ci-screenshots; then exit 0; fi
-            cd .. && sleep $((try * 5))
-          done
-          exit 1
+          bash .github/publish-shots.sh shots "${GITHUB_REF_NAME//\//-}" "Shell screenshots: ${GITHUB_REF_NAME} @ ${GITHUB_SHA::7}"
 
   art-audit:
     # Every game's cover art, checked on the real internet: curated games (idea shelves, Battle.net, Epic) must
@@ -248,20 +222,7 @@ jobs:
         shell: bash
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          slug="${GITHUB_REF_NAME//\//-}-art"
-          url="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          for try in 1 2 3; do
-            rm -rf pub && git init -q pub && cd pub
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            if git fetch -q --depth 1 "$url" ci-screenshots; then git checkout -q -b ci-screenshots FETCH_HEAD; else git checkout -q --orphan ci-screenshots; fi
-            rm -rf "$slug" && mkdir -p "$slug" && cp -r ../art-audit/. "$slug/"
-            git add -A
-            git commit -q -m "Art audit: ${GITHUB_REF_NAME} @ ${GITHUB_SHA::7}" || { echo "No change"; exit 0; }
-            if git push -q "$url" ci-screenshots; then exit 0; fi
-            cd .. && sleep $((try * 5))
-          done
-          exit 1
+          bash .github/publish-shots.sh art-audit "${GITHUB_REF_NAME//\//-}-art" "Art audit: ${GITHUB_REF_NAME} @ ${GITHUB_SHA::7}"
 
   hub-image:
     runs-on: ubuntu-latest

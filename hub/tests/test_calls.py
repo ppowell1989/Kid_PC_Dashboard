@@ -289,3 +289,104 @@ def test_page_files_are_reachable_from_outside(parent):
         assert parent.get(path, headers=out).status_code == 200, path
     assert f"/join/{code}/app.webmanifest" in parent.get(f"/join/{code}").text
     assert parent.get("/api/device/calls", headers={**out, **ADAM}).status_code == 403
+
+
+# ------------------------------------------------------------------ one call that people are added to
+
+def brothers_talking(parent):
+    news(parent, BARRETT)
+    c = parent.post("/api/device/call", headers=ADAM, json={"to": "kid:barrett"}).json()
+    parent.post(f"/api/device/call/{c['id']}/answer", headers=BARRETT)
+    news(parent, room="family-room")
+    news(parent, BARRETT, room="family-room")
+
+
+def test_a_kid_calls_a_friend_into_the_brothers_call(parent):
+    code = invite(parent, "adam", "barrett")
+    brothers_talking(parent)
+    c = parent.post("/api/device/call", headers=ADAM, json={"to": chat.friend_conv(code)}).json()
+    assert c["state"] == "ringing" and c["room"] == "family-room"
+    assert parent.get(f"/api/device/voice-token?call={c['id']}", headers=ADAM).json()["room"] == "family-room"   # Adam stays where he is
+    assert parent.post(f"/join/{code}/call/{c['id']}/answer").json()["kid"] == "adam"
+    assert parent.post(f"/api/voice/join/{code}?kid=adam").json()["room"] == "family-room"
+    live(parent, code, room="adam")
+    for who in (ADAM, BARRETT):
+        assert news(parent, who, room="family-room")["friends"][0]["state"] == "talking"
+    # Barrett drops out and comes back with one press, either way.
+    news(parent, BARRETT)
+    f = news(parent, BARRETT)["friends"][0]
+    assert f["state"] == "talking" and f["with"] == "Adam"
+    for to in (f["id"], "kid:adam"):
+        c = parent.post("/api/device/call", headers=BARRETT, json={"to": to}).json()
+        assert c["state"] == "answered" and c["room"] == "family-room"
+
+
+def test_a_friend_who_calls_rings_before_hearing_the_brothers(parent):
+    code = invite(parent, "adam", "barrett")
+    brothers_talking(parent)
+    assert live(parent, code)["kids"][0]["talking"] is False
+    c = parent.post(f"/join/{code}/call", json={"kid": "adam"}).json()
+    assert c["state"] == "ringing" and c["wait"]
+    live(parent, code, room="adam")   # an older page says it is in already
+    assert parent.post(f"/api/voice/join/{code}?kid=adam").status_code == 409
+    assert news(parent, room="family-room")["friends"][0]["state"] == "here"
+    assert parent.post(f"/api/device/call/{c['id']}/answer", headers=ADAM).json()["room"] == "family-room"
+    assert parent.post(f"/api/voice/join/{code}?kid=adam").json()["room"] == "family-room"
+
+
+def test_a_friend_and_a_kid_who_dont_know_each_other_never_share_a_call(parent):
+    sam = invite(parent, "adam", name="Sam")
+    brothers_talking(parent)
+    r = parent.post("/api/device/call", headers=ADAM, json={"to": chat.friend_conv(sam)})
+    assert r.status_code == 403 and "Sam isn't on Barrett's list" in r.json()["detail"]
+    assert parent.post(f"/join/{sam}/call", json={"kid": "adam"}).json()["state"] == "off"
+    # Adam alone with Sam: Barrett can't be rung into it, and can't walk in.
+    news(parent, BARRETT)
+    news(parent, room="room-adam")
+    live(parent, sam, room="adam")
+    for who, to in ((ADAM, "kid:barrett"), (BARRETT, "kid:adam")):
+        r = parent.post("/api/device/call", headers=who, json={"to": to})
+        assert r.status_code == 403 and "Sam isn't on Barrett's list" in r.json()["detail"]
+
+
+def test_someone_who_came_in_while_it_rang_still_counts(parent):
+    sam = invite(parent, "adam", name="Sam")
+    news(parent, room="room-adam")
+    news(parent, BARRETT)
+    c = parent.post("/api/device/call", headers=ADAM, json={"to": "kid:barrett"}).json()
+    assert c["room"] == "room-adam"
+    live(parent, sam, room="adam")
+    parent.post(f"/api/device/call/{c['id']}/answer", headers=BARRETT)
+    assert parent.get(f"/api/device/voice-token?call={c['id']}", headers=BARRETT).status_code == 403
+
+
+def test_a_parent_joins_the_call(parent, client):
+    code = invite(parent, "adam", "barrett")
+    assert parent.get("/api/parent/family").json()["calls"] == []
+    assert parent.post("/api/parent/call", json={"kid": "adam"}).status_code == 404
+    brothers_talking(parent)
+    c = parent.post(f"/join/{code}/call", json={"kid": "adam"}).json()
+    parent.post(f"/api/device/call/{c['id']}/answer", headers=ADAM)
+    live(parent, code, room="adam")
+    assert parent.get("/api/parent/family").json()["calls"] == [{"kid": "adam", "names": ["Adam", "Barrett", "Michael"]}]
+    link = parent.post("/api/parent/call", json={"kid": "adam"}).json()["link"]
+    assert link.startswith("http://hub/join/parent/")
+    path = link.removeprefix("http://hub")
+    parent.cookies.clear()   # the page is on another address, where nobody is signed in
+    assert "kids' call" in parent.get(path).text
+    import jwt
+    claims = jwt.decode(parent.post(f"{path}/token").json()["token"], options={"verify_signature": False})
+    assert claims["name"] == "Patrick" and claims["video"]["room"] == "family-room"
+    assert parent.post("/join/parent/nope/token").status_code == 404
+    assert parent.post("/api/parent/call", json={"kid": "adam"}).status_code == 401
+    calls._passes[path.rsplit("/", 1)[1]]["until"] = 0
+    assert parent.post(f"{path}/token").status_code == 404
+
+
+def test_revoking_a_friend_takes_them_out_of_any_call(parent, monkeypatch):
+    from app import main
+    out = []
+    monkeypatch.setattr(main, "_kick", lambda settings, identity, rooms: out.append(rooms))
+    code = invite(parent, "adam", "barrett")
+    parent.delete(f"/api/parent/invites/{code}")
+    assert set(out[0]) == {"family-room", "room-adam", "room-barrett"}
