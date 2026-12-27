@@ -100,6 +100,12 @@ public sealed class TimeWarningCard : Window
         SourceInitialized += (_, _) =>
         {
             var h = new WindowInteropHelper(this).Handle;
+            HwndSource.FromHwnd(h)?.AddHook((IntPtr _, int msg, IntPtr _, IntPtr _, ref bool handled) =>
+            {
+                if (msg != WM_MOUSEACTIVATE) return IntPtr.Zero;
+                handled = true;
+                return MA_NOACTIVATE;
+            });
             SetWindowLongPtr(h, GWL_EXSTYLE, GetWindowLongPtr(h, GWL_EXSTYLE) | (nint)(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW));   // a click leaves the game in front
         };
         // Some full-screen games put themselves on top of everything again: stay above them while the card is up.
@@ -135,7 +141,8 @@ public sealed class TimeWarningCard : Window
 
     public new static void Hide() => _showing?.Close();
 
-    private const int GWL_EXSTYLE = -20, WM_HOTKEY = 0x312;
+    private const int GWL_EXSTYLE = -20, WM_HOTKEY = 0x312, WM_MOUSEACTIVATE = 0x21;
+    private static readonly IntPtr MA_NOACTIVATE = new(3);
     private const long WS_EX_NOACTIVATE = 0x8000000, WS_EX_TOOLWINDOW = 0x80;
     private const uint MOD_NOREPEAT = 0x4000, VK_F9 = 0x78;
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern nint GetWindowLongPtr(IntPtr h, int i);     // the shell is 64-bit only

@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Interop;
 using KidsPc.Shared;
 
 namespace KidsPc.Shell;
@@ -74,10 +75,13 @@ public partial class MainWindow
         if (!answered) ShowTimeCard(title, text, CanFinish ? left : finishing ? Glance : CardStays);   // with the button it stays until he answers
     }
 
+    /// <summary>Not IsActive: a click on a card makes that true for a moment although the game never left the front.</summary>
+    private bool HomeInFront => OpenWindows.Foreground() == new WindowInteropHelper(this).Handle;
+
     /// <summary>The card over whatever he is in. On the home screen the banner already says it.</summary>
     private void ShowTimeCard(string title, string text, TimeSpan stay)
     {
-        if (IsActive && App.DemoScene?.StartsWith("time-") != true) return;
+        if (HomeInFront && App.DemoScene?.StartsWith("time-") != true) return;
         var offer = CanFinish;
         if (offer) text += " In a match? Click Finish my game or press F9, and it stays open until you're done.";
         TimeWarningCard.Show(this, title, text, offer ? "Finish my game" : null, offer ? () => _ = FinishGameAsync() : null, stay);
@@ -105,7 +109,7 @@ public partial class MainWindow
         }
         StatusLine.Text = $"{title}. {text}";
         _statusHold = DateTimeOffset.Now.AddSeconds(10);
-        if (!IsActive) TimeWarningCard.Show(this, title, text, null, null, ok ? TimeSpan.FromSeconds(3) : Glance, good: ok);
+        if (!HomeInFront) TimeWarningCard.Show(this, title, text, null, null, ok ? TimeSpan.FromSeconds(3) : Glance, good: ok);
         await RefreshAsync();
     }
 
