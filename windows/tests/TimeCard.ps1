@@ -18,7 +18,7 @@ Add-Type -Namespace Card -Name Win -MemberDefinition @'
 '@
 $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 function Wait([double] $s) { $end = (Get-Date).AddSeconds($s); while ((Get-Date) -lt $end) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 20 } }
-function Card { [Card.Win]::FindWindow($null, "Time warning") }
+function Card { [Card.Win]::FindWindow([NullString]::Value, "Time warning") }
 $fail = 0
 foreach ($how in "click", "click with the mouse pulled away", "F9") {
   $p = Start-Process $exe -ArgumentList "--demo", "time-up" -PassThru
