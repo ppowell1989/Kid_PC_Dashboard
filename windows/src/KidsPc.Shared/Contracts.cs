@@ -74,6 +74,9 @@ public sealed record Rules(
     PointsOffer? Points = null,
     // Minutes a game keeps going after his time runs out mid-game, to finish the match or save (0: off).
     [property: JsonPropertyName("grace_minutes")] int GraceMinutes = 0,
+    // "Finish my game" on the time warning keeps the game he is in open after his time runs out, until he leaves it or
+    // this many minutes have gone by (0: no such button). See Overtime.cs.
+    [property: JsonPropertyName("finish_minutes")] int FinishMinutes = 0,
     // A parent switched on troubleshooting access: the helper asks the hub for jobs (Troubleshooter.cs).
     bool Fix = false,
     // Games a parent asked to take off this PC (they stay approved). Retry is the round, as for installs.
@@ -163,7 +166,10 @@ public sealed record ShellState(Rules? Rules, List<int> InstalledGameIds, bool L
     Dictionary<int, int>? InstallPercent = null,   // game id -> how far its download is, for the bar on its tile (only when known)
     List<string>? SignInNeeded = null,            // stores (steam, battlenet, epic, minecraft) waiting for someone at the PC (sign in, or press Install): their windows stay on screen
     // Time ran out while he was in a game: it keeps going until this moment so he can finish (see Rules.GraceMinutes).
-    DateTimeOffset? GraceUntil = null);
+    DateTimeOffset? GraceUntil = null,
+    bool InGame = false,                          // one of his games is running
+    bool Finishing = false,                       // he pressed "Finish my game": GraceUntil is then the far end of it
+    List<int>? GraceGames = null);                // the games that may go on until GraceUntil; nothing else starts
 
 /// <summary>Reply to an install request: either the helper did it, or the shell should open a launcher URI.</summary>
 public sealed record InstallResult(string Action, string? Uri, string Message, string? Args = null);

@@ -207,6 +207,7 @@ public partial class MainWindow
         Collect(scope, found);
         if (scope == LockOverlay) Collect(LockChat, found);
         if (scope == Root && _bar is { IsVisible: true }) Collect(_bar, found);
+        if (TimeWarningCard.Up is { } time) Collect(time, found);
         if (CallCard.Up is { } call) Collect(call, found);   // "Max is calling" floats over all of it
         return found;
     }

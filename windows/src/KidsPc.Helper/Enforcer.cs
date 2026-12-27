@@ -11,7 +11,8 @@ public sealed class Enforcer(EventQueue events, AppControl apps, DefaultApps def
     private readonly HashSet<int> _logged = [];
     private readonly Dictionary<string, DateTimeOffset> _toolTold = new(StringComparer.OrdinalIgnoreCase);   // one report per tool per 10 minutes
 
-    public void Enforce(bool locked, Activity activity)
+    /// <param name="finishing">His time is up but these games may go on for now (Overtime.cs); null otherwise.</param>
+    public void Enforce(bool locked, Activity activity, IReadOnlyList<int>? finishing = null)
     {
         defaults.Locked = locked;
         foreach (var p in activity.Processes)
@@ -23,6 +24,7 @@ public sealed class Enforcer(EventQueue events, AppControl apps, DefaultApps def
                 continue;
             }
             var reason = locked ? "time is up"
+                : finishing is not null && (p.Kind == "chrome" || p.Approved is { } g && !finishing.Contains(g.Id)) ? "time is up"
                 : p.Kind is "steam" or "battlenet" or "epic" or "minecraft" && p.Approved is null ? "game not approved"
                 : p.Kind == "browser" ? "only Chrome is allowed"
                 : p.Kind == "tool" && !DesktopMode.AllowsTool(p.Path) ? "not for the kid's account"

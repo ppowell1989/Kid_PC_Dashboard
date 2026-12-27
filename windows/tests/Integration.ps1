@@ -480,6 +480,26 @@ Check "Edge catcher is watching" ("$catcher" -match "Edge catcher on") "$catcher
 $assoc = (Get-ItemProperty "HKLM:\SOFTWARE\Policies\Microsoft\Windows\System" -ErrorAction SilentlyContinue).DefaultAssociationsConfiguration
 Check "default-apps policy file set" ("$assoc" -like "*default-apps.xml" -and (Test-Path "$assoc")) "$assoc"
 
+# His time runs out in a game: it goes on a few minutes, or until he leaves it once he pressed "Finish my game".
+$t0 = [DateTimeOffset]::Now
+function Overtime($asked, $steps) {   # steps: minutes since the start, locked, why, games running. Returns the end in minutes ("-" = closed).
+  $o = New-Object KidsPc.Shared.Overtime
+  ($steps | ForEach-Object { $u = $o.Tick($_[1], $_[2], [int[]] $_[3], $asked, 3, 45, $t0.AddMinutes($_[0])); if ($null -eq $u) { "-" } else { [math]::Round(($u - $t0).TotalMinutes) } }) -join " "
+}
+$on = @(0, $false, "", @(7))
+$r = Overtime $false @($on, @(1, $true, "time", @(7)), @(3.9, $true, "time", @(7)), @(4.1, $true, "time", @(7)), @(5, $true, "time", @(7)))
+Check "no press: the game goes on for the grace minutes" ($r -eq "- 4 4 - -") $r
+$r = Overtime $true @($on, @(1, $true, "time", @(7)), @(30, $true, "bedtime", @(7)), @(45.9, $true, "time", @(7)), @(46.1, $true, "time", @(7)))
+Check "Finish my game: it goes on, bedtime or not, up to the limit" ($r -eq "- 46 46 46 -") $r
+$r = Overtime $true @($on, @(1, $true, "time", @(7)), @(20, $true, "time", @(7)), @(20.5, $true, "time", @()), @(20.9, $true, "time", @(7)), @(22, $true, "time", @(8)), @(23, $true, "time", @(7)))
+Check "it ends when he leaves the game, not when it blinks, and another game doesn't count" ($r -eq "- 46 46 46 46 - -") $r
+$r = Overtime $true @($on, @(1, $true, "time", @(7)), @(2, $true, "paused", @(7)), @(3, $true, "time", @(7)))
+Check "a parent's pause stops it at once" ($r -eq "- 46 - -") $r
+$r = Overtime $true @($on, @(1, $true, "bedtime", @()), @(2, $true, "bedtime", @(7)))
+Check "not in a game when time runs out: nothing to finish" ($r -eq "- - -") $r
+$fg = Pipe @{ op = "finish_game" }
+Check "Finish my game is refused with time left" ($fg.ok -eq $false) ($fg | ConvertTo-Json)
+
 # Lock: a parent sets every day to 0 minutes in Playtimes (the hub's DB owns the rules, not config.yaml).
 Invoke-RestMethod "$hub/api/parent/playtimes/adam" -Method Put -WebSession $s -ContentType application/json `
   -Body '{"days":[0,1,2,3,4,5,6],"daily_minutes":0,"bedtime":"23:59","windows":[]}' | Out-Null

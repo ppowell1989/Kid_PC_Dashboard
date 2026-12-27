@@ -21,7 +21,7 @@ internal sealed class PipeHelper : IHelper
 /// <summary>
 /// Stand-in helper for "KidsPcShell.exe --demo &lt;scene&gt;": canned data, no hub, no helper, nothing launches.
 /// Used by windows\tests\Screenshots.ps1 so every screen of the design can be looked at on real Windows pixels.
-/// Scenes: home, catalogue, ask (with "Use my points"), ask-short (not enough points), chat, chat-friend, chat-group, chat-ask-group, voice, calling (his own call ringing), friends (more than fit in the row, and the whole list), new-message (somebody wrote), call (a friend is calling), family, warning, lock, themes, power, site-ask, site-open, tour (the Christmas splash), tour-&lt;step&gt; (see MainWindow.Tour.cs), tour-plain. Add "--theme &lt;id&gt;" to see one in another look.
+/// Scenes: home, time-card, time-up and time-finish (the time warnings that float over a game), catalogue, ask (with "Use my points"), ask-short (not enough points), chat, chat-friend, chat-group, chat-ask-group, voice, calling (his own call ringing), friends (more than fit in the row, and the whole list), new-message (somebody wrote), call (a friend is calling), family, warning, lock, themes, power, site-ask, site-open, tour (the Christmas splash), tour-&lt;step&gt; (see MainWindow.Tour.cs), tour-plain. Add "--theme &lt;id&gt;" to see one in another look.
 /// </summary>
 internal sealed class DemoHelper(string scene) : IHelper
 {
@@ -42,6 +42,7 @@ internal sealed class DemoHelper(string scene) : IHelper
     /// <summary>Scenes "art" and "art-catalogue": the hub's real game art for every Battle.net and Epic game, from the
     /// JSON file in KIDSPC_DEMO_ART (hub/tests/art_demo.py writes it), so CI shows each picture on real Windows tiles.</summary>
     private int _asks;
+    private readonly DateTimeOffset _graceEnds = DateTimeOffset.Now.AddMinutes(scene == "time-finish" ? 45 : 3);   // "time-up": his game may go on until then
     private sealed record DemoArt(List<Game> Games, Discover Discover);
     private readonly DemoArt? _art = scene.StartsWith("art") && Environment.GetEnvironmentVariable("KIDSPC_DEMO_ART") is { Length: > 0 } f && File.Exists(f)
         ? System.Text.Json.JsonSerializer.Deserialize<DemoArt>(File.ReadAllText(f), Json.Options) : null;
@@ -96,7 +97,8 @@ internal sealed class DemoHelper(string scene) : IHelper
         var time = scene switch
         {
             "lock" or "lock-ask" => new TimeState(90, 0, 90, 0, 150, true, "time", false),
-            "warning" => new TimeState(90, 15, 97, 8, 150, false, "", true),
+            "warning" or "time-card" => new TimeState(90, 15, 97, 8, 150, false, "", true),
+            "time-up" or "time-finish" => new TimeState(90, 0, 90, 0, 150, true, "time", false),
             _ => new TimeState(90, 0, 28, 62, 150, false, "", false),
         };
         // Home screen order follows play: Stardew today, Brawlhalla yesterday, Portal 2 last week, Terraria new.
@@ -117,13 +119,15 @@ internal sealed class DemoHelper(string scene) : IHelper
                 GameTitle: "Brawlhalla", JoinGame: games[0], AskRef: "")],
             FamilyVoice: scene == "family",   // a parent turned calls between the kids on
             Points: scene == "ask-short" ? new PointsOffer(42, 10, 15, true, "", 30, Held: 86)
-                : new PointsOffer(128, 10, 15, true, "", 30));   // Skylight chore points he can spend on time (and games)
+                : new PointsOffer(128, 10, 15, true, "", 30),   // Skylight chore points he can spend on time (and games)
+            FinishMinutes: 45);
         var messages = scene == "warning" ? new List<ParentMessage> { new(1, "Mom", "Dinner in 10 minutes!", DateTimeOffset.Now) } : null;
         // Two games a parent approved, installing by themselves (the catalogue shows how far along).
         if (_art is not null) return new ShellState(rules, games.Select(g => g.Id).ToList(), time.Locked, true, DateTimeOffset.Now, null);
-        return new ShellState(rules, [1, 2, 3, 4], time.Locked, true, DateTimeOffset.Now, messages,
+        return new ShellState(rules, [1, 2, 3, 4], time.Locked && !scene.StartsWith("time-"), true, DateTimeOffset.Now, messages,
             Installing: new Dictionary<int, string> { [5] = "Downloading 45%", [6] = "Waiting for Steam" },
-            InstallPercent: new Dictionary<int, int> { [5] = 45 });
+            InstallPercent: new Dictionary<int, int> { [5] = 45 },
+            GraceUntil: scene is "time-up" or "time-finish" ? _graceEnds : null, InGame: true, Finishing: scene == "time-finish", GraceGames: [1]);
     }
 
     /// <summary>"Get more games" shelves, as the hub sends them: his brother's games, then ideas up to E10+.</summary>

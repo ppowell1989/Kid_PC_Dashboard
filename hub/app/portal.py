@@ -196,6 +196,7 @@ EVENT_WORDS: dict[str, tuple[str, str]] = {
     "web_filter": ("installs", "Web filter set: {d}"),
     "stopped_time_up": ("time", "Time ran out, so {d} was closed"),
     "offline_play": ("time", "{d}"),
+    "finish_game": ("time", "{k} finished a game: {d}"),
     "points_spent": ("time", "{k}: {d}"),
     "points_returned": ("parents", "{d}"),
     "fix_on": ("parents", "{d} turned on troubleshooting access to {k}'s PC"),

@@ -193,7 +193,7 @@ function fmtMin(m) { return m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 
 function kidCard(k, link = true) {
   const t = k.time, total = t.allowance + t.granted, left = total ? Math.max(0, Math.min(100, (t.minutes_left / total) * 100)) : 0;
   const reason = { time: "Out of time", bedtime: "Bedtime", paused: "Paused by you", outside_hours: "Not play time" }[t.lock_reason] || t.lock_reason;
-  const lock = t.locked ? `<span class="tagline bad">${esc(reason)}</span> ` : "";
+  const lock = t.locked ? `<span class="tagline bad">${esc((k.now || {}).finishing ? "Finishing a game" : reason)}</span> ` : "";
   const facts = [`Played ${fmtMin(t.used)} of ${fmtMin(total)}`, t.next_play ? `next play time ${esc(nextPlay(t.next_play))}` : ""].filter(Boolean).join(" · ");
   const head = `${avatar(k, k.online ? "" : "off")}
       <span class="kidname">${link ? `<b>${esc(k.name)}</b><span class="status">${lock || nowLine(k)}</span>` : `<span class="status">${lock}<b>${esc((k.now || {}).text || (k.online ? "On the home screen" : "Offline"))}</b></span><span class="muted">${facts}</span>`}</span>

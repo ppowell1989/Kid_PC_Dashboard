@@ -89,9 +89,12 @@ class Consoles(BaseModel):
 
 class Settings(BaseModel):
     timezone: str = "America/New_York"
-    # When his time runs out in the middle of a game, the game keeps going this many more minutes so he can finish
-    # the match or save. 0 turns it off. Bedtime and a parent's pause never wait.
+    # When his time runs out (or bedtime comes) in the middle of a game, the game keeps going this many more minutes so
+    # he can save. 0 turns it off. A parent's pause never waits.
     grace_minutes: int = Field(default=3, ge=0, le=10)
+    # If he presses "Finish my game" on the time warning, the game he is in stays open until he leaves it instead, so a
+    # match is never cut off. This is the longest that can last after his time ran out. 0 takes the button away.
+    finish_minutes: int = Field(default=45, ge=0, le=120)
     parents: list[Parent] = Field(default_factory=list)
     kids: list[Kid] = Field(default_factory=list)
     decisions: Decisions = Decisions()
