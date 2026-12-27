@@ -532,8 +532,11 @@ def device_heartbeat(hb: Heartbeat, kid: Kid = Depends(current_device), db: DB =
     prev = db.one("SELECT counted_at FROM status WHERE kid_id=?", (kid.id,))
     counted_at = prev["counted_at"] if prev else 0
     # Finishing a match after his time ran out isn't counted, or the next minutes a parent gives him would go to it.
-    finishing = hb.finishing and today_state(db, settings, kid, now).locked
-    if hb.active and not finishing and now_ts - counted_at >= HEARTBEAT_COUNT_SECONDS:
+    # A parent's pause leaves his games open under the lock screen; those minutes aren't play either.
+    before = today_state(db, settings, kid, now)
+    paused = before.lock_reason == "paused"
+    finishing = hb.finishing and before.locked and not paused
+    if hb.active and not finishing and not paused and now_ts - counted_at >= HEARTBEAT_COUNT_SECONDS:
         db.x("""INSERT INTO usage(kid_id,day,minutes) VALUES(?,?,1)
                 ON CONFLICT(kid_id,day) DO UPDATE SET minutes = minutes + 1""", (kid.id, rules.day_key(now)))
         counted_at = now_ts
@@ -573,7 +576,7 @@ def device_heartbeat(hb: Heartbeat, kid: Kid = Depends(current_device), db: DB =
              (f"disk_free_gb:{kid.id}", f"{hb.disk_free_gb:.1f}"))
     st = today_state(db, settings, kid, now)
     game_id = hb.game_id if hb.game_id is not None and db.one("SELECT 1 FROM games WHERE id=?", (hb.game_id,)) else None
-    if game_id is not None:
+    if game_id is not None and not paused:
         # Per-game play: when he last played it (home screen order, "Played yesterday") and his minutes in it.
         counted = int(hb.active and counted_at == now_ts)
         db.x("""INSERT INTO game_play(kid_id,game_id,minutes,last_at) VALUES(?,?,?,?)
@@ -583,7 +586,7 @@ def device_heartbeat(hb: Heartbeat, kid: Kid = Depends(current_device), db: DB =
         db.x("""INSERT INTO devices(kid_id,computer,first_seen,last_seen) VALUES(?,?,?,?)
                 ON CONFLICT(kid_id,computer) DO UPDATE SET last_seen=excluded.last_seen""",
              (kid.id, hb.computer.strip(), now.isoformat(timespec="seconds"), now.isoformat(timespec="seconds")))
-    if hb.running and hb.active:
+    if hb.running and hb.active and not paused:
         track_session(db, kid.id, "play", hb.running[:80], now)
     if hb.voice and not st.locked:
         track_session(db, kid.id, "voice", hb.voice, now)

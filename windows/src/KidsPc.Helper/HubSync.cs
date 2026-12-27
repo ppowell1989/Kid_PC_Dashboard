@@ -149,6 +149,7 @@ public sealed class HubSync(HttpClient http, DeviceConfig cfg, StateCache cache,
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
         var lastLoop = DateTimeOffset.UtcNow;
+        var paused = false;   // a parent's pause, as of the last look
         cache.LoadSaved();   // today's time left survives a restart while the home server is down
         while (!ct.IsCancellationRequested)
         {
@@ -208,7 +209,7 @@ public sealed class HubSync(HttpClient http, DeviceConfig cfg, StateCache cache,
             {
                 cache.MarkUnreachable();
                 log.LogWarning("hub unreachable: {Message}", ex.Message);
-                if (activity.Active && cache.GraceUntil is null)   // finishing a match isn't counted as play
+                if (activity.Active && cache.GraceUntil is null && !paused)   // finishing a match isn't counted as play, nor is a game waiting under a pause
                 {
                     _offlineSeconds = Math.Min(_offlineSeconds + elapsed, 24 * 3600);
                     SaveOffline();
@@ -228,21 +229,24 @@ public sealed class HubSync(HttpClient http, DeviceConfig cfg, StateCache cache,
                 ? true
                 : minutesStale > 15 ? cache.OfflineLocked(minutesStale) : rulesNow.Time.Locked;
 
+            // Paused by a parent: his games stay open under the lock screen. Not when the lock comes from the offline countdown.
+            paused = locked && minutesStale <= 15 && rulesNow?.Time.LockReason == "paused";
+
             // Time ran out in the middle of a game: it goes on for a few minutes, or until he leaves it when he pressed
             // "Finish my game". Bedtime too: leaving a match early can get his account punished at any hour.
             var (since, names) = (_overtime.Since, _overtime.Games);
             var playing = activity.Processes.Where(p => p.Approved is not null).Select(p => p.Approved!.Id).Distinct().ToArray();
             var asked = cache.Finishing;
-            var until = _overtime.Tick(locked, rulesNow?.Time.LockReason ?? "paused", playing, asked, rulesNow?.GraceMinutes ?? 0, rulesNow?.FinishMinutes ?? 0, DateTimeOffset.Now);
+            var until = _overtime.Tick(locked, paused ? "paused" : "time", playing, asked, rulesNow?.GraceMinutes ?? 0, rulesNow?.FinishMinutes ?? 0, DateTimeOffset.Now);
             cache.GraceUntil = until;
             cache.GraceGames = [.. _overtime.Games];
-            if (since is { } began && until is null && asked && (int)Math.Round((DateTimeOffset.Now - began).TotalMinutes) is > 0 and var over)
+            if (since is { } began && until is null && !paused && asked && (int)Math.Round((DateTimeOffset.Now - began).TotalMinutes) is > 0 and var over)
                 events.Add("finish_game", $"{string.Join(" and ", rulesNow?.Games.Where(g => names.Contains(g.Id)).Select(g => g.Title) ?? [])}, {over} min after time ran out");
-            if (asked && until is null && (locked || rulesNow?.Time.Warn != true)) cache.Finishing = false;   // over, or he got more time
+            if (asked && until is null && !paused && (locked || rulesNow?.Time.Warn != true)) cache.Finishing = false;   // over, or he got more time
             locked = locked && until is null;
 
             cache.SetLocked(locked);
-            if (kidHere) enforcer.Enforce(locked, activity, until is null ? null : _overtime.Games);
+            if (kidHere) enforcer.Enforce(locked, activity, until is null ? null : _overtime.Games, paused ? _overtime.Paused : null);
             lockdown.Tick(kidHere, Sessions.ConsoleSessionId);
             // Approved games open without a parent's password: which programs they are, their rights, and the firewall.
             gamePrograms.Tick(rulesNow, storeGame);

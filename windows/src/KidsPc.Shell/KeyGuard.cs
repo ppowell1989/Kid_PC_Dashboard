@@ -7,7 +7,8 @@ namespace KidsPc.Shell;
 /// Swallows the keys that open Windows' own panels over the kid's screen: the Windows key by itself
 /// (Start) and with any other key (Win+A Quick Settings, Win+I Settings, Win+R Run, Win+E, Win+X, Win+N...),
 /// and Ctrl+Esc. A low-level keyboard hook sees keys before Windows acts on them, in every program of
-/// his session, for as long as this shell runs. Alt+Tab and everything games use is left alone.
+/// his session, for as long as this shell runs. Alt+Tab and everything games use is left alone, except that
+/// Alt+Tab does nothing while the PC is locked: a paused game is still open under the lock screen.
 /// </summary>
 public static class KeyGuard
 {
@@ -26,9 +27,12 @@ public static class KeyGuard
     private static extern IntPtr GetModuleHandle(string? name);
 
     private const int WH_KEYBOARD_LL = 13;
-    private const int VK_ESCAPE = 0x1B, VK_CONTROL = 0x11, VK_SHIFT = 0x10, VK_LWIN = 0x5B, VK_RWIN = 0x5C;
+    private const int VK_ESCAPE = 0x1B, VK_CONTROL = 0x11, VK_SHIFT = 0x10, VK_LWIN = 0x5B, VK_RWIN = 0x5C, VK_TAB = 0x09;
     private const int WM_KEYDOWN = 0x100, WM_SYSKEYDOWN = 0x104;
-    private const int LLKHF_INJECTED = 0x10;
+    private const int LLKHF_INJECTED = 0x10, LLKHF_ALTDOWN = 0x20;
+
+    /// <summary>The lock screen is up: Alt+Tab and Alt+Esc don't lead to the programs under it.</summary>
+    public static bool Locked { get; set; }
 
     /// <summary>Ctrl+Shift+Esc was pressed: the kid screen shows "Something stuck?".</summary>
     public static event Action? StuckKeys;
@@ -59,6 +63,7 @@ public static class KeyGuard
             var key = Marshal.ReadInt32(lParam);    // KBDLLHOOKSTRUCT.vkCode
             LastKeyWasSent = (Marshal.ReadInt32(lParam, 8) & LLKHF_INJECTED) != 0;
             if (key is VK_LWIN or VK_RWIN) return 1;
+            if (Locked && key is (VK_TAB or VK_ESCAPE) && (Marshal.ReadInt32(lParam, 8) & LLKHF_ALTDOWN) != 0) return 1;
             // Ctrl+Shift+Esc (Task Manager on other PCs): "something is stuck". Seen here even when a game has frozen,
             // because this hook runs in the shell, not in the game.
             if (key == VK_ESCAPE && (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0 && (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0)

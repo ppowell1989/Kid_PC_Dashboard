@@ -156,6 +156,11 @@ public partial class MainWindow : Window
                 "outside_hours" => "It's not play time right now", _ => "Time's up for today",
             };
             var sub = pending ? "Your request was sent. Waiting for Mom or Dad." : "You can ask for a little more time.";
+            if (t.LockReason == "paused")
+            {
+                HoldPrograms();
+                if (!pending) sub = "Whatever you had open is still open. You get it back when they let you play again.";
+            }
             if (t.LockReason == "outside_hours" && !pending && NextPlayText(t.NextPlay) is { } next) sub = $"Play time starts {next}. {sub}";
             ShowLock(title, sub);
             _voice?.Close();
@@ -166,6 +171,8 @@ public partial class MainWindow : Window
             ShowLockChat();
             Topmost = StuckOverlay.Visibility == Visibility.Visible;   // "Something stuck?" stays above a frozen game
             _bar?.SetLocked(false);
+            KeyGuard.Locked = false;
+            BringProgramsBack();
         }
 
         _bar?.SetStores(rules.ManagedApps);
@@ -211,6 +218,7 @@ public partial class MainWindow : Window
         ShowLockChat();
         SiteCard.Shut();
         _bar?.SetLocked(true);   // nothing to switch to while locked
+        KeyGuard.Locked = true;
         Topmost = true;      // stay above games while locked
         Activate();
     }

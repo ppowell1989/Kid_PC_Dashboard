@@ -224,7 +224,7 @@ function wireKidCards(root) {
   }));
   const pause = async (id, on) => {
     try { await api(`/api/parent/kids/${id}/pause`, on ? { method: "POST", body: { minutes: 0 } } : { method: "DELETE" }); } catch (err) { return oops(err); }
-    toast(on ? `${kidName(id)}'s PC is locked until you press Resume, or midnight` : `${kidName(id)} can play again`, on ? () => pause(id, false) : null);
+    toast(on ? `${kidName(id)}'s PC is paused until you press Resume, or midnight. Open games stay open.` : `${kidName(id)} can play again`, on ? () => pause(id, false) : null);
     refresh().catch(() => {});
   };
   root.querySelectorAll("[data-pause]").forEach((b) => (b.onclick = () => pause(b.dataset.pause, true)));
