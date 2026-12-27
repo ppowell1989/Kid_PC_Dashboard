@@ -39,8 +39,9 @@ foreach ($how in "click", "click with the mouse pulled away", "F9") {
       [Card.Win]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
     }
     $t = Get-Date
-    while ((Card) -ne [IntPtr]::Zero -and ((Get-Date) - $t).TotalSeconds -lt 20) { Wait 0.1 }
-    $took = [math]::Round(((Get-Date) - $t).TotalSeconds, 1)
+    $seen = $t   # the short "Your game stays open" follows the first card: gone means nothing for 2 seconds
+    while (((Get-Date) - $seen).TotalSeconds -lt 2 -and ((Get-Date) - $t).TotalSeconds -lt 20) { if ((Card) -ne [IntPtr]::Zero) { $seen = Get-Date }; Wait 0.1 }
+    $took = [math]::Round(($seen - $t).TotalSeconds, 1)
     $front = [Card.Win]::GetForegroundWindow() -eq $game.Handle
     if ($took -le 5 -and $front) { Write-Host "PASS  ${how}: nothing on the game after $took s" -ForegroundColor Green }
     else { Write-Host "FAIL  ${how}: something was up for $took s, game still in front: $front" -ForegroundColor Red; $fail++ }

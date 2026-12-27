@@ -10,7 +10,7 @@ namespace KidsPc.Shell;
 /// <summary>
 /// "10 minutes left": a card at the top of the screen, over a game too, with "Finish my game" when he is in one. It never
 /// takes the keyboard or the mouse from the game. In a game that holds the mouse he presses F9 instead; that key is only
-/// taken while the card is up with the button on it.
+/// taken while the card is up with the button on it. A click anywhere else on the card puts it away.
 /// </summary>
 public sealed class TimeWarningCard : Window
 {
@@ -22,8 +22,9 @@ public sealed class TimeWarningCard : Window
     /// <summary>The card, while it is up: a controller can reach its button from the home screen.</summary>
     public static TimeWarningCard? Up => _showing is { IsVisible: true } ? _showing : null;
 
-    private TimeWarningCard(FrameworkElement look, string title, string text, string? button, Action? act, TimeSpan stay)
+    private TimeWarningCard(FrameworkElement look, string title, string text, string? button, Action? act, TimeSpan stay, bool good)
     {
+        var edge = good ? ("Good", Colors.SeaGreen) : ("FuelEmpty", Colors.Firebrick);
         Title = "Time warning";   // never shown; TimeCard.ps1 finds the card by it
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
@@ -48,16 +49,17 @@ public sealed class TimeWarningCard : Window
         var row = new StackPanel { Orientation = Orientation.Horizontal };
         row.Children.Add(new TextBlock
         {
-            Text = "\uE916", FontFamily = look.TryFindResource("Icons") as FontFamily ?? new FontFamily("Segoe MDL2 Assets"), FontSize = 44,
-            Foreground = Paint("FuelEmpty", Colors.Firebrick), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 20, 0),
+            Text = good ? "\uE73E" : "\uE916", FontFamily = look.TryFindResource("Icons") as FontFamily ?? new FontFamily("Segoe MDL2 Assets"), FontSize = 44,
+            Foreground = Paint(edge.Item1, edge.Item2), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 20, 0),
         });
         row.Children.Add(words);
         if (button is not null && act is not null)
         {
-            void Press()
+            void Press(string how)
             {
                 if (_done) return;
                 _done = true;
+                ShellLog.Write($"time card: Finish my game by {how}");
                 Close();
                 act();
             }
@@ -65,10 +67,13 @@ public sealed class TimeWarningCard : Window
             if (look.TryFindResource("Pill") is Style pill) b.Style = pill;
             b.Padding = new Thickness(26, 13, 26, 14);
             b.Margin = new Thickness(0);
-            b.Click += (_, _) => Press();
+            // The press counts, not the release: a game that holds the mouse pulls it back to the middle in between, and
+            // then a button never sees a click (Fortnite, 2026-12-27: the card stayed up after they clicked it).
+            b.PreviewMouseLeftButtonDown += (_, e) => { e.Handled = true; Press("mouse"); };
+            b.Click += (_, _) => Press("controller");
             var side = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(20, 0, 0, 0) };
             side.Children.Add(b);
-            side.Children.Add(new TextBlock { Text = "or press F9", FontSize = 15, FontFamily = body, Foreground = Paint("Muted", Colors.DimGray), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 0) });
+            side.Children.Add(new TextBlock { Text = "or press F9", FontSize = 19, FontFamily = display, Foreground = Paint("Text", Colors.Black), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 0) });
             row.Children.Add(side);
             SourceInitialized += (_, _) =>
             {
@@ -77,7 +82,7 @@ public sealed class TimeWarningCard : Window
                 {
                     if (msg != WM_HOTKEY) return IntPtr.Zero;
                     handled = true;
-                    Press();
+                    Press("F9");
                     return IntPtr.Zero;
                 });
                 RegisterHotKey(h, 1, MOD_NOREPEAT, VK_F9);
@@ -88,7 +93,7 @@ public sealed class TimeWarningCard : Window
         Content = new Border
         {
             Margin = new Thickness(12), Padding = new Thickness(24, 18, 24, 18), CornerRadius = new CornerRadius(18),
-            Background = Solid(Paint("Card", Colors.White)), BorderBrush = Paint("FuelEmpty", Colors.Firebrick), BorderThickness = new Thickness(4),
+            Background = Solid(Paint("Card", Colors.White)), BorderBrush = Paint(edge.Item1, edge.Item2), BorderThickness = new Thickness(4),
             Child = row,
         };
 
@@ -99,6 +104,8 @@ public sealed class TimeWarningCard : Window
         };
         // Some full-screen games put themselves on top of everything again: stay above them while the card is up.
         _onTop.Tick += (_, _) => SetWindowPos(new WindowInteropHelper(this).Handle, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE);
+        Cursor = System.Windows.Input.Cursors.Hand;
+        MouseLeftButtonDown += (_, _) => { if (_done) return; _done = true; ShellLog.Write("time card: put away with a click"); Close(); };
         _hide.Interval = stay;
         _hide.Tick += (_, _) => Close();
         Loaded += (_, _) =>
@@ -113,14 +120,14 @@ public sealed class TimeWarningCard : Window
     }
 
     /// <summary>Shows the card (replacing one that is still up) with a sound. No button: only the words.</summary>
-    public static void Show(FrameworkElement look, string title, string text, string? button, Action? act, TimeSpan stay)
+    public static void Show(FrameworkElement look, string title, string text, string? button, Action? act, TimeSpan stay, bool good = false)
     {
         Hide();
         try
         {
-            _showing = new TimeWarningCard(look, title, text, button, act, stay);
+            _showing = new TimeWarningCard(look, title, text, button, act, stay, good);
             _showing.Show();
-            Chimes.Time();
+            if (!good) Chimes.Time();
             ShellLog.Write($"time card over the game: {title}{(button is null ? "" : " (with the button)")}");   // "I never saw it": look here
         }
         catch (Exception ex) { ShellLog.Write($"the time card didn't show: {ex.Message}"); }
