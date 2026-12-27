@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f4f7fc">
+<meta name="referrer" content="no-referrer">
+<title>The kids' call</title>
+<!-- A parent in the kids' call (calls.py). Opened from the dashboard, on the friends' outside address: only /join/, app.css
+     and /static/fonts/ are reachable there. -->
+<link rel="stylesheet" href="/static/app.css">
+<link rel="icon" href="/join/icon-192.png">
+<script src="/join/livekit.js"></script>
+</head>
+<body class="voice">
+<div class="sky" aria-hidden="true"></div>
+<main>
+  <h1 class="hi">The kids' call</h1>
+  <p id="status" role="status">The kids will see your name as soon as you join.</p>
+  <ul id="people" class="crew"></ul>
+  <div class="actions even">
+    <button id="join" class="good">Join with my mic on</button>
+    <button id="mute" class="ghost" hidden>Mute my mic</button>
+    <button id="leave" class="bad" hidden>Hang up</button>
+  </div>
+</main>
+<script>
+const LK = window.LivekitClient;
+const $ = (s) => document.querySelector(s);
+const h = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const say = (text, bad = false) => { $("#status").textContent = text; $("#status").className = bad ? "bad" : ""; };
+const MIC = { echoCancellation: true, noiseSuppression: true, autoGainControl: true, voiceIsolation: true };
+let room, micNote = "";
+
+function buttons() {
+  $("#join").hidden = !!room;
+  $("#mute").hidden = $("#leave").hidden = !room;
+}
+function render() {
+  if (!room || room.state !== LK.ConnectionState.Connected) return;
+  const me = room.localParticipant, all = [me, ...room.remoteParticipants.values()];
+  $("#people").innerHTML = all.map((p) => {
+    const muted = !p.isMicrophoneEnabled, name = h(p.name || p.identity);
+    return `<li class="person ${muted ? "muted" : p.isSpeaking ? "talking" : ""}">
+      <div class="orb">${name.slice(0, 1).toUpperCase()}</div>
+      <div class="pname">${name}${p === me ? " <small>(you)</small>" : ""}</div>
+      <div class="pstate">${muted ? "mic off" : p.isSpeaking ? "talking" : "listening"}</div></li>`;
+  }).join("");
+  $("#mute").textContent = me.isMicrophoneEnabled ? "Mute my mic" : "Unmute my mic";
+  $("#mute").className = me.isMicrophoneEnabled ? "ghost" : "";
+  if (micNote) say(micNote, true);
+  else say(all.length > 1 ? `Talking with ${all.slice(1).map((p) => p.name || p.identity).join(", ")}` : "Nobody else is in the call.");
+}
+async function setMic(on) {
+  if (!room) return;
+  try { await room.localParticipant.setMicrophoneEnabled(on); micNote = ""; }
+  catch { micNote = "Your microphone isn't working. Allow it in your browser, then press Unmute my mic. You can still listen."; }
+  render();
+}
+function over(text, bad = false) {
+  const r = room;
+  room = null; micNote = "";
+  if (r) r.disconnect();
+  document.querySelectorAll("body > audio").forEach((a) => a.remove());
+  $("#people").innerHTML = "";
+  buttons(); say(text, bad);
+}
+$("#join").onclick = async () => {
+  if (!LK) return say("Voice couldn't load. Reload the page.", true);
+  $("#join").disabled = true; say("Joining…");
+  let rm;
+  try {
+    const r = await fetch(`${location.pathname}/token`, { method: "POST" }), j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.detail || "That didn't work. Try again from the dashboard.");
+    const E = LK.RoomEvent;
+    rm = room = new LK.Room({ audioCaptureDefaults: MIC });
+    rm.on(E.TrackSubscribed, (t) => { if (t.kind === "audio") document.body.appendChild(t.attach()); render(); });
+    rm.on(E.TrackUnsubscribed, (t) => t.detach().forEach((el) => el.remove()));
+    for (const e of [E.ParticipantConnected, E.ParticipantDisconnected, E.ActiveSpeakersChanged, E.TrackMuted, E.TrackUnmuted,
+                     E.TrackPublished, E.TrackUnpublished, E.LocalTrackPublished, E.LocalTrackUnpublished]) rm.on(e, render);
+    rm.on(E.Disconnected, () => { if (room === rm) over("The call ended."); });
+    rm.on(E.AudioPlaybackStatusChanged, () => { if (!rm.canPlaybackAudio) say("Tap anywhere to hear the call."); });
+    await rm.connect(j.url, j.token);
+    if (room === rm) { buttons(); render(); await setMic(true); }
+  } catch (e) { if (!rm || room === rm) over(e.message, true); }
+  $("#join").disabled = false;
+};
+addEventListener("pointerdown", () => { if (room) room.startAudio().catch(() => {}); });
+$("#mute").onclick = () => room && setMic(!room.localParticipant.isMicrophoneEnabled);
+$("#leave").onclick = () => over("You left the call.");
+</script>
+</body>
+</html>

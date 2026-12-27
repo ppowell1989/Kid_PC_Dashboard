@@ -143,9 +143,9 @@ async function startCall(kid) {
   let c;
   try { c = await post("/call", { kid }); } catch (e) { return say(e.message, true); }
   if (c.state === "off") return say(`${c.name} can't talk right now, but will see that you called. You can write a message.`);
-  call = { id: c.id, kid, state: c.state, mine: true };
+  call = { id: c.id, kid, state: c.state, mine: true, wait: c.wait };
   draw();
-  await enter(kid);
+  if (!c.wait) await enter(kid);   // else he is talking with his brother: in once he answers (loadLive)
 }
 
 async function answer(c) {
@@ -260,7 +260,7 @@ async function loadLive() {
     live = j;
     const o = j.outgoing;
     if (call && call.mine && call.state === "ringing" && o && o.id === call.id && o.state !== "ringing") {
-      if (o.state === "answered") { call.state = "answered"; say(`${kidName(call.kid)} is joining…`); }
+      if (o.state === "answered") { call.state = "answered"; say(`${kidName(call.kid)} is joining…`); if (call.wait) { call.wait = false; enter(call.kid); } }
       else { const n = kidName(call.kid); over(o.state === "declined" ? `${n} can't talk right now. You can write a message.` : `${n} didn't answer. You can write a message, and ${n} will see that you called.`); }
     }
     draw(); drawAlerts();

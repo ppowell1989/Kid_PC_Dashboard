@@ -261,15 +261,28 @@ async function refresh() {
 // Home: what the kids are doing together. The switches for it are in Settings.
 async function loadFamily() {
   const f = await api("/api/parent/family");
-  if (f.kids.length < 2) { $("#family").innerHTML = ""; return; }
+  if (f.kids.length < 2 && !f.calls.length) { $("#family").innerHTML = loadFamily.last = ""; return; }
   const on = f.kids.filter((k) => k.online);
   const names = (ks) => ks.map((k) => esc(k.name)).join(" and ");
   const voice = f.kids.filter((k) => k.in_family_voice);
   // Only when there is something to say: each kid's own card already has what they are doing alone.
   const lines = [f.playing_together ? `${names(on.filter((k) => k.running))} are playing <b>${esc(on.find((k) => k.running).running)}</b> together.` : "",
-    voice.length ? `In family voice: <b>${names(voice)}</b>` : ""].filter(Boolean);
-  const html = lines.length ? `<div class="card family">${lines.map((x) => `<div>${x}</div>`).join("")}</div>` : "";
-  if ($("#family").innerHTML !== html) $("#family").innerHTML = html;
+    voice.length && !f.calls.length ? `In family voice: <b>${names(voice)}</b>` : ""].filter(Boolean).map((x) => `<div>${x}</div>`)
+    .concat(f.calls.map((c) => `<div class="split"><span>In a call: <b>${c.names.map(esc).join(", ")}</b></span><button class="good" data-joincall="${esc(c.kid)}">Join the call</button></div>`));
+  const html = lines.length ? `<div class="card family">${lines.join("")}</div>` : "";
+  if (html === loadFamily.last) return;
+  loadFamily.last = html;
+  $("#family").innerHTML = html;
+  document.querySelectorAll("[data-joincall]").forEach((b) => (b.onclick = () => joinCall(b.dataset.joincall)));
+}
+// The call opens on the friends' outside address: a browser only gives the microphone to an https page. The tab is opened
+// inside the tap (a phone blocks one that opens later); the iPhone app has no tabs and hands the link to Safari.
+async function joinCall(kid) {
+  const tab = inApp ? null : window.open("", "_blank");
+  try {
+    const { link } = await api("/api/parent/call", { method: "POST", body: { kid } });
+    if (tab) { tab.opener = null; tab.location.replace(link); } else location.href = link;
+  } catch (err) { if (tab) tab.close(); oops(err); loadFamily().catch(() => {}); }
 }
 async function loadFamilySwitches() {
   const f = await api("/api/parent/family");
