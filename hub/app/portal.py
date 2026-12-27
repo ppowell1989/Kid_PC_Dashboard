@@ -175,6 +175,8 @@ EVENT_WORDS: dict[str, tuple[str, str]] = {
     "steam_community": ("parents", "Steam friends and community pages on {k}'s PC: {d}"),
     "game_install_started": ("installs", "Started installing {d}"),
     "game_installed": ("installs", "{d} installed"),
+    "gift_game": ("installs", "Came to {k} as a Steam gift, so it installs by itself: {d}"),
+    "family_view_blocked": ("installs", "Won't start until you allow it for {k} in Steam (Settings, Family): {d}"),
     "game_removed": ("installs", "Taken off {k}'s PC: {d}"),
     "game_install_failed": ("installs", "Didn't install: {d}"),
     "game_install_no_space": ("installs", "{k}'s PC is full: {d}"),

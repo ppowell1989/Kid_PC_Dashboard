@@ -109,7 +109,7 @@ public sealed class StateCache
 }
 
 /// <summary>Every PollSeconds: report what is running, pull rules, enforce them.</summary>
-public sealed class HubSync(HttpClient http, DeviceConfig cfg, StateCache cache, GameLibrary library, Enforcer enforcer, ChromePolicy chrome, AppInstaller apps, EventQueue events, CommandRunner commands, Updater updater, NetworkFilter dns, GameDeployer deployer, KidLockdown lockdown, AppControl appControl, SteamLock steamLock, SteamGifts steamGifts, TimeZoneSync clock, GamePrograms gamePrograms, AskForAdmin askForAdmin, GameFirewall gameFirewall, SteamRuntimes steamRuntimes, AddOns addons, ILogger<HubSync> log)
+public sealed class HubSync(HttpClient http, DeviceConfig cfg, StateCache cache, GameLibrary library, Enforcer enforcer, ChromePolicy chrome, AppInstaller apps, EventQueue events, CommandRunner commands, Updater updater, NetworkFilter dns, GameDeployer deployer, KidLockdown lockdown, AppControl appControl, SteamLock steamLock, SteamGifts steamGifts, SteamLicences steamLicences, TimeZoneSync clock, GamePrograms gamePrograms, AskForAdmin askForAdmin, GameFirewall gameFirewall, SteamRuntimes steamRuntimes, AddOns addons, ILogger<HubSync> log)
     : BackgroundService
 {
     // Play the hub never heard about, because it couldn't be reached (network cable out, Wi-Fi off, hub down).
@@ -201,6 +201,7 @@ public sealed class HubSync(HttpClient http, DeviceConfig cfg, StateCache cache,
                     try { deployer.Tick(rules, kidHere, storeGame); }
                     catch (Exception ex) { log.LogWarning("game installs: {Msg}", ex.Message); }
                     await commands.RunAsync(rules.Commands ?? [], ct);
+                    await steamLicences.ReportAsync(http, deployer.SteamAccountHere()?.Id, ct);
                 }
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)

@@ -159,6 +159,17 @@ if ($gift) {
   Check "the Steam store closes again" ((Get-Content $hostsFile -Raw) -match "store\.steampowered")
 }
 
+# The gift he accepted installs by itself: made-up Steam files say his account has one, next to a game that is only shared
+# with him, and Family View doesn't allow it. The hub gets the game's store page from its cache, not from Steam.
+python "$root\windows\tests\steam_gift_files.py" "${env:ProgramFiles(x86)}\Steam" "$work\hub.db"
+$pc = $null
+for ($i = 0; $i -lt 18; $i++) { try { $pc = (Invoke-RestMethod "$hub/api/parent/installs" -WebSession $s).pcs | Where-Object { $_.id -eq $KidUser } } catch { Write-Host "asked again: $($_.Exception.Message)" }
+  if ($pc.games | Where-Object { $_.title -eq "Spelunky 2" }) { break }; Start-Sleep 5 }
+$gifted = $pc.games | Where-Object { $_.title -eq "Spelunky 2" }
+Check "an accepted Steam gift goes on the install list by itself" ($gifted.install -eq $true) ($pc | ConvertTo-Json -Depth 5)
+Check "a game shared with him doesn't" (-not ($pc.games | Where-Object { $_.title -eq "Shared Game" }))
+Check "Family View doesn't allow it yet, and the hub knows" ($gifted.family_view_blocked -eq $true) ($gifted | ConvertTo-Json -Depth 5)
+
 # What a real kid would try: a program copied somewhere he can write, started as him. Windows must refuse it,
 # while a program from Windows' own folder still starts.
 $stray = "C:\Users\Public\kidspc-stray.exe"

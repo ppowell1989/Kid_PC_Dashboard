@@ -47,8 +47,16 @@ stays with the parents (the dashboard's Buy).
 so with the store closed Steam's gift window came up empty (both PCs, 2026-12-25). Steam writes in its `webhelper.txt` log
 when it opens that window; the helper sees it and the parents get "Adam got a Steam gift" with Yes and No. Yes opens the
 store on that PC for 30 minutes (`steam_store_until`), and once no game is running the PC restarts Steam, which shows
-waiting gifts at every start. The whole store loads during that time. A no is quiet for 12 hours. The game itself still
-has to be approved on the dashboard, and allowed for him in Steam Family if Steam asks.
+waiting gifts at every start. The whole store loads during that time. A no is quiet for 12 hours.
+
+A game he accepted then installs by itself (`SteamLicences.cs`, `POST /api/device/steam`). Steam keeps his account's
+licences in `userdata\<account>\config\licensecache`, each with how it was paid for; 8 is a gift (seen on both real PCs,
+for Patrick's gifts of 2026-12-18 and their uncle's of 2026-12-26). `appcache\packageinfo.vdf` says which apps a licence holds.
+The PC sends the gifts among his own licences, never the family's shared ones, and the hub approves the games: once each,
+accepted within the last 7 days, add-ons left out. A game taken away later stays away. One Steam marks as adult-only
+becomes a request instead. `logs\parental_log.txt` lists what Steam's Family View allows him: a gift that isn't on it
+installs but won't start, so the parents get an alert and the game says "Allow it in Steam" on his PC page. The hub can't
+allow it itself. Both files are Steam's own and undocumented: if Steam changes them, gifts go back to needing an approval.
 
 **Steam friends and community** has its own switch and is **open** by default: Steam adds friends on
 `steamcommunity.com` (invite links on `s.team`), so with those closed the brothers couldn't become Steam friends.

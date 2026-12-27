@@ -828,6 +828,32 @@ async def device_diagnostics(request: Request, kid: Kid = Depends(current_device
     return Response(status_code=204)
 
 
+class SteamGiftIn(BaseModel):
+    """A package on the kid's Steam account that came as a gift: when he accepted it, and the app ids in it."""
+    package: int
+    at: int
+    apps: list[int] = Field(max_length=200)
+
+
+class SteamReport(BaseModel):
+    gifts: list[SteamGiftIn] = Field(default_factory=list, max_length=500)
+    family_view: list[int] | None = Field(default=None, max_length=5000)   # app ids Family View allows; null = it holds no games back
+
+
+@app.post("/api/device/steam", status_code=204)
+async def device_steam(body: SteamReport, kid: Kid = Depends(current_device), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
+    """What Steam's own files on the PC say about his account. A game he accepted as a gift is approved and installs by itself."""
+    gifts.save_family_view(db, kid.id, body.family_view)
+
+    async def put_on(appid: str, info: dict) -> None:
+        approve(db, kid.id, await add_game(db, Game(launcher="steam", launch_ref=appid, title=info["name"],
+                                                    image_url=info.get("image_url", ""), together=info.get("together", ""))))
+
+    await gifts.accepted(db, kid.id, [g.model_dump() for g in body.gifts], lambda a: steam_app(a, db), put_on,
+                         rules.local_now(settings.timezone).isoformat())
+    return Response(status_code=204)
+
+
 class Event(BaseModel):
     kind: str = Field(min_length=1, max_length=40)
     detail: str = Field(default="", max_length=300)
@@ -1722,6 +1748,7 @@ def installs_for(db: DB, settings: Settings, kid: Kid, now: datetime) -> dict:
     games = []
     acct = steamlink.account(db, kid.id)
     owns = steamlink.owned(db, kid.id)
+    allowed = gifts.family_view(db, kid.id)
     buying = {p["game_id"]: p for p in db.q("SELECT id, game_id, started_by, started_at FROM purchases WHERE kid_id=? AND state='started'", (kid.id,))}
     for r in rows:
         r = with_art(r)
@@ -1731,6 +1758,7 @@ def installs_for(db: DB, settings: Settings, kid: Kid, now: datetime) -> dict:
         if r["launcher"] == "steam":
             r["owned"] = None if owns is None else r["launch_ref"] in owns
             r["free"] = bool(steam_app_cached(db, r["launch_ref"]).get("free"))
+            r["family_view_blocked"] = allowed is not None and r["launch_ref"] not in allowed
             r["steam_name"] = (acct or {}).get("name") or (acct or {}).get("login") or ""
         r["state"] = r["state"] or ("queued" if r["install"] else "not_installed")
         r["plain"] = installs.plain(r, kid.name, on, launchers.get(installs.app_of(r)))
