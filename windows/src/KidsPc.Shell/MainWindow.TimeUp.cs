@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Interop;
 using KidsPc.Shared;
 
 namespace KidsPc.Shell;
@@ -13,6 +14,7 @@ public partial class MainWindow
     private const int LastWarning = 3;
     private const string DontStart = "Finish the match you're in, then close the game. Don't start a new one.";
     private static readonly TimeSpan CardStays = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan Glance = TimeSpan.FromSeconds(6);   // cards that need no answer
     private int _warnedAt = int.MaxValue;   // the closest warning he has had: 10, then 3
     private (DateTimeOffset Until, int Stage) _graceTold;
     private bool _finishPressed;            // until the helper's next answer says so too
@@ -37,7 +39,7 @@ public partial class MainWindow
             if (stage < _warnedAt)
             {
                 _warnedAt = stage;
-                ShowTimeCard(title, text, CardStays);
+                if (!_state.Finishing) ShowTimeCard(title, text, CardStays);   // he has answered: leave him to his match
             }
         }
         else
@@ -70,15 +72,18 @@ public partial class MainWindow
         if (_graceTold == (until, stage)) return;
         var answered = stage == 0 && _state.Finishing && _graceTold.Until != default && until > _graceTold.Until && _graceTold.Until > DateTimeOffset.Now;
         _graceTold = (until, stage);
-        if (!answered) ShowTimeCard(title, text, CanFinish ? left : CardStays);   // with the button it stays until he answers
+        if (!answered) ShowTimeCard(title, text, CanFinish ? left : finishing ? Glance : CardStays);   // with the button it stays until he answers
     }
+
+    /// <summary>Not IsActive: a click on a card makes that true for a moment although the game never left the front.</summary>
+    private bool HomeInFront => OpenWindows.Foreground() == new WindowInteropHelper(this).Handle;
 
     /// <summary>The card over whatever he is in. On the home screen the banner already says it.</summary>
     private void ShowTimeCard(string title, string text, TimeSpan stay)
     {
-        if (IsActive && App.DemoScene?.StartsWith("time-") != true) return;
+        if (HomeInFront && App.DemoScene?.StartsWith("time-") != true) return;
         var offer = CanFinish;
-        if (offer) text += " In a match? Press Finish my game and it stays open until you're done.";
+        if (offer) text += " In a match? Click Finish my game or press F9, and it stays open until you're done.";
         TimeWarningCard.Show(this, title, text, offer ? "Finish my game" : null, offer ? () => _ = FinishGameAsync() : null, stay);
     }
 
@@ -91,20 +96,20 @@ public partial class MainWindow
         TimeWarningCard.Hide();
         FinishButton.Visibility = Visibility.Collapsed;
         string title, text;
+        var ok = true;
         try
         {
             await _helper.GetAsync<object>(new PipeRequest("finish_game"));
             (title, text) = ("Your game stays open", DontStart);
-            ShellLog.Write("pressed Finish my game");
         }
         catch (Exception ex)
         {
-            _finishPressed = false;
+            _finishPressed = ok = false;
             (title, text) = ("That didn't work", Plain(ex));
         }
         StatusLine.Text = $"{title}. {text}";
         _statusHold = DateTimeOffset.Now.AddSeconds(10);
-        if (!IsActive) TimeWarningCard.Show(this, title, text, null, null, TimeSpan.FromSeconds(8));
+        if (!HomeInFront) TimeWarningCard.Show(this, title, text, null, null, ok ? TimeSpan.FromSeconds(3) : Glance, good: ok);
         await RefreshAsync();
     }
 
