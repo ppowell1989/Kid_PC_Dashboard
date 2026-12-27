@@ -133,6 +133,11 @@ def plain(row: dict, kid_name: str, online: bool, launcher_app: dict | None) -> 
 
     if row.get("remove"):
         return removing(row, state, detail, stage, pc, online)
+    if row.get("family_view_blocked") and state in ("installed", "stuck", "failed"):
+        there = "It's on" if state == "installed" else "It can't get onto"
+        return {"label": "Allow it in Steam", "text": f"{there} {pc}, but Steam's Family View doesn't allow it for {kid_name}. "
+                f"In your own Steam, open Settings, Family, pick {kid_name} and allow this game.", "tone": "needs",
+                "fix": "" if state == "installed" else "retry", "can_remove": state == "installed"}
     if state == "installed":
         return {"label": "Installed", "text": f"Ready to play on {pc}.", "tone": "ok", "fix": "",
                 "can_remove": row.get("launcher") in ("steam", "battlenet", "epic")}

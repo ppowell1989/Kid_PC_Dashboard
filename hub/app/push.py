@@ -55,7 +55,7 @@ EVENT_CATS = {
     "pc_crash": "health", "pc_hot": "health", "gpu_reset": "health", "driver_update_failed": "health",
     "game_install_failed": "installs", "game_install_no_space": "installs", "game_install_not_owned": "installs",
     "game_install_needs_signin": "installs", "app_install_failed": "installs", "launcher_missing": "installs",
-    "launch_failed": "installs", "admin_failed": "installs",
+    "launch_failed": "installs", "admin_failed": "installs", "family_view_blocked": "installs",
     "game_installed": "installed",
     "stopped_time_up": "time",
     "outside_signin": "security", "outside_signin_paused": "security",   # hub events (remote.py), no kid
