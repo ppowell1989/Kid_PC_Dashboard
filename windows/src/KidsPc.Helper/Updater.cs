@@ -17,9 +17,9 @@ namespace KidsPc.Helper;
 /// or in the first minutes after the kid's screen starts: he is told, signed out, the build is
 /// installed, and the PC restarts if it signs him in by itself. That is what makes "restart the PC"
 /// install a waiting update even though Windows signs the kid in seconds after starting, before
-/// this service gets a look. A game in progress is never interrupted, with one exception: a parent
-/// pressing "Install now" on the dashboard. A parent can also set a PC (a test PC, say) to take
-/// every build the moment it arrives, as long as no game is running.
+/// this service gets a look. A game (one that is still starting too) or a voice call is never interrupted, with one
+/// exception: a parent pressing "Install now" on the dashboard. A parent can also set a PC (a test PC, say) to take
+/// every build as it arrives, once no game or call has been open for five minutes (<see cref="QuietTime"/>).
 /// </summary>
 public sealed class Updater(HttpClient http, DeviceConfig cfg, StateCache cache, GameLibrary library, ILogger<Updater> log) : BackgroundService
 {
@@ -197,15 +197,15 @@ public sealed class Updater(HttpClient http, DeviceConfig cfg, StateCache cache,
 
         // The kid's screen is up, and its files can't be replaced while it runs. Just after it started
         // (a restart or a sign-in) nothing is lost by signing him out for a minute, so the build goes in then.
-        // A PC set to install right away does the same whenever no game is running, and a parent's
+        // A PC set to install right away does the same once no game or call was open for a while, and a parent's
         // "Install now" does it whatever is running.
         _quietTicks = 0;
         if (askedBy is null)
         {
-            if (!(JustStarted(shells) || rightAway) || !MayForce(version) || GameRunning())
+            if (!MayInterrupt(shells, rightAway) || !MayForce(version))
             {
                 Status = rightAway && MayForce(version)
-                    ? new("installing", $"update {Short(version)} ready; installs when the game is closed")
+                    ? new("installing", $"update {Short(version)} ready; installs once no game or call has been open for 5 minutes")
                     : waiting;
                 return;
             }
@@ -213,13 +213,21 @@ public sealed class Updater(HttpClient http, DeviceConfig cfg, StateCache cache,
 
         var restart = SignsInByItself();
         _signingOutUntil = DateTimeOffset.Now.AddMinutes(3);
-        RecordForced(version);      // before signing anyone out: this is what stops it from ever looping
         Status = new("installing", $"installing {Short(version)}");
         log.LogInformation("signing the kid out to install {Version} (restart after: {Restart}, asked by: {By})", version, restart, askedBy ?? "nobody");
         var then = restart ? "This PC will restart in a moment." : "You will be signed out for a moment.";
-        cache.AddMessage(new ParentMessage(-(int)(DateTimeOffset.Now.ToUnixTimeSeconds() & 0x3FFFFFFF), askedBy ?? "Kids PC",
+        var told = -(int)(DateTimeOffset.Now.ToUnixTimeSeconds() & 0x3FFFFFFF);
+        cache.AddMessage(new ParentMessage(told, askedBy ?? "Kids PC",
             askedBy is null ? $"Installing an update. {then}" : $"{askedBy} is installing an update. {then}", DateTimeOffset.Now));
         await Task.Delay(TimeSpan.FromSeconds(8), ct);      // long enough for the shell to show it
+        if (askedBy is null && !MayInterrupt(shells, rightAway))    // he started something in those seconds: later, then
+        {
+            cache.RemoveMessage(told);
+            _signingOutUntil = DateTimeOffset.MinValue;
+            Status = waiting;
+            return;
+        }
+        RecordForced(version);      // before signing anyone out: this is what stops it from ever looping
         try
         {
             foreach (var session in shells.Select(p => (uint)p.SessionId).Distinct()) Sessions.SignOut(session);
@@ -245,15 +253,26 @@ public sealed class Updater(HttpClient http, DeviceConfig cfg, StateCache cache,
         }
     }
 
-    private static bool JustStarted(Process[] shells)
+    /// <summary>True when signing him out costs him nothing: his screen has only just started and he hasn't begun
+    /// anything, or (on a PC set to install right away) no game or call has been open for a while.</summary>
+    private bool MayInterrupt(Process[] shells, bool rightAway)
     {
-        try { return shells.All(p => DateTime.Now - p.StartTime < FreshSignIn); }
+        if (GameRunning()) { cache.Quiet.Busy(); return false; }
+        if (rightAway && cache.Quiet.ForAWhile) return true;
+        try
+        {
+            var up = shells.Max(p => DateTime.Now - p.StartTime);
+            return up < FreshSignIn && cache.Quiet.During(up);
+        }
         catch { return false; }     // can't tell: leave him alone
     }
 
+    /// <summary>Any store's or approved game, as opposed to Chrome and programs that get closed anyway.</summary>
+    public static bool IsGame(Activity activity) => activity.Processes.Any(p => p.Kind is not ("chrome" or "browser" or "tool" or "blocked"));
+
     private bool GameRunning()
     {
-        try { return library.CurrentActivity(cache.Rules, Sessions.ConsoleSessionId).Processes.Any(p => p.Kind is not ("chrome" or "browser" or "tool" or "blocked")); }
+        try { return IsGame(library.CurrentActivity(cache.Rules, Sessions.ConsoleSessionId)); }
         catch (Exception ex)
         {
             log.LogWarning("could not tell whether a game is running: {Msg}", ex.Message);

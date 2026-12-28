@@ -167,6 +167,21 @@ foreach ($site in "youtube.com", "en.wikipedia.org") { Pipe @{ op = "site_seen";
 
 # The PC's own policy file: our number goes in, everything else in it stays.
 [Reflection.Assembly]::LoadFrom((Resolve-Path "$BuildDir\Helper\KidsPcHelper.dll").Path) | Out-Null
+
+# When an update may sign the kid out, with a made-up clock: never in a game that is still starting, or in a call.
+$script:upMin = 60.0
+$q = [KidsPc.Helper.QuietTime]::new([Func[TimeSpan]] { [TimeSpan]::FromMinutes($script:upMin) })
+$mins = { param($m) [TimeSpan]::FromMinutes($m) }
+Check "updates: a helper that just started doesn't know yet whether he is busy" (-not $q.ForAWhile)
+Check "updates: his screen just started and he did nothing yet, so one may go in" ($q.During((& $mins 1)))
+$script:upMin = 65; Check "updates: five quiet minutes are enough" $q.ForAWhile
+$q.Busy(); $script:upMin = 66.2
+Check "updates: Fortnite's gap a minute after he pressed it is not a quiet moment" (-not $q.ForAWhile)
+Check "updates: not right after sign-in either, once he started something" (-not $q.During((& $mins 2)))
+$script:upMin = 69.9; Check "updates: still waiting just before five minutes" (-not $q.ForAWhile)
+$script:upMin = 70; Check "updates: five minutes after the last game or call, one may go in" $q.ForAWhile
+Check "updates: a game before the restart doesn't hold one back after it" ($q.During((& $mins 1)))
+Check "the helper hears that a game is starting" ((Pipe @{ op = "game_start" }).ok)
 $pa = [KidsPc.Helper.PolicyAnnouncer]
 $first = $pa::WithNumber([byte[]]@(), 1)
 $other = [byte[]]($first + [Text.Encoding]::Unicode.GetBytes("[other]"))
