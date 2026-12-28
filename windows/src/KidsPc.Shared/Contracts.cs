@@ -62,8 +62,8 @@ public sealed record Rules(
     List<HubCommand>? Commands = null,
     List<FamilyMember>? Family = null,
     [property: JsonPropertyName("family_voice")] bool FamilyVoice = true,
-    // A parent chose "install updates right away" for this PC: a new build goes in as soon as it
-    // arrives unless a game is running, instead of waiting for the next restart or sign-in.
+    // A parent chose "install updates right away" for this PC: a new build goes in as soon as
+    // no game or call has been open for five minutes, instead of waiting for the next restart or sign-in.
     [property: JsonPropertyName("auto_update")] bool AutoUpdate = false,
     // Approved games the hub wants on this PC: the helper installs them by itself, no tap from the kid.
     List<InstallItem>? Installs = null,

@@ -1109,7 +1109,7 @@ async function loadPcs() {
   }));
   root.querySelectorAll("[data-autoupdate]").forEach((b) => (b.onclick = async () => {
     const on = b.dataset.on !== "1", name = kidName(b.dataset.autoupdate);
-    const text = on ? "A new build goes in the moment it arrives, signing out for about a minute unless a game is running. Good for a test PC."
+    const text = on ? "A new build goes in once no game or call has been open for five minutes, and the PC signs out for about a minute."
       : "A new build waits for the next restart or sign-in, so it never interrupts.";
     if (!await sheet({ title: on ? `Install updates on ${name}'s PC right away?` : `Wait for a restart on ${name}'s PC?`, text, ok: on ? "Right away" : "At the next restart" })) return;
     await api(`/api/parent/kids/${b.dataset.autoupdate}/auto-update`, { method: "PUT", body: { on } }); loadPcs();

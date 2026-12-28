@@ -17,6 +17,9 @@ public sealed class StateCache
     private bool _inGame, _finishing;
     private List<int> _graceGames = [];
 
+    /// <summary>When he last had a game or a call open, for updates that wait for a quiet moment.</summary>
+    public QuietTime Quiet { get; } = new();
+
     /// <summary>One of his approved games is running: only then is "Finish my game" for him.</summary>
     public bool InGame { get { lock (_gate) return _inGame; } set { lock (_gate) _inGame = value; } }
 
@@ -160,6 +163,7 @@ public sealed class HubSync(HttpClient http, DeviceConfig cfg, StateCache cache,
             var activity = kidHere ? library.CurrentActivity(cache.Rules, Sessions.ConsoleSessionId, appControl.Allowed) : new Activity("", false, []);
             var storeGame = activity.Processes.Any(p => p.Kind is "steam" or "battlenet" or "epic" or "minecraft" or "direct");
             cache.InGame = activity.Processes.Any(p => p.Approved is not null);
+            if (Updater.IsGame(activity)) cache.Quiet.Busy();
             PcHealth.CurrentGame = activity.Title;
             PcHealth.GameRunning = storeGame;
             try
