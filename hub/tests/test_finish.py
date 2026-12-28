@@ -1,4 +1,6 @@
 """After "Finish my game": his time is up, and the match he was in may end first."""
+from app import main
+
 from .conftest import ADAM
 
 
@@ -33,3 +35,13 @@ def test_time_he_still_has_counts_whatever_the_pc_says(parent):
 def test_activity_says_how_long_it_took(parent):
     parent.post("/api/device/events", headers=ADAM, json=[{"kind": "finish_game", "detail": "Fortnite, 12 min after time ran out", "at": __import__("datetime").datetime.now().astimezone().isoformat()}])
     assert "Adam finished a game: Fortnite, 12 min after time ran out" in parent.get("/api/parent/feed").text
+
+
+def test_a_game_waiting_under_a_pause_is_not_counted(parent):
+    assert beat(parent, running="Fortnite", active=True)["used"] == 1
+    parent.post("/api/parent/kids/adam/pause", json={"minutes": 0})
+    main.app.state.db.x("UPDATE status SET counted_at=0")      # a minute later
+    t = beat(parent, running="Fortnite", active=True)
+    assert t["lock_reason"] == "paused" and t["used"] == 1
+    parent.delete("/api/parent/kids/adam/pause")
+    assert beat(parent, running="Fortnite", active=True)["used"] == 2

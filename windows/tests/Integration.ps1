@@ -509,7 +509,16 @@ Check "Finish my game: it goes on, bedtime or not, up to the limit" ($r -eq "- 4
 $r = Overtime $true @($on, @(1, $true, "time", @(7)), @(20, $true, "time", @(7)), @(20.5, $true, "time", @()), @(20.9, $true, "time", @(7)), @(22, $true, "time", @(8)), @(23, $true, "time", @(7)))
 Check "it ends when he leaves the game, not when it blinks, and another game doesn't count" ($r -eq "- 46 46 46 46 - -") $r
 $r = Overtime $true @($on, @(1, $true, "time", @(7)), @(2, $true, "paused", @(7)), @(3, $true, "time", @(7)))
-Check "a parent's pause stops it at once" ($r -eq "- 46 - -") $r
+Check "a parent's pause holds the minutes he has to finish, and doesn't use them up" ($r -eq "- 46 - 47") $r
+$r = Overtime $false @($on, @(1, $true, "paused", @(7)), @(30, $true, "paused", @(7)), @(31, $true, "time", @(7)), @(35, $true, "time", @(7)))
+Check "time is up when the pause ends: the game gets its last minutes" ($r -eq "- - - 34 -") $r
+$r = Overtime $false @($on, @(1, $true, "paused", @(7)), @(1500, $true, "bedtime", @(7)))
+Check "a pause that ran past midnight gives no extra minutes" ($r -eq "- - -") $r
+$o = New-Object KidsPc.Shared.Overtime
+$null = $o.Tick($false, "", [int[]] @(7), $false, 3, 45, $t0)
+$null = $o.Tick($true, "paused", [int[]] @(7), $false, 3, 45, $t0.AddMinutes(1))
+$null = $o.Tick($true, "paused", [int[]] @(7, 8), $false, 3, 45, $t0.AddMinutes(2))
+Check "paused: the game that was open stays, one started later doesn't" (($o.Paused -join ",") -eq "7") ($o.Paused -join ",")
 $r = Overtime $true @($on, @(1, $true, "bedtime", @()), @(2, $true, "bedtime", @(7)))
 Check "not in a game when time runs out: nothing to finish" ($r -eq "- - -") $r
 $fg = Pipe @{ op = "finish_game" }
@@ -571,6 +580,20 @@ if ($on) {
   Check "Next leads through the whole tour and closes it for good" ($steps -ge 6 -and $steps -lt 20 -and $null -eq (TourButton "Show me around", "Next", "Go to my games")) "$steps presses"
 }
 Check "a rehearsal leaves Christmas morning alone" ((Get-Content "$tourDir\tour.txt") -eq "seen before" -and -not (Test-Path "$tourDir\tour-rehearsal.txt"))
+
+# A parent's Pause: a program he has open goes behind the lock screen, stays running, and is back after Resume.
+Add-Type -Namespace Win -Name Pause -MemberDefinition '[DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);'
+$open = Start-Process charmap.exe -PassThru
+for ($i = 0; $i -lt 20 -and $open.MainWindowHandle -eq 0; $i++) { Start-Sleep -Milliseconds 500; $open.Refresh() }
+$window = $open.MainWindowHandle
+Check "the test program has a window" ($window -ne 0 -and -not [Win.Pause]::IsIconic($window))
+Invoke-RestMethod "$hub/api/parent/kids/adam/pause" -Method Post -WebSession $s -ContentType application/json -Body '{"minutes":0}' | Out-Null
+for ($i = 0; $i -lt 20 -and -not [Win.Pause]::IsIconic($window); $i++) { Start-Sleep 1 }
+Check "Pause: his program goes behind the lock screen and keeps running" ([Win.Pause]::IsIconic($window) -and -not $open.HasExited)
+Invoke-RestMethod "$hub/api/parent/kids/adam/pause" -Method Delete -WebSession $s | Out-Null
+for ($i = 0; $i -lt 20 -and [Win.Pause]::IsIconic($window); $i++) { Start-Sleep 1 }
+Check "Resume: it is back as it was" (-not [Win.Pause]::IsIconic($window) -and -not $open.HasExited)
+Stop-Process $open -Force -ErrorAction SilentlyContinue
 
 Get-Process KidsPcShell -ErrorAction SilentlyContinue | Stop-Process -Force
 Stop-Process $helper -Force -ErrorAction SilentlyContinue

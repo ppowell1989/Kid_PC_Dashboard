@@ -87,6 +87,24 @@ internal static class OpenWindows
         }
     }
 
+    /// <summary>Puts every program window down (a parent paused the PC) and returns the ones that were up, front one first.
+    /// Never waits for a program: one that is busy goes down when it gets to it.</summary>
+    public static List<IntPtr> PutAllDown()
+    {
+        var up = List().Select(w => w.Handle).Where(h => !IsIconic(h)).ToList();
+        var front = GetForegroundWindow();
+        if (FullScreenInFront() && !up.Contains(front)) up.Insert(0, front);   // a game whose window has no title
+        foreach (var h in up) ShowWindowAsync(h, SW_MINIMIZE);
+        return up;
+    }
+
+    /// <summary>Brings those windows back as they were (full screen or maximised included), the front one last.</summary>
+    public static void BringBack(IReadOnlyList<IntPtr> windows)
+    {
+        foreach (var h in windows.Reverse())
+            if (IsWindow(h) && IsIconic(h)) ShowWindowAsync(h, SW_RESTORE);
+    }
+
     /// <summary>Windows' own "not responding": the window hasn't taken a message for about 5 seconds.</summary>
     public static bool IsHung(IntPtr h) => h != IntPtr.Zero && IsWindow(h) && IsHungAppWindow(h);
 
@@ -337,6 +355,7 @@ internal static class OpenWindows
     [DllImport("user32.dll")] private static extern IntPtr GetDesktopWindow();
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hWnd);
     [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hWnd, int cmd);
+    [DllImport("user32.dll")] private static extern bool ShowWindowAsync(IntPtr hWnd, int cmd);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
     [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint attach, uint attachTo, bool on);
     [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();

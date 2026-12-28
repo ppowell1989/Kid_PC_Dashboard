@@ -12,7 +12,9 @@ public sealed class Enforcer(EventQueue events, AppControl apps, DefaultApps def
     private readonly Dictionary<string, DateTimeOffset> _toolTold = new(StringComparer.OrdinalIgnoreCase);   // one report per tool per 10 minutes
 
     /// <param name="finishing">His time is up but these games may go on for now (Overtime.cs); null otherwise.</param>
-    public void Enforce(bool locked, Activity activity, IReadOnlyList<int>? finishing = null)
+    /// <param name="paused">A parent paused the PC: these games were open and stay open under the lock screen, and so does
+    /// Chrome. Any other game is closed. Null when not paused.</param>
+    public void Enforce(bool locked, Activity activity, IReadOnlyList<int>? finishing = null, IReadOnlyList<int>? paused = null)
     {
         defaults.Locked = locked;
         foreach (var p in activity.Processes)
@@ -23,7 +25,8 @@ public sealed class Enforcer(EventQueue events, AppControl apps, DefaultApps def
                 defaults.Catch(p.Pid);
                 continue;
             }
-            var reason = locked ? "time is up"
+            var reason = locked && paused is null ? "time is up"
+                : paused is not null && p.Approved is { } other && !paused.Contains(other.Id) ? "time is up"
                 : finishing is not null && (p.Kind == "chrome" || p.Approved is { } g && !finishing.Contains(g.Id)) ? "time is up"
                 : p.Kind is "steam" or "battlenet" or "epic" or "minecraft" && p.Approved is null ? "game not approved"
                 : p.Kind == "browser" ? "only Chrome is allowed"
