@@ -496,7 +496,7 @@ $assoc = (Get-ItemProperty "HKLM:\SOFTWARE\Policies\Microsoft\Windows\System" -E
 Check "default-apps policy file set" ("$assoc" -like "*default-apps.xml" -and (Test-Path "$assoc")) "$assoc"
 
 # His time runs out in a game: it goes on a few minutes, or until he leaves it once he pressed "Finish my game".
-$t0 = [DateTimeOffset]::Now
+$t0 = [DateTimeOffset]::new([DateTime]::Today.AddHours(12))   # noon: a pause that runs past midnight is treated differently, whatever hour CI runs
 function Overtime($asked, $steps) {   # steps: minutes since the start, locked, why, games running. Returns the end in minutes ("-" = closed).
   $o = New-Object KidsPc.Shared.Overtime
   ($steps | ForEach-Object { $u = $o.Tick($_[1], $_[2], [int[]] $_[3], $asked, 3, 45, $t0.AddMinutes($_[0])); if ($null -eq $u) { "-" } else { [math]::Round(($u - $t0).TotalMinutes) } }) -join " "
