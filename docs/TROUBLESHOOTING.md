@@ -5,7 +5,7 @@ installed on the PC and no port is opened: the PC's helper asks the hub for jobs
 
 ## Turning it on and off
 
-Dashboard, Family & Devices, the kid's card, **Troubleshooting access**. Turning it on asks for your dashboard password;
+Dashboard, the kid's page, PC, **Troubleshooting access**. Turning it on asks for your dashboard password;
 it stays on until you turn it off. Turning it off stops a running command within about half a minute and cancels waiting ones.
 
 Commands can then be sent:
@@ -34,6 +34,11 @@ rules, jobs travel between the hub and the PC over plain HTTP on the home networ
     POST /api/fix/<kid>/run                {"who", "why", "script", "timeout", "computer"} -> {"id"}
     GET  /api/fix/jobs/<id>?wait=50        state (pending, running, done, failed, cancelled), output, exit_code, has_picture
     GET  /api/fix/jobs/<id>/picture        the JPEG
+
+    POST /api/fix/<kid>/site               {"site", "why"} -> {"id"}: asks the parents to allow a website
+    GET  /api/fix/sites/<id>               their answer: pending, approved or declined
+
+A website request lands on Home (and phones) like a kid's own. The key can only ask; a parent decides.
 
 `who`:
 

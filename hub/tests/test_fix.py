@@ -165,3 +165,28 @@ def test_parents_phones_hear_about_it(parent):
     assert [e["kind"] for e in ev] == ["fix_on", "fix_key_made", "fix_key_used"]      # used: once, not per call
     alerts = [_event_alert(get_settings(), e) for e in ev]
     assert all(a["cat"] == "security" for a in alerts) and "Adam's PC" in alerts[0]["title"]
+
+
+def test_claude_can_ask_for_a_website_but_a_parent_decides(parent):
+    from app import push
+    from app.config import get_settings
+    from app.main import app
+    k = key(parent)
+    ask = lambda site: parent.post("/api/fix/adam/site", headers=k, json={"site": site, "why": "EA sign-in page won't open"})
+    assert ask("accounts.ea.com").status_code == 409   # access is off
+    on(parent)
+    push.scan(app.state.db, get_settings())
+    assert ask("*").status_code == 422
+    assert ask("wikipedia.org").status_code == 409     # allowed already
+    rid = ask("https://www.epicgames.com/id/").json()["id"]
+    assert ask("epicgames.com/id").json()["id"] == rid
+    assert parent.get(f"/api/fix/sites/{rid}", headers=k).json()["state"] == "pending"
+    alerts = [a["title"] for a in push.scan(app.state.db, get_settings()) if a["cat"] == "requests"]
+    assert alerts == ["Claude asks to open epicgames.com/id on Adam's PC"]
+    rules = lambda: parent.get("/api/device/rules", headers=ADAM).json()
+    assert rules()["pending_requests"] == [] and "epicgames.com/id" not in rules()["web"]["allowed_sites"]
+    parent.post(f"/api/parent/requests/{rid}", json={"approve": True})
+    assert parent.get(f"/api/fix/sites/{rid}", headers=k).json()["state"] == "approved"
+    assert "epicgames.com/id" in rules()["web"]["allowed_sites"]
+    assert [c for c in rules()["commands"] if c["kind"] == "message"] == []   # Adam didn't ask, so he isn't told
+    assert "Claude asked for epicgames.com/id: approved by Patrick" in [i["text"] for i in parent.get("/api/parent/feed?kid=adam").json()["items"]]

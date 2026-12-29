@@ -17,7 +17,9 @@ concurrency:
 jobs:
   app:
     # Xcode 27.1's SDK makes the app fill the unfolded iPhone Duo screen (older SDKs show it centered with empty space).
-    runs-on: xcode-27
+    # A pull request only checks that the app compiles, so it uses an Intel Mac: GitHub sometimes runs out of the
+    # Apple silicon ones that xcode-27 needs (2026-12-22: every job was dropped after 15 minutes in line).
+    runs-on: ${{ github.event_name == 'pull_request' && 'macos-26-intel' || 'xcode-27' }}
     timeout-minutes: 40
     env:
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID || vars.ASC_KEY_ID || 'R2BTA5DT7F' }}   # "GitHub builds" key (Admin); not secret, its .p8 is
@@ -37,7 +39,9 @@ jobs:
             echo "::warning::Xcode $V is older than 27.1, so on iPhone Duo the app opens centered instead of filling the screen."
           fi
       - name: Make the Xcode project
-        run: brew install xcodegen && cd ios && xcodegen generate
+        run: |   # the ready-made program: Homebrew builds it from source on an Intel Mac, which takes 7 minutes
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP" && cd ios && "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
       - name: Compile for the simulator
         run: |
           xcodebuild -project ios/KidsPCParent.xcodeproj -scheme KidsPCParent -configuration Debug \
@@ -45,9 +49,11 @@ jobs:
 
       - name: Bundle ID with push, and is there an App Store Connect record?
         id: asc
-        if: env.ASC_KEY_P8 != '' && env.TEAM_ID != ''
+        if: github.event_name != 'pull_request' && env.ASC_KEY_P8 != '' && env.TEAM_ID != ''   # only main goes to TestFlight
         run: pip3 install --break-system-packages -q "PyJWT[crypto]" && python3 ios/ci/asc.py
-      - name: Sign with the Apple developer account
+      # Packed without an Apple certificate; the next step signs it with the one Apple keeps for the account. Automatic
+      # signing here made a new development certificate on every run, until the account had no room left (2026-12-23).
+      - name: Pack the app
         if: steps.asc.outcome == 'success'
         run: |
           mkdir -p ~/.appstoreconnect/private_keys
@@ -56,10 +62,10 @@ jobs:
           echo "AUTH=-allowProvisioningUpdates -authenticationKeyPath $KEY -authenticationKeyID $ASC_KEY_ID -authenticationKeyIssuerID $ASC_ISSUER_ID" >> "$GITHUB_ENV"
           xcodebuild -project ios/KidsPCParent.xcodeproj -scheme KidsPCParent -configuration Release \
             -destination 'generic/platform=iOS' -archivePath build/KidsPCParent.xcarchive \
-            -allowProvisioningUpdates -authenticationKeyPath "$KEY" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- AD_HOC_CODE_SIGNING_ALLOWED=YES PROVISIONING_PROFILE_SPECIFIER= \
             DEVELOPMENT_TEAM="$TEAM_ID" PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE_ID" CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
             -quiet archive
-      - name: Send to TestFlight
+      - name: Sign and send to TestFlight
         if: steps.asc.outcome == 'success' && steps.asc.outputs.app_exists == 'true'
         run: |
           sed "s/TEAM_ID/$TEAM_ID/" ios/ExportOptions.plist > build/ExportOptions.plist

@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import shutil
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -29,6 +30,8 @@ KINDS: dict[str, tuple[str, int]] = {
 CHOICES = (0, 1, 7, 14, 30, 90, 180, 365)
 PRUNE_EVERY_SECONDS = 3600
 PICTURES_DIR: Path | None = None   # chat pictures; main sets it at start
+CHAT_LAST_ID = "chat_last_id"      # kv: the highest message number ever deleted (see _remember_chat_id)
+KEEP_BACKUPS = 3                   # copies "Start fresh" makes before it deletes
 
 
 def get(db: DB) -> dict[str, int]:
@@ -68,6 +71,8 @@ def clear(db: DB, kind: str, before: str = "9999", kid_id: str | None = None) ->
     """Delete one kind of history older than `before` (default: all of it), for one kid or everyone."""
     n = 0
     with db.tx() as c:
+        if kind == "chat":
+            _remember_chat_id(c)
         for sql in _SQL[kind]:
             if kid_id and "{kid}" in sql:
                 cur = c.execute(sql.format(kid=" AND kid_id=?"), (before, kid_id))
@@ -77,6 +82,61 @@ def clear(db: DB, kind: str, before: str = "9999", kid_id: str | None = None) ->
     if kind == "chat" and n:
         sweep_pictures(db)
     return n
+
+
+def _remember_chat_id(c) -> None:
+    """Message numbers must keep climbing after a clean-up. SQLite would start again at 1, and every open chat (the kids'
+    PCs, the dashboard, a friend's page) only asks for messages after the last number it saw, so new ones would stay hidden."""
+    c.execute("""INSERT INTO kv(key,value) SELECT ?, MAX(id) FROM chat WHERE id IS NOT NULL HAVING MAX(id) IS NOT NULL
+                 ON CONFLICT(key) DO UPDATE SET value=MAX(CAST(value AS INTEGER), CAST(excluded.value AS INTEGER))""", (CHAT_LAST_ID,))
+
+
+def backup(db: DB, folder: Path) -> Path:
+    """A full copy of the database and the chat pictures, made before "Start fresh". The newest few are kept."""
+    root = folder / "backups"
+    to = root / f"start-fresh-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S-%f')}"
+    to.mkdir(parents=True)
+    db.x("VACUUM INTO ?", (str(to / "hub.db"),))
+    if PICTURES_DIR and PICTURES_DIR.exists():
+        shutil.copytree(PICTURES_DIR, to / "chat-pictures")
+    for old in sorted(root.glob("start-fresh-*"))[:-KEEP_BACKUPS]:
+        shutil.rmtree(old, ignore_errors=True)
+    return to
+
+
+def start_fresh(db: DB, today: str) -> dict[str, int]:
+    """Empty the family's history so the kids start clean, after testing for example. Everything that is set up stays:
+    kids, PCs, games and approvals, limits, live friend and family links and groups, linked accounts, purchases, emails,
+    anything waiting for a parent, standing yeses for administrator programs, and today's play time and extra minutes
+    (so nobody's time left jumps in the middle of the day)."""
+    steps = [
+        ("chats", "DELETE FROM chat", ()),
+        ("groups", "DELETE FROM chat_groups WHERE ended=1", ()),
+        ("groups", "DELETE FROM chat_group_asks WHERE state!='pending'", ()),
+        ("web", "DELETE FROM visits", ()),
+        ("web", "DELETE FROM searches", ()),
+        ("activity", "DELETE FROM events", ()),
+        ("activity", "DELETE FROM commands WHERE state!='pending'", ()),
+        ("activity", "DELETE FROM fix_jobs WHERE state NOT IN ('pending','running')", ()),
+        ("requests", """DELETE FROM requests WHERE state!='pending'
+                        AND NOT (state='approved' AND id IN (SELECT request_id FROM admin_asks WHERE always=1))""", ()),
+        ("links", "DELETE FROM invites WHERE revoked=1", ()),
+        ("play", "DELETE FROM sessions", ()),
+        ("play", "DELETE FROM game_play", ()),
+        ("play", "DELETE FROM usage WHERE day!=?", (today,)),
+        ("play", "DELETE FROM grants WHERE day!=?", (today,)),
+    ]
+    out: dict[str, int] = {}
+    with db.tx() as c:
+        _remember_chat_id(c)
+        for what, sql, args in steps:
+            out[what] = out.get(what, 0) + c.execute(sql, args).rowcount
+        # What pointed at something that is gone now.
+        c.execute("DELETE FROM admin_asks WHERE request_id NOT IN (SELECT id FROM requests)")
+        for table in ("chat_members", "chat_names"):
+            c.execute(f"DELETE FROM {table} WHERE conv LIKE 'group-%' AND conv NOT IN (SELECT id FROM chat_groups)")
+    sweep_pictures(db)
+    return out
 
 
 def sweep_pictures(db: DB) -> int:

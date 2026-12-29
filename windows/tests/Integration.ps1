@@ -152,6 +152,79 @@ if ($ep.data.action -eq "wait") {
 }
 $oops = Pipe @{ op = "problem"; detail = "Chrome could not start: The system cannot find the file specified." }
 Check "the shell can report something that would not start" $oops.ok ($oops | ConvertTo-Json)
+# The titles Chrome gave on a real kid PC (2026-12-22) for blocked pages, and pages that did open.
+Add-Type -Path (Resolve-Path "$BuildDir\Helper\KidsPc.Shared.dll").Path
+$read = { param($t) [KidsPc.Shared.BlockedSites]::SiteInTitle($t) }
+Check "blocked page: the site is read from Chrome's title" ((& $read "www.youtube.com - Google Chrome") -eq "youtube.com" -and (& $read "example.com - Google Chrome") -eq "example.com")
+Check "opened pages and new tabs aren't taken for blocked ones" (-not (& $read "Christmas - Wikipedia - Google Chrome") -and -not (& $read "New Tab - Google Chrome") -and -not (& $read "example.com"))
+$only = [KidsPc.Shared.WebRules]::new("allowlist", [Collections.Generic.List[string]]@("google.com", "epicgames.com/id"), $null, $null)
+$open = [KidsPc.Shared.WebRules]::new("filtered", [Collections.Generic.List[string]]@(), $null, $null)
+$shutFor = { param($r, $h) [KidsPc.Shared.BlockedSites]::IsBlocked($r, $h) }
+Check "blocked sites follow the rules" ((& $shutFor $only "youtube.com") -and (& $shutFor $only "notgoogle.com") -and (& $shutFor $only "epicgames.com") -and
+  -not (& $shutFor $only "maps.google.com") -and -not (& $shutFor $only "www.google.com") -and -not (& $shutFor $open "youtube.com"))
+# Blocked websites: the shell passes on the site's name from Chrome's title; only one the rules keep shut is reported.
+foreach ($site in "youtube.com", "en.wikipedia.org") { Pipe @{ op = "site_seen"; detail = $site } | Out-Null }
+
+# The PC's own policy file: our number goes in, everything else in it stays.
+[Reflection.Assembly]::LoadFrom((Resolve-Path "$BuildDir\Helper\KidsPcHelper.dll").Path) | Out-Null
+
+# When an update may sign the kid out, with a made-up clock: never in a game that is still starting, or in a call.
+$script:upMin = 60.0
+$q = [KidsPc.Helper.QuietTime]::new([Func[TimeSpan]] { [TimeSpan]::FromMinutes($script:upMin) })
+$mins = { param($m) [TimeSpan]::FromMinutes($m) }
+Check "updates: a helper that just started doesn't know yet whether he is busy" (-not $q.ForAWhile)
+Check "updates: his screen just started and he did nothing yet, so one may go in" ($q.During((& $mins 1)))
+$script:upMin = 65; Check "updates: five quiet minutes are enough" $q.ForAWhile
+$q.Busy(); $script:upMin = 66.2
+Check "updates: Fortnite's gap a minute after he pressed it is not a quiet moment" (-not $q.ForAWhile)
+Check "updates: not right after sign-in either, once he started something" (-not $q.During((& $mins 2)))
+$script:upMin = 69.9; Check "updates: still waiting just before five minutes" (-not $q.ForAWhile)
+$script:upMin = 70; Check "updates: five minutes after the last game or call, one may go in" $q.ForAWhile
+Check "updates: a game before the restart doesn't hold one back after it" ($q.During((& $mins 1)))
+Check "the helper hears that a game is starting" ((Pipe @{ op = "game_start" }).ok)
+$pa = [KidsPc.Helper.PolicyAnnouncer]
+$first = $pa::WithNumber([byte[]]@(), 1)
+$other = [byte[]]($first + [Text.Encoding]::Unicode.GetBytes("[other]"))
+$again = $pa::WithNumber($other, 2)
+Check "policy file: the number changes and the rest stays" ($again.Length -eq $other.Length -and [Text.Encoding]::Unicode.GetString($again, 8, $again.Length - 8).EndsWith("[other]") -and (Compare-Object $other $again -SyncWindow 0).Count -eq 2)
+$ini = $pa::NextIni("[General]`r`ngPCUserExtensionNames=[{A}]`r`nVersion=65539`r`n")
+Check "gpt.ini: one version higher, other lines kept" ($ini.Item2 -eq 65540 -and $ini.Item1 -match "gPCUserExtensionNames=\[\{A\}\]" -and $ini.Item1 -match "Version=65540") $ini.Item1
+
+# Asking for a blocked website: the card asks the helper about it, his ask reaches the parents, and after a yes the
+# website opens in the Chrome he already has open, without a restart.
+$sst = Pipe @{ op = "site_state"; detail = "example.com" }
+Check "blocked website: he can ask for it" ($sst.data.blocked -eq $true -and $sst.data.asked -eq $false) ($sst | ConvertTo-Json)
+Check "allowed website: nothing to ask" ((Pipe @{ op = "site_state"; detail = "en.wikipedia.org" }).data.blocked -eq $false)
+$chromeExe = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
+$dbg = "http://127.0.0.1:9333"
+$cr = Start-Process $chromeExe -PassThru -ArgumentList "--headless=new", "--remote-debugging-port=9333", "--user-data-dir=$work\ask-chrome", "--no-first-run", "about:blank"
+function PageTitle($url) {   # opens the address in a new tab and gives the title Chrome puts on it
+  $t = Invoke-RestMethod "$dbg/json/new?$url" -Method Put
+  $title = ""
+  for ($n = 0; $n -lt 8; $n++) { Start-Sleep 1; $title = @(Invoke-RestMethod "$dbg/json/list" | ForEach-Object { $_ } | Where-Object { $_.id -eq $t.id })[0].title; if ($title -and $title -ne "about:blank") { break } }
+  Invoke-RestMethod "$dbg/json/close/$($t.id)" | Out-Null
+  return $title
+}
+for ($i = 0; $i -lt 30; $i++) { try { Invoke-RestMethod "$dbg/json/version" | Out-Null; break } catch { Start-Sleep 1 } }
+$before = PageTitle "https://example.com/"
+Check "Chrome itself keeps the website shut and titles the page with its name" ([KidsPc.Shared.BlockedSites]::SiteInTitle("$before - Google Chrome") -eq "example.com") "title: $before"
+Start-Sleep 45   # Chrome reads its rules again once by itself soon after it starts; that must not be what opens the website
+$ask = Pipe @{ op = "request"; kind = "site"; detail = "example.com"; note = "for homework" }
+$row = @(Invoke-RestMethod "$hub/api/parent/requests" -WebSession $s | ForEach-Object { $_ } | Where-Object { $_.kind -eq "site" })
+Check "his ask for a website reaches the parents" ($ask.ok -and $row.Count -eq 1 -and $row[0].detail -eq "example.com" -and $row[0].note -eq "for homework") ($row | ConvertTo-Json)
+Check "a whole-web ask is refused" (-not (Pipe @{ op = "request"; kind = "site"; detail = "*" }).ok)
+function OpensWithin($url, $what) {   # in the Chrome that is already running
+  $said = Get-Date; $title = ""
+  while (((Get-Date) - $said).TotalSeconds -lt 40) { $title = PageTitle $url; if ($title -eq "Example Domain") { break } }
+  Check "$what opens in the running Chrome within 40 seconds (took $([int]((Get-Date) - $said).TotalSeconds) s)" ($title -eq "Example Domain") "title: $title"
+}
+Invoke-RestMethod "$hub/api/parent/requests/$($row[0].id)" -Method Post -WebSession $s -ContentType application/json -Body '{"approve":true}' | Out-Null
+OpensWithin "https://example.com/" "after a yes the website"
+Invoke-RestMethod "$hub/api/parent/sites" -Method Post -WebSession $s -ContentType application/json -Body '{"domain":"example.org"}' | Out-Null
+OpensWithin "https://example.org/" "a second website a parent allows"
+Check "and he isn't offered to ask again" ((Pipe @{ op = "site_state"; detail = "example.com" }).data.blocked -eq $false)
+Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" | Where-Object { $_.CommandLine -like "*ask-chrome*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+
 $bad = Pipe @{ op = "install"; gameId = 9999 }
 Check "install unapproved game refused" ($bad.data.action -eq "refused")
 
@@ -202,6 +275,8 @@ $srch = @(); for ($i = 0; $i -lt 10 -and $srch.Count -eq 0; $i++) { Start-Sleep 
 Check "chrome history: search reached the hub and is flagged" (@($srch | Where-Object { $_.term -eq "sexy pics" -and $_.flagged -eq 1 }).Count -eq 1) (Get-Content "$work\helper.out.log" -Tail 20 | Out-String)
 $pages = Invoke-RestMethod "$hub/api/parent/visits/adam" -WebSession $s
 Check "chrome history: page visit reached the hub" (@($pages | Where-Object { $_.domain -eq "en.wikipedia.org" }).Count -ge 1)
+$shut = @(); for ($i = 0; $i -lt 10 -and $shut.Count -eq 0; $i++) { $shut = @(Invoke-RestMethod "$hub/api/parent/visits/adam" -WebSession $s | Where-Object { $_.blocked -eq 1 }); if ($shut.Count -eq 0) { Start-Sleep 3 } }
+Check "blocked website reached the hub, an allowed one is not called blocked" ($shut.Count -eq 1 -and $shut[0].domain -eq "youtube.com") ($shut | ConvertTo-Json)
 $cp2 = Get-ItemProperty "HKLM:\SOFTWARE\Policies\Google\Chrome"
 Check "chrome search goes to Google Web results (no AI Overview)" ($cp2.DefaultSearchProviderSearchURL -like "*udm=14*")
 
@@ -228,6 +303,25 @@ $shared = Invoke-RestMethod "$hub/api/parent/chat-shared" -WebSession $s
 Check "kid's picture and link reach the parents" ($pic.ok -and @($shared | Where-Object { $_.picture -and $_.links -contains "www.example.com" }).Count -eq 1) ($pic, $shared | ConvertTo-Json -Depth 5)
 $page = Invoke-RestMethod "$hub/join/$($inv.code)/chat"
 Check "friend sees the kid's picture" (@($page.messages | Where-Object { $_.picture -and $_.sender -eq "Adam" }).Count -eq 1) ($page | ConvertTo-Json -Depth 5)
+
+# Calls: the friend rings from their page, the kid's screen hears it through the helper and answers; then the kid rings back.
+$calls = Pipe @{ op = "calls"; detail = "" }
+$fid = @($calls.data.friends)[0].id
+Check "kid's list of friends to call" ($fid -eq $fc.id -and @($calls.data.friends)[0].name -eq "Max") ($calls | ConvertTo-Json -Depth 5)
+$rung = Invoke-RestMethod "$hub/join/$($inv.code)/call" -Method Post -ContentType application/json -Body '{"kid":"adam"}'
+$in = (Pipe @{ op = "calls"; detail = "" }).data.incoming
+Check "a friend's call rings on the PC" ($rung.state -eq "ringing" -and $in.id -eq $rung.id -and $in.name -eq "Max") ($rung, $in | ConvertTo-Json)
+$ans = Pipe @{ op = "call_answer"; detail = "$($in.id)" }
+$tok = Pipe @{ op = "voice_token"; detail = "$($in.id)" }
+Check "answering gives him the room" ($ans.data.state -eq "answered" -and $tok.data.room -eq "room-adam" -and $tok.data.token) ($ans, $tok | ConvertTo-Json -Depth 5)
+$back = Pipe @{ op = "call"; detail = $fid }
+$live = Invoke-RestMethod "$hub/join/$($inv.code)/live"
+Check "the kid's call rings on the friend's page" ($back.data.state -eq "ringing" -and $live.incoming.name -eq "Adam") ($back, $live | ConvertTo-Json -Depth 5)
+Pipe @{ op = "call_cancel"; detail = "$($back.data.id)" } | Out-Null
+$missed = @((Pipe @{ op = "chat_convs" }).data.convs | Where-Object { $_.id -eq $fid })[0]
+Check "hanging up leaves a missed call in their chat" ((Invoke-RestMethod "$hub/join/$($inv.code)/chat").messages[-1].text -eq "Missed call") ($missed | ConvertTo-Json)
+$nobody = Pipe @{ op = "call"; detail = "kid:nobody" }
+Check "he can't call anyone else, and is told so plainly" (-not $nobody.ok -and $nobody.error -like "*can't call*") ($nobody | ConvertTo-Json)
 
 # Managed apps: the helper should install Steam on its own (Chrome is preinstalled on CI runners).
 $steamOk = $false
@@ -401,6 +495,35 @@ Check "Edge catcher is watching" ("$catcher" -match "Edge catcher on") "$catcher
 $assoc = (Get-ItemProperty "HKLM:\SOFTWARE\Policies\Microsoft\Windows\System" -ErrorAction SilentlyContinue).DefaultAssociationsConfiguration
 Check "default-apps policy file set" ("$assoc" -like "*default-apps.xml" -and (Test-Path "$assoc")) "$assoc"
 
+# His time runs out in a game: it goes on a few minutes, or until he leaves it once he pressed "Finish my game".
+$t0 = [DateTimeOffset]::Now
+function Overtime($asked, $steps) {   # steps: minutes since the start, locked, why, games running. Returns the end in minutes ("-" = closed).
+  $o = New-Object KidsPc.Shared.Overtime
+  ($steps | ForEach-Object { $u = $o.Tick($_[1], $_[2], [int[]] $_[3], $asked, 3, 45, $t0.AddMinutes($_[0])); if ($null -eq $u) { "-" } else { [math]::Round(($u - $t0).TotalMinutes) } }) -join " "
+}
+$on = @(0, $false, "", @(7))
+$r = Overtime $false @($on, @(1, $true, "time", @(7)), @(3.9, $true, "time", @(7)), @(4.1, $true, "time", @(7)), @(5, $true, "time", @(7)))
+Check "no press: the game goes on for the grace minutes" ($r -eq "- 4 4 - -") $r
+$r = Overtime $true @($on, @(1, $true, "time", @(7)), @(30, $true, "bedtime", @(7)), @(45.9, $true, "time", @(7)), @(46.1, $true, "time", @(7)))
+Check "Finish my game: it goes on, bedtime or not, up to the limit" ($r -eq "- 46 46 46 -") $r
+$r = Overtime $true @($on, @(1, $true, "time", @(7)), @(20, $true, "time", @(7)), @(20.5, $true, "time", @()), @(20.9, $true, "time", @(7)), @(22, $true, "time", @(8)), @(23, $true, "time", @(7)))
+Check "it ends when he leaves the game, not when it blinks, and another game doesn't count" ($r -eq "- 46 46 46 46 - -") $r
+$r = Overtime $true @($on, @(1, $true, "time", @(7)), @(2, $true, "paused", @(7)), @(3, $true, "time", @(7)))
+Check "a parent's pause holds the minutes he has to finish, and doesn't use them up" ($r -eq "- 46 - 47") $r
+$r = Overtime $false @($on, @(1, $true, "paused", @(7)), @(30, $true, "paused", @(7)), @(31, $true, "time", @(7)), @(35, $true, "time", @(7)))
+Check "time is up when the pause ends: the game gets its last minutes" ($r -eq "- - - 34 -") $r
+$r = Overtime $false @($on, @(1, $true, "paused", @(7)), @(1500, $true, "bedtime", @(7)))
+Check "a pause that ran past midnight gives no extra minutes" ($r -eq "- - -") $r
+$o = New-Object KidsPc.Shared.Overtime
+$null = $o.Tick($false, "", [int[]] @(7), $false, 3, 45, $t0)
+$null = $o.Tick($true, "paused", [int[]] @(7), $false, 3, 45, $t0.AddMinutes(1))
+$null = $o.Tick($true, "paused", [int[]] @(7, 8), $false, 3, 45, $t0.AddMinutes(2))
+Check "paused: the game that was open stays, one started later doesn't" (($o.Paused -join ",") -eq "7") ($o.Paused -join ",")
+$r = Overtime $true @($on, @(1, $true, "bedtime", @()), @(2, $true, "bedtime", @(7)))
+Check "not in a game when time runs out: nothing to finish" ($r -eq "- - -") $r
+$fg = Pipe @{ op = "finish_game" }
+Check "Finish my game is refused with time left" ($fg.ok -eq $false) ($fg | ConvertTo-Json)
+
 # Lock: a parent sets every day to 0 minutes in Playtimes (the hub's DB owns the rules, not config.yaml).
 Invoke-RestMethod "$hub/api/parent/playtimes/adam" -Method Put -WebSession $s -ContentType application/json `
   -Body '{"days":[0,1,2,3,4,5,6],"daily_minutes":0,"bedtime":"23:59","windows":[]}' | Out-Null
@@ -421,6 +544,56 @@ try {
   [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
   $bmp.Save("$work\shell.png")
 } catch { Write-Host "screenshot skipped: $_" }
+
+# The Christmas tour, rehearsed on the real home screen: it opens, nothing skips it, and going through
+# it step by step leaves him on his own games.
+# From December 25 to January 1 the real tour opens by itself too, so it is marked as seen before the PC unlocks.
+$tourDir = Join-Path $env:LOCALAPPDATA "KidsPc"
+New-Item -ItemType Directory -Force $tourDir | Out-Null
+Set-Content "$tourDir\tour.txt" "seen before"
+Set-Content "$tourDir\tour-rehearsal.txt" ""
+Invoke-RestMethod "$hub/api/parent/playtimes/adam" -Method Put -WebSession $s -ContentType application/json `
+  -Body '{"days":[0,1,2,3,4,5,6],"daily_minutes":1440,"bedtime":"","windows":[]}' | Out-Null
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+function TourButton([string[]] $names) {
+  $mine = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::ProcessIdProperty, $shell.Id)
+  foreach ($w in [System.Windows.Automation.AutomationElement]::RootElement.FindAll("Children", $mine)) {
+    foreach ($n in $names) {
+      $b = $w.FindFirst("Descendants", (New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::NameProperty, $n)))
+      if ($b -and -not $b.Current.IsOffscreen) { return $b }
+    }
+  }
+}
+for ($i = 0; $i -lt 40; $i++) { $on = TourButton "Show me around"; if ($on) { break }; Start-Sleep 1 }
+Check "Christmas rehearsal opens on the real home screen" ($null -ne $on)
+if ($on) {
+  $steps = 0; $skips = 0
+  while ($on -and $steps -lt 20) {
+    if (TourButton "Skip, I'll explore", "Skip") { $skips++ }
+    $on.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    $steps++
+    Start-Sleep -Milliseconds 700
+    $on = TourButton "Next", "Go to my games"
+  }
+  Check "nothing skips the Christmas tour" ($skips -eq 0)
+  Start-Sleep 7   # past the next refresh, so it would show if it opened again
+  Check "Next leads through the whole tour and closes it for good" ($steps -ge 6 -and $steps -lt 20 -and $null -eq (TourButton "Show me around", "Next", "Go to my games")) "$steps presses"
+}
+Check "a rehearsal leaves Christmas morning alone" ((Get-Content "$tourDir\tour.txt") -eq "seen before" -and -not (Test-Path "$tourDir\tour-rehearsal.txt"))
+
+# A parent's Pause: a program he has open goes behind the lock screen, stays running, and is back after Resume.
+Add-Type -Namespace Win -Name Pause -MemberDefinition '[DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);'
+$open = Start-Process charmap.exe -PassThru
+for ($i = 0; $i -lt 20 -and $open.MainWindowHandle -eq 0; $i++) { Start-Sleep -Milliseconds 500; $open.Refresh() }
+$window = $open.MainWindowHandle
+Check "the test program has a window" ($window -ne 0 -and -not [Win.Pause]::IsIconic($window))
+Invoke-RestMethod "$hub/api/parent/kids/adam/pause" -Method Post -WebSession $s -ContentType application/json -Body '{"minutes":0}' | Out-Null
+for ($i = 0; $i -lt 20 -and -not [Win.Pause]::IsIconic($window); $i++) { Start-Sleep 1 }
+Check "Pause: his program goes behind the lock screen and keeps running" ([Win.Pause]::IsIconic($window) -and -not $open.HasExited)
+Invoke-RestMethod "$hub/api/parent/kids/adam/pause" -Method Delete -WebSession $s | Out-Null
+for ($i = 0; $i -lt 20 -and [Win.Pause]::IsIconic($window); $i++) { Start-Sleep 1 }
+Check "Resume: it is back as it was" (-not [Win.Pause]::IsIconic($window) -and -not $open.HasExited)
+Stop-Process $open -Force -ErrorAction SilentlyContinue
 
 Get-Process KidsPcShell -ErrorAction SilentlyContinue | Stop-Process -Force
 Stop-Process $helper -Force -ErrorAction SilentlyContinue

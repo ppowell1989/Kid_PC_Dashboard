@@ -29,7 +29,8 @@ internal static class StrayWindows
 
     // Words in a window title that mean a person has to type something there. GUESS at the titles.
     // "install" keeps Steam's own Install box up: the PC opens it on purpose for a free game that isn't on his account yet.
-    private static readonly string[] SignInWords = ["sign in", "sign-in", "login", "log in", "steam guard", "verify", "install"];
+    // "on-screen keyboard" is Steam's, for typing with a controller: it was hidden the moment it opened (Adam's PC, 2026-12-24).
+    private static readonly string[] SignInWords = ["sign in", "sign-in", "login", "log in", "steam guard", "verify", "install", "on-screen keyboard"];
 
     private const string HiddenMark = "KidsPc.Hidden", InUseMark = "KidsPc.InUse";
 

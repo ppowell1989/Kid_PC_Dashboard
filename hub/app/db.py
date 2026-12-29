@@ -44,7 +44,7 @@ CREATE TABLE IF NOT EXISTS status (        -- last heartbeat per kid
 CREATE TABLE IF NOT EXISTS requests (
     id          INTEGER PRIMARY KEY,
     kid_id      TEXT NOT NULL,
-    kind        TEXT NOT NULL CHECK (kind IN ('game','time','site','admin')),
+    kind        TEXT NOT NULL CHECK (kind IN ('game','time','site','admin','gift')),
     detail      TEXT NOT NULL,          -- game title / minutes / domain
     note        TEXT DEFAULT '',
     state       TEXT NOT NULL DEFAULT 'pending' CHECK (state IN ('pending','approved','declined')),
@@ -84,6 +84,29 @@ CREATE TABLE IF NOT EXISTS invites (
     created_at  TEXT NOT NULL DEFAULT (datetime('now')),
     revoked     INTEGER NOT NULL DEFAULT 0,
     verified_by TEXT DEFAULT ''          -- discord user id when friend_verification = discord_oauth
+);
+CREATE TABLE IF NOT EXISTS friend_links (   -- links that open a friend's (or relative's) page; see friends.py
+    code       TEXT PRIMARY KEY,
+    person     TEXT NOT NULL               -- invites.person
+);
+CREATE TABLE IF NOT EXISTS friend_alerts (  -- browsers and phones that get "Adam is calling" (webpush.py)
+    id       INTEGER PRIMARY KEY,
+    person   TEXT NOT NULL,
+    link     TEXT NOT NULL,                -- the link they opened the page with, so a tap opens the same page
+    endpoint TEXT NOT NULL UNIQUE,
+    p256dh   TEXT NOT NULL,
+    auth     TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS calls (          -- ringing and just-finished calls (calls.py); kept two days
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,   -- never used twice: a PC remembers the last one it handled
+    caller      TEXT NOT NULL,             -- kid:<id> or friend:<person>
+    callee      TEXT NOT NULL,
+    caller_name TEXT NOT NULL,
+    callee_name TEXT NOT NULL,
+    room        TEXT NOT NULL,             -- the voice room they meet in
+    conv        TEXT NOT NULL,             -- the chat a missed call is written in
+    state       TEXT NOT NULL,             -- ringing / answered / declined / missed
+    at          REAL NOT NULL              -- unix time it started ringing
 );
 CREATE TABLE IF NOT EXISTS device_apps (    -- what the helper reports about managed apps on each PC
     kid_id TEXT NOT NULL,
@@ -346,6 +369,7 @@ MIGRATIONS = [
     # 'friend' = one kid's friend (voice + their own chat with that kid); 'relative' = a family member outside the
     # house (Grandma, an aunt, a cousin): not tied to one kid, chats only in the groups a parent puts them in.
     ("invites", "kind", "TEXT NOT NULL DEFAULT 'friend'"),
+    ("invites", "person", "TEXT NOT NULL DEFAULT ''"),   # rows of the same friend (one per kid) share this; see friends.py
     # 1 = the hub puts this game on the kid's PC by itself. Approvals made before automatic installs existed
     # stay 0 (the kid installs them from Get more games), so an upgrade never starts a pile of big downloads.
     ("approvals", "auto_install", "INTEGER NOT NULL DEFAULT 0"),
@@ -372,11 +396,14 @@ MIGRATIONS = [
     ("console_players", "enforce", "INTEGER NOT NULL DEFAULT 0"),  # 1 = block his Xbox when he is locked on the hub
     ("console_players", "blocked", "INTEGER NOT NULL DEFAULT 0"),  # Xbox blocked right now, as last read or set
     ("console_players", "hub_block", "TEXT DEFAULT ''"),          # until when the hub blocked it ('' = hub didn't)
+    ("status", "finishing", "INTEGER NOT NULL DEFAULT 0"),        # time is up and he is finishing the match he was in
     ("grants", "points", "INTEGER NOT NULL DEFAULT 0"),           # Skylight points paid for these minutes (0 = not bought)
     # Games paid for with Skylight points: the kid offers points with his request (held, not taken), a parent's Buy takes
     # them, cancelling that purchase gives them back. See skylight.game_offer.
     ("requests", "points", "INTEGER NOT NULL DEFAULT 0"),         # points he offered for this game (0 = a plain ask)
     ("requests", "price", "TEXT DEFAULT ''"),                     # the store price the points were worked out from
+    ("requests", "asked_by", "TEXT NOT NULL DEFAULT ''"),         # who asked, when it wasn't the kid ("Claude", fix.py)
+    ("admin_asks", "own_game", "INTEGER NOT NULL DEFAULT 0"),     # 1 = the launcher of one of his games: any yes counts every time
     ("purchases", "points", "INTEGER NOT NULL DEFAULT 0"),        # points taken in Skylight when the parent pressed Buy
     ("purchases", "points_member", "TEXT DEFAULT ''"),            # whose Skylight points (so they can go back)
     ("purchases", "points_back", "INTEGER NOT NULL DEFAULT 0"),   # 1 = given back (the purchase was cancelled)
@@ -416,6 +443,7 @@ class DB:
         ("commands", "'hwtest_stop','desktop')", "'hwtest_stop','desktop','curseforge')"),
         ("commands", "'desktop','curseforge')", "'desktop','curseforge','run_admin')"),
         ("requests", "'game','time','site')", "'game','time','site','admin')"),
+        ("requests", "'time','site','admin')", "'time','site','admin','gift')"),
     ]
 
     def _widen_launchers(self) -> None:

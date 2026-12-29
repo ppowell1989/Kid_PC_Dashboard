@@ -1,7 +1,7 @@
 """Time-limit arithmetic. Pure functions so they are easy to test.
 
 Each kid has one rule per day of the week (a "playtime"): a daily minute limit, a bedtime, and
-optional play windows. Parents edit them in the dashboard's Playtimes tab; until they do, the
+optional play windows. Parents edit them in the dashboard, on the kid's Time page; until they do, the
 daily_minutes/bedtime in config.yaml are used. With no windows, any time before bedtime is play time,
 and last night's bedtime lasts until DAY_START: midnight starts a new day's minutes, not a new play time.
 """

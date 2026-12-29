@@ -90,10 +90,27 @@ public sealed class PipeServer(HttpClient http, DeviceConfig cfg, StateCache cac
                 var r = await http.PostAsJsonAsync("/api/device/requests", new { kind = req.Kind, detail = req.Detail, note = req.Note ?? "", @ref = req.Ref ?? "" }, ct);
                 return r.IsSuccessStatusCode ? Ok(new { sent = true }) : new(false, "The hub did not accept the request.");
 
-            case "voice_token":
+            case "game_start":   // he pressed a game or a store: it can take a minute before any of its programs shows
+                cache.Quiet.Busy();
+                return Ok(new { });
+
+            case "voice_token":   // Detail = the call it is for (its room), or nothing for his own room
+                cache.Quiet.Busy();
                 if (cache.Snapshot([]).Locked) return new(false, "Voice chat is off while the PC is locked.");
-                var vt = await http.GetFromJsonAsync<VoiceToken>("/api/device/voice-token", Json.Options, ct);
-                return Ok(vt!);
+                return await HubJson<VoiceToken>(await http.GetAsync($"/api/device/voice-token?call={(long.TryParse(req.Detail, out var forCall) ? forCall : 0)}", ct), ct);
+
+            // Calls that ring (the hub keeps who is ringing whom).
+            case "calls":   // Detail = the voice room he is in right now, if any (asked every 2 seconds)
+                if (!string.IsNullOrEmpty(req.Detail)) cache.Quiet.Busy();
+                return await HubJson<CallNews>(await http.GetAsync($"/api/device/calls?room={Uri.EscapeDataString(req.Detail ?? "")}", ct), ct);
+
+            case "call":   // Detail = a friend's chat id, or kid:<id> for a brother
+                if (cache.Snapshot([]).Locked) return new(false, "Voice chat is off while the PC is locked.");
+                return await HubJson<CallStarted>(await http.PostAsJsonAsync("/api/device/call", new { to = req.Detail ?? "" }, ct), ct);
+
+            case "call_answer" or "call_decline" or "call_cancel":   // Detail = the call
+                return await HubJson<CallStarted>(await http.PostAsync(
+                    $"/api/device/call/{(long.TryParse(req.Detail, out var callId) ? callId : 0)}/{req.Op["call_".Length..]}", null, ct), ct);
 
             case "family_voice_token":   // the brothers' shared room; no invite link needed
                 if (cache.Snapshot([]).Locked) return new(false, "Voice chat is off while the PC is locked.");
@@ -121,6 +138,12 @@ public sealed class PipeServer(HttpClient http, DeviceConfig cfg, StateCache cac
                 }
                 return res;
             }
+
+            case "finish_game":   // "Finish my game" on the time warning: the game he is in stays open until he leaves it
+                if (cache.Rules is not { FinishMinutes: > 0 } fin || !(fin.Time.Warn || cache.GraceUntil is not null)) return new(false, "You can ask Mom or Dad for more time.");
+                if (!cache.InGame) return new(false, "This is for when you're in a game.");
+                cache.Finishing = true;   // HubSync's next look (a few seconds) takes it from here
+                return Ok(new { });
 
             case "game_discover":   // "Get more games" shelves to browse; the hub applies the parent's rating cap
                 return Ok(await http.GetFromJsonAsync<Discover>("/api/device/games/discover", Json.Options, ct) ?? new Discover("", []));
@@ -182,6 +205,16 @@ public sealed class PipeServer(HttpClient http, DeviceConfig cfg, StateCache cac
             case "app_closed":   // he closed a program from "Something stuck?" or the bar (often a frozen game): parents see it
                 if (!string.IsNullOrWhiteSpace(req.Detail)) TellParents("app_closed", req.Detail.Length > 300 ? req.Detail[..300] : req.Detail);
                 return Ok(new { });
+
+            case "site_seen":   // Chrome shows a page titled with only a site's name: one the rules keep shut?
+                if (req.Detail is { Length: > 0 and <= 253 } site && cache.Rules?.Web is { } web && BlockedSites.IsBlocked(web, site))
+                    TellParents("site_blocked", site.ToLowerInvariant());
+                return Ok(new { });
+
+            case "site_state":   // the same page, for the "Ask Mom or Dad" card: does the allow-list keep it shut, and did he ask already?
+                return Ok(new SiteState(
+                    req.Detail is { Length: > 0 and <= 253 } shut && cache.Rules?.Web is { Mode: "allowlist" } list && BlockedSites.IsBlocked(list, shut),
+                    cache.Rules?.PendingRequests.Any(p => p.Kind == "site" && p.Detail.Equals(req.Detail, StringComparison.OrdinalIgnoreCase)) == true));
 
             default:
                 return new(false, $"unknown op {req.Op}");

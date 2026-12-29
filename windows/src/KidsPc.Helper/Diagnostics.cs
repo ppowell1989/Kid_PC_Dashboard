@@ -48,7 +48,7 @@ public sealed class Diagnostics(HttpClient http, DeviceConfig cfg, StateCache ca
         Try(report, "signed_in", () => deployer.SignedIn());
         Try(report, "free_gb", () => deployer.FreeGb());
         Try(report, "steam", deployer.SteamReport);
-        Try(report, "run_as_kid", askForAdmin.Report);   // compatibility settings left on Marvel Rivals' launcher; empty is right
+        Try(report, "run_as_kid", askForAdmin.Report);   // compatibility settings on Marvel Rivals' launcher; RunAsInvoker is right
         Try(report, "firewall", gameFirewall.Report);
         Try(report, "steam_components", steamRuntimes.Report);
         Try(report, "admin_boxes", adminRequests.Report);   // each time Windows asked for a parent's password on his screen

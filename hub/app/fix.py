@@ -1,6 +1,6 @@
 """Troubleshooting access: run a command on a kid's PC, or look at its screen, without sitting at it.
 
-A parent switches it on per kid (Family & Devices, Troubleshooting access) with their own password, and it stays on until
+A parent switches it on per kid (the kid's page, PC, Troubleshooting access) with their own password, and it stays on until
 a parent switches it off. While it is on, whoever is fixing something can queue jobs for that kid's PC:
 
 - who "admin":  a PowerShell script as Windows' own SYSTEM account (services, installs, logs, anything).
@@ -198,7 +198,7 @@ class JobIn(BaseModel):
 def run(kid_id: str, body: JobIn, who: str = Depends(fixer), db: DB = Depends(_db), settings: Settings = Depends(get_settings)):
     kid = _kid(settings, kid_id)
     if not access_for(db, kid.id)["on"]:
-        raise HTTPException(409, f"Troubleshooting access is off for {kid.name}'s PC. A parent switches it on in Family & Devices.")
+        raise HTTPException(409, f"Troubleshooting access is off for {kid.name}'s PC. A parent switches it on on that kid's page, under PC.")
     if body.who != "screen" and not body.script.strip():
         raise HTTPException(422, "script is empty")
     if body.computer and not db.one("SELECT 1 FROM devices WHERE kid_id=? AND computer=?", (kid.id, body.computer)):
@@ -206,6 +206,34 @@ def run(kid_id: str, body: JobIn, who: str = Depends(fixer), db: DB = Depends(_d
     jid = db.x("INSERT INTO fix_jobs(kid_id,who,script,why,timeout,computer,by) VALUES(?,?,?,?,?,?,?)",
                (kid.id, body.who, "" if body.who == "screen" else body.script, body.why.strip(), body.timeout, body.computer, who))
     return {"id": jid}
+
+
+class SiteAsk(BaseModel):
+    site: str = Field(min_length=3, max_length=200)     # "accounts.ea.com", or with a path to open just that part
+    why: str = Field(min_length=3, max_length=200)      # shown to the parents with the request
+
+
+@router.post("/api/fix/{kid_id}/site", status_code=201)
+def ask_for_site(kid_id: str, body: SiteAsk, who: str = Depends(fixer), db: DB = Depends(_db), settings: Settings = Depends(get_settings)):
+    """Asks the parents to allow a website the fixing needs. The key can only ask: a parent says yes or no."""
+    from .main import allowed_sites, site_asked_for   # imported here: main imports this module
+    kid = _kid(settings, kid_id)
+    if not access_for(db, kid.id)["on"]:
+        raise HTTPException(409, f"Troubleshooting access is off for {kid.name}'s PC. A parent switches it on on that kid's page, under PC.")
+    site = site_asked_for(body.site, path=True).lower()
+    if site in allowed_sites(db, settings):
+        raise HTTPException(409, f"{site} is allowed already.")
+    r = db.one("SELECT id FROM requests WHERE kid_id=? AND kind='site' AND detail=? AND state='pending'", (kid.id, site))
+    return {"id": r["id"] if r else db.x("INSERT INTO requests(kid_id,kind,detail,note,asked_by) VALUES(?,'site',?,?,?)",
+                                         (kid.id, site, body.why.strip(), who))}
+
+
+@router.get("/api/fix/sites/{rid}")
+def site_answer(rid: int, who: str = Depends(fixer), db: DB = Depends(_db)):
+    r = db.one("SELECT id, kid_id, detail AS site, state, decided_by, reason FROM requests WHERE id=? AND kind='site'", (rid,))
+    if not r:
+        raise HTTPException(404, "no such request")
+    return r
 
 
 def _job(db: DB, jid: int) -> dict:

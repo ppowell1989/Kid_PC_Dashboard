@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
+using KidsPc.Shared;
 
 namespace KidsPc.Shell;
 
@@ -17,13 +18,19 @@ public partial class MainWindow
         {
             _bar = new TaskBar(home: BringToFront, homeHandle: () => new WindowInteropHelper(this).Handle) { Owner = this };
             _bar.ShownChanged += MakeRoomForBar;
+            _bar.SiteSeen += async site =>
+            {
+                try { await _helper.GetAsync<object>(new PipeRequest("site_seen", Detail: site)); }
+                catch { /* helper restarting; the parents miss one line */ }
+            };
+            _bar.StuckSiteChanged += StuckOnSite;
             SizeChanged += (_, _) => MakeRoomForBar();
             MakeRoomForBar();
         }
         catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"task bar failed: {ex.Message}"); _bar = null; }   // the home screen works without it
     }
 
-    /// <summary>Keeps the bottom of the home screen (the Chat button, the status line) clear of the bar.
+    /// <summary>Keeps the bottom of the home screen (the status line, an open chat) clear of the bar.
     /// Locked, the bar is gone and the lock screen fills everything.</summary>
     private void MakeRoomForBar()
     {

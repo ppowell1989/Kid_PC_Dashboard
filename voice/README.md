@@ -3,10 +3,22 @@
 LiveKit (open source, self-hosted) runs in the compose stack. The hub issues every access token, so
 nobody can join without a link from you.
 
-- **One room per kid** (`room-adam`, `room-barrett`). The kid's "Chat with a friend" tile opens a
-  small always-on-top window with his room. Friends open their invite link in any browser and join it.
-- **Invite links** are created and revoked on the dashboard's Voice tab. Revoking a link stops it
-  working immediately and kicks that friend out of the room if they're in it.
+- **One room per kid** (`room-adam`, `room-barrett`). The kid's home screen has a "Friends and family" row
+  with Call and Message for each friend. Calls between the kids themselves are on unless a parent turns them off
+  (Settings > Playing together), because two boys with headsets on can't hear each other over a game, even side by side. A friend's page has a Call button for each kid they are friends with.
+- **One call that people are added to.** Whoever a kid calls comes into the call he is in, and a friend who calls him lands
+  there once he answers. A friend and a kid only share a call when that friend is on that kid's list. While a call is going,
+  the dashboard's Home shows who is in it with a **Join the call** button: it opens the call on the friends' address (a browser
+  only gives the microphone to an https page), with a link that works for ten minutes. The kids see the parent's name.
+- **Calls ring** (`hub/app/calls.py`). The kid's PC shows a ringing card over whatever is on screen (Answer, Not now, or
+  F8 in a game that holds the mouse); the friend's page rings too, and when it is closed their phone or browser gets an
+  alert (`hub/app/webpush.py`, standard Web Push, encrypted for that browser). Nobody answers in 45 seconds: it is a
+  missed call, written in their chat. When everyone else has left, the voice window closes by itself.
+- **Alerts are the friend's choice**: "Turn on alerts" on their page, once per device. An iPhone or iPad only allows them
+  after Share > Add to Home Screen. The hub makes its own key pair for this; there is nothing to set up.
+- **One link per friend**, for whichever kids a parent picks (Messages > People on the dashboard). Revoking it stops it
+  working immediately and kicks that friend out of the room if they're in it. Links from before this, one per kid, still
+  work: friends with the same name were joined into one, and each of their links opens the same page.
 - **Locked PC means no voice.** The helper refuses a voice token while time is up, and the shell
   closes the voice window when the lock screen appears.
 - Voice only: tokens grant audio publish/subscribe; the pages never ask for a camera.

@@ -13,10 +13,9 @@ public partial class MainWindow : Window
     private readonly IHelper _helper = App.DemoScene is null ? new PipeHelper() : new DemoHelper(App.DemoScene);
     private readonly DispatcherTimer _poll = new() { Interval = TimeSpan.FromSeconds(5) };
     private ShellState? _state;
-    private bool _warnedToday;
     private VoiceWindow? _voice;
     private readonly HashSet<int> _dismissed = [];
-    private int _shownMessage = -1;
+    private int? _shownMessage;    // null: none yet. The PC's own messages have negative numbers
 
     public MainWindow()
     {
@@ -25,12 +24,15 @@ public partial class MainWindow : Window
         _poll.Tick += async (_, _) => await RefreshAsync();
         Loaded += async (_, _) =>
         {
-            DrawBackdrop(); StartTaskBar(); StartStuck(); await RefreshAsync(); _poll.Start(); StartChat();
+            DrawBackdrop(); StartTaskBar(); StartStuck(); StartController(); await RefreshAsync(); _poll.Start(); StartChat(); StartCalls();
             if (App.DemoScene is { } scene) await ShowDemoSceneAsync(scene);
         };
         SizeChanged += (_, _) => DrawBackdrop();
+        HomeScroll.SizeChanged += (_, _) => { if (_state?.Rules is { } r) BuildFamily(r); };   // how many people fit in the row
         Closed += (_, _) => _voice?.Close();   // the voice window has no owner any more, so it would outlive the shell
         Theme.Changed += OnThemeChanged;
+        Launcher.MayStart = MayStart;
+        Launcher.Starting += async () => { try { await _helper.GetAsync<object>(new PipeRequest("game_start")); } catch { /* only holds an update back */ } };
         Launcher.Failed += (what, ex) => Dispatcher.Invoke(() => CouldNotStart(what, ex));
     }
 
@@ -110,14 +112,7 @@ public partial class MainWindow : Window
         if (!_state.HubReachable) StatusLine.Text = "Can't reach the home server. Your time is still counting down.";
         else if (DateTimeOffset.Now > _statusHold) StatusLine.Text = "";
 
-        if (t.Warn)
-        {
-            WarningText.Text = $"{t.MinutesLeft} minute{(t.MinutesLeft == 1 ? "" : "s")} left. Time to find a place to save.";
-            WarningBanner.Visibility = Visibility.Visible;
-            if (!_warnedToday) { _warnedToday = true; BringToFront(); }   // pull the shell in front of the game once so the warning is seen
-        }
-        if (!t.Warn) { WarningBanner.Visibility = Visibility.Collapsed; if (t.MinutesLeft > rules.WarningMinutes) _warnedToday = false; }
-        ShowGrace();
+        ShowTimeWarning(rules);
 
         var msg = _state.Messages?.LastOrDefault(m => !_dismissed.Contains(m.Id));
         if (msg is not null)
@@ -143,6 +138,7 @@ public partial class MainWindow : Window
         else
         {
             MessageBanner.Visibility = LockMessage.Visibility = Visibility.Collapsed;
+            ChatToast.CloseStaying();
         }
 
         if (_state.Locked && !t.Locked && _state.HubReachable)
@@ -154,13 +150,18 @@ public partial class MainWindow : Window
         }
         else if (_state.Locked)
         {
-            var pending = rules.PendingRequests.Any(r => r.Kind == "time");
+            var pending = TimeAskWaiting(rules);
             var title = t.LockReason switch
             {
                 "bedtime" => "It's bedtime", "paused" => "Mom or Dad paused the PC",
                 "outside_hours" => "It's not play time right now", _ => "Time's up for today",
             };
             var sub = pending ? "Your request was sent. Waiting for Mom or Dad." : "You can ask for a little more time.";
+            if (t.LockReason == "paused")
+            {
+                HoldPrograms();
+                if (!pending) sub = "Whatever you had open is still open. You get it back when they let you play again.";
+            }
             if (t.LockReason == "outside_hours" && !pending && NextPlayText(t.NextPlay) is { } next) sub = $"Play time starts {next}. {sub}";
             ShowLock(title, sub);
             _voice?.Close();
@@ -168,34 +169,22 @@ public partial class MainWindow : Window
         else
         {
             LockOverlay.Visibility = Visibility.Collapsed;
+            ShowLockChat();
             Topmost = StuckOverlay.Visibility == Visibility.Visible;   // "Something stuck?" stays above a frozen game
             _bar?.SetLocked(false);
+            KeyGuard.Locked = false;
+            BringProgramsBack();
         }
 
         _bar?.SetStores(rules.ManagedApps);
         _bar?.SetNetwork(_state.HubReachable);
         ShowPoints(rules);
+        ShowTimeAsk();
         BuildHomeTiles(rules);
         BuildFamily(rules);
         BuildCatalogue(rules);
+        TellOpenedSites(rules);
         MaybeStartTour(rules);
-    }
-
-    private DateTimeOffset? _graceTold;
-
-    /// <summary>Time ran out mid-game and the game has a few minutes to finish: say so on the banner, on the bar,
-    /// and once in a corner card over the game (which doesn't take the keyboard from it).</summary>
-    private void ShowGrace()
-    {
-        if (_state?.GraceUntil is not { } until || _state.Locked) return;
-        var words = $"Time's up! Finish your match or save. The game closes at {until.LocalDateTime:h:mm tt}.";
-        WarningText.Text = words;
-        WarningBanner.Visibility = Visibility.Visible;
-        var left = Math.Max(0, (int)Math.Ceiling((until - DateTimeOffset.Now).TotalMinutes));
-        _bar?.SetTime($"Finish up: {left}m", "FuelEmpty", raw: true);
-        if (_graceTold == until) return;
-        _graceTold = until;
-        ChatToast.Show(this, "Time's up", words, () => { }, stay: false);
     }
 
     /// <summary>"at 3:30 PM", "tomorrow at 3:30 PM" or "on Saturday at 9:00 AM", from the hub's next_play.</summary>
@@ -223,10 +212,14 @@ public partial class MainWindow : Window
     {
         LockTitle.Text = title;
         LockSub.Text = sub;
-        LockAsk.Visibility = canAsk ? Visibility.Visible : Visibility.Collapsed;
+        _lockCanAsk = canAsk;
+        ShowTimeAsk();
         if (!canAsk) LockStatus.Text = "";
         LockOverlay.Visibility = Visibility.Visible;
+        ShowLockChat();
+        SiteCard.Shut();
         _bar?.SetLocked(true);   // nothing to switch to while locked
+        KeyGuard.Locked = true;
         Topmost = true;      // stay above games while locked
         Activate();
     }
@@ -246,7 +239,7 @@ public partial class MainWindow : Window
         var percent = _state.InstallPercent ?? [];
         var onTheWay = rules.Games.Where(g => coming.ContainsKey(g.Id) && !_state.InstalledGameIds.Contains(g.Id)).ToList();
         // Only rebuild when something changed, so a tile doesn't lose its hover glow every time the shell polls.
-        var sig = string.Join("|", installed.Select(g => $"{g.Id}:{g.Title}:{g.ImageUrl}:{PlayedCaption(g)}:{g.Together}")) + $"|friends:{rules.Friends.Count}|"
+        var sig = string.Join("|", installed.Select(g => $"{g.Id}:{g.Title}:{g.ImageUrl}:{PlayedCaption(g)}:{g.Together}")) + "|"
             + string.Join("|", onTheWay.Select(g => $"{g.Id}:{coming[g.Id]}:{percent.GetValueOrDefault(g.Id, -1)}"));
         if (sig == _homeSig && HomeTiles.Children.Count > 0) return;
         _homeSig = sig;
@@ -262,7 +255,6 @@ public partial class MainWindow : Window
             HomeTiles.Children.Add(tile);
         }
         HomeTiles.Children.Add(Tile("Web\nChrome", () => Launcher.LaunchChrome(), glyph: "\uE774"));
-        HomeTiles.Children.Add(Tile("Chat with a friend\nVoice", OpenVoice, enabled: rules.Friends.Count > 0, glyph: "\uE720"));
         Recolour(HomeTiles);
     }
 
@@ -295,25 +287,40 @@ public partial class MainWindow : Window
         _catalogueSig = sig;
         CatalogueTiles.Children.Clear();
         foreach (var g in notInstalled)
-            CatalogueTiles.Children.Add(Tile($"{g.Title}\n{Caption(g)}", async () =>
-            {
-                if (coming.TryGetValue(g.Id, out var words))
-                {
-                    // Minecraft goes on only with one press at the PC (Install in the Store or the launcher). After 30 minutes
-                    // the helper calls it stuck and the tile said "needs Mom or Dad" with nothing open (Adam's and Barrett's
-                    // PCs, 2026-12-18): a tap opens the launcher (or its Store page) again, so the press can happen.
-                    if (g.Launcher == "minecraft" && Launcher.OpenStore("minecraft", "the Minecraft Launcher"))
-                    {
-                        StatusLine.Text = $"Opening Minecraft. Press {(g.LaunchRef.Equals("java", StringComparison.OrdinalIgnoreCase) ? "Play" : "Install")} there to get {g.Title}.";
-                        return;
-                    }
-                    StatusLine.Text = ComingText(g, words);
-                    return;
-                }
-                await InstallAsync(g);
-            }, image: g.ImageUrl, small: true));
+            CatalogueTiles.Children.Add(Tile($"{g.Title}\n{Caption(g)}", async () => await GetGameAsync(g), image: g.ImageUrl, small: true));
         ReadyPanel.Visibility = notInstalled.Count > 0 ? Visibility.Visible : Visibility.Collapsed;   // everything approved is on his PC already
         Recolour(CatalogueTiles);
+    }
+
+    /// <summary>A tap on one of his games that isn't on the PC yet: say how far along it is, or start the install.</summary>
+    private async Task GetGameAsync(Game g)
+    {
+        if (_state?.Installing is { } coming && coming.TryGetValue(g.Id, out var words))
+        {
+            // Minecraft goes on only with one press at the PC (Install in the Store or the launcher). After 30 minutes
+            // the helper calls it stuck and the tile said "needs Mom or Dad" with nothing open (Adam's and Barrett's
+            // PCs, 2026-12-18): a tap opens the launcher (or its Store page) again, so the press can happen.
+            if (g.Launcher == "minecraft" && Launcher.OpenStore("minecraft", "the Minecraft Launcher"))
+            {
+                StatusLine.Text = $"Opening Minecraft. Press {(g.LaunchRef.Equals("java", StringComparison.OrdinalIgnoreCase) ? "Play" : "Install")} there to get {g.Title}.";
+                return;
+            }
+            StatusLine.Text = ComingText(g, words);
+            return;
+        }
+        await InstallAsync(g);
+    }
+
+    /// <summary>A search result that is already one of his games: plays it, or says how its install is going. Never asks.</summary>
+    private Button HisGameTile(GameHit hit, Game g)
+    {
+        bool Here() => _state!.InstalledGameIds.Contains(g.Id);
+        var caption = Here() ? "On your PC \u00B7 Play" : _state!.Installing?.GetValueOrDefault(g.Id) ?? "Ready for you \u00B7 Install";
+        return Tile($"{hit.Name}\n{caption}", async () =>
+        {
+            if (Here()) Launcher.LaunchGame(g);
+            else await GetGameAsync(g);
+        }, image: string.IsNullOrEmpty(hit.ImageUrl) ? g.ImageUrl : hit.ImageUrl, small: true, accentCaption: true);
     }
 
     /// <summary>What a tap on a game that's on its way tells him.</summary>
@@ -465,11 +472,11 @@ public partial class MainWindow : Window
         Topmost = wasTop;
     }
 
-    private void DismissMessage(object s, RoutedEventArgs e) => ForgetMessage(_shownMessage);
+    private void DismissMessage(object s, RoutedEventArgs e) { if (_shownMessage is { } id) ForgetMessage(id); }
 
     private void ForgetMessage(int id)
     {
-        if (id >= 0) _dismissed.Add(id);
+        _dismissed.Add(id);
         if (id == _shownMessage) MessageBanner.Visibility = LockMessage.Visibility = Visibility.Collapsed;
     }
 
@@ -533,12 +540,6 @@ public partial class MainWindow : Window
         AskGameBox.Clear();
     }
 
-    private async void AskForTime(object s, RoutedEventArgs e) =>
-        await SendRequest("time", (string)((Button)s).Tag, "Sent! Waiting for Mom or Dad.", LockStatus);
-
-    private async void AskForTimeHome(object s, RoutedEventArgs e) =>
-        await SendRequest("time", "15", "Asked for 15 more minutes. Waiting for Mom or Dad.");
-
     private async void SearchKeyDown(object s, System.Windows.Input.KeyEventArgs e)
     {
         if (e.Key == System.Windows.Input.Key.Enter) { e.Handled = true; await SearchGamesAsync(); }
@@ -556,9 +557,14 @@ public partial class MainWindow : Window
         try
         {
             var hits = await _helper.GetAsync<List<GameHit>>(new PipeRequest("game_search", Detail: q)) ?? [];
-            SearchStatus.Text = hits.Count == 0 ? $"Nothing found for \"{q}\". You can still ask for it by name." : $"Games called \"{q}\". Tap one to ask Mom or Dad for it.";
+            Game? His(GameHit h) => h.GameId is { } id ? _state?.Rules?.Games.FirstOrDefault(x => x.Id == id) : null;
+            var have = hits.Count(h => His(h) is not null);
+            SearchStatus.Text = hits.Count == 0 ? $"Nothing found for \"{q}\". You can still ask for it by name."
+                : have == hits.Count ? $"Games called \"{q}\". {(have == 1 ? "This one is" : "These are")} yours already."
+                : $"Games called \"{q}\". Tap one to ask Mom or Dad for it{(have > 0 ? ", or to play one you have" : "")}.";
             foreach (var g in hits)
             {
+                if (His(g) is { } his) { SearchResults.Children.Add(HisGameTile(g, his)); continue; }
                 var asked = AlreadyAsked(g.Name);
                 var facts = asked ? "Asked, waiting" : HitFacts(g);
                 SearchResults.Children.Add(Tile(facts.Length == 0 ? g.Name : $"{g.Name}\n{facts}", () => ShowAsk(g), enabled: !asked, image: g.ImageUrl, small: true));
@@ -645,44 +651,47 @@ public partial class MainWindow : Window
         catch (Exception ex) { target.Text = $"Couldn't send. {Plain(ex)}"; }
     }
 
-    private void OpenVoice() => _ = OpenVoiceAsync(family: false);
+    private string _voiceRoom = "", _voiceRoomName = "";   // "family" or "friends", and the hub's name for the room
 
-    private string _voiceRoom = "";
-
-    /// <summary>Opens the voice window: his own room (friends join with invite links) or the family room
-    /// (both brothers, no link). Only one at a time, so switching rooms leaves the other one.</summary>
-    private async Task OpenVoiceAsync(bool family)
+    /// <summary>Opens the voice window for a call: his own room, the family room, or his brother's when the friend they
+    /// share is already in there. Only one at a time, so switching rooms leaves the other one.</summary>
+    /// <param name="calling">Who is being rung, for the window to say so ("" when they are already there).</param>
+    /// <param name="behind">He answered from inside a game: the window opens behind it and he keeps playing.</param>
+    private async Task OpenVoiceAsync(bool family, long call = 0, string calling = "", bool behind = false)
     {
         var room = family ? "family" : "friends";
-        if (_voice is { IsLoaded: true })
-        {
-            if (_voiceRoom == room)
-            {
-                if (_voice.WindowState == WindowState.Minimized) _voice.WindowState = WindowState.Normal;
-                _voice.Activate();
-                return;
-            }
-            _voice.Close();
-        }
         try
         {
-            var vt = await _helper.GetAsync<VoiceToken>(new PipeRequest(family ? "family_voice_token" : "voice_token"));
+            var vt = await _helper.GetAsync<VoiceToken>(new PipeRequest("voice_token", Detail: call.ToString()));
+            if (_voice is { IsLoaded: true })
+            {
+                if (_voiceRoomName == vt!.Room)   // one more person rung into the call he is already in
+                {
+                    _voice.Calling(calling);
+                    if (behind) return;
+                    if (_voice.WindowState == WindowState.Minimized) _voice.WindowState = WindowState.Normal;
+                    _voice.Activate();
+                    return;
+                }
+                _voice.Close();
+            }
             // No Owner: an owned window always sits above the home screen, so it would float over everything again.
-            var w = new VoiceWindow(vt!, _state!.Rules!.Kid.Name, Theme.Current, family);
+            var w = new VoiceWindow(vt!, _state!.Rules!.Kid.Name, Theme.Current, family, calling, behind);
             w.Closed += async (_, _) =>
             {
                 if (_voice != w) return;
-                _voice = null; _voiceRoom = "";
+                _voice = null; _voiceRoom = _voiceRoomName = "";
+                HangUpRinging();
                 RedrawFamily();
                 try { await _helper.GetAsync<object>(new PipeRequest("voice_state", Detail: "")); } catch { /* helper restarting */ }
             };
-            _voice = w; _voiceRoom = room;
+            _voice = w; _voiceRoom = room; _voiceRoomName = vt!.Room;
             w.Show();
-            RedrawFamily();   // the Talk button turns into "You're in family voice" straight away
+            RedrawFamily();   // the Talk button turns into "Talking" straight away
             try { await _helper.GetAsync<object>(new PipeRequest("voice_state", Detail: room)); } catch { /* only feeds the Family row */ }
         }
-        catch (HelperSaidNo no) { StatusLine.Text = no.Message; }      // "Voice chat is off while the PC is locked."
-        catch (Exception ex) { CouldNotStart("Voice chat", ex); }
+        catch (HelperSaidNo no) { CallSays(no.Message); HangUpRinging(); }      // "Voice chat is off while the PC is locked."
+        catch (Exception ex) { CouldNotStart("Voice chat", ex); HangUpRinging(); }
     }
 
     private void ShutDown(object s, RoutedEventArgs e)

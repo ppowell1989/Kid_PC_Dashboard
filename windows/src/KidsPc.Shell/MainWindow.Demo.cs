@@ -46,6 +46,14 @@ public partial class MainWindow
                 await Task.Delay(300);
                 ShowGroupAsk(["kid:nora", "friend:b", "relative:d"], "Minecraft weekend");
                 break;
+            case "new-message":   // Max and Mom wrote while he was playing: their cards and "All chats" say so
+                await PollConvsAsync();
+                _chatSeen["friend-demo"] = _chatSeen["family"] = 0;
+                UpdateBadge();
+                break;
+            case "asked":   // "Ask for more time" pressed over and over: one ask goes out, and the button says so
+                for (var i = 0; i < 5; i++) AskTimeButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                break;
             case "power":
                 OpenPower(this, new RoutedEventArgs());
                 break;
@@ -62,11 +70,27 @@ public partial class MainWindow
                 await Task.Delay(1500);                   // game art in place, so the tiles have their final size
                 StartTour(christmas: scene != "tour-plain", at: scene[5..]);
                 break;
+            case "site-ask":    // Chrome wouldn't open a website: the card that lets him ask for it
+                ShowSiteAsk("scratch.mit.edu");
+                break;
+            case "site-open":   // ...and the one when a parent said yes
+                SiteCard.Opened("scratch.mit.edu", () => { });
+                break;
             case "themes":
                 OpenThemes(this, new RoutedEventArgs());
                 break;
             case "voice":
-                OpenVoice();   // voice.html shows a made-up room when the token says "demo"
+                await OpenVoiceAsync(family: false);   // voice.html shows a made-up room when the token says "demo"
+                break;
+            case "calling":   // his own call, ringing
+                await OpenVoiceAsync(family: false, calling: "Max");
+                break;
+            case "friends":   // who to call or write to
+                await PollCallsAsync();
+                OpenFriends();
+                break;
+            case "call":      // a friend is calling
+                await PollCallsAsync();
                 break;
             case "family":
                 await OpenVoiceAsync(family: true);   // Nora is "in family voice" on the card behind it

@@ -70,12 +70,15 @@ Check "the helper's part is up" (Until 30 { Test-Path "$work\ready" }) (Get-Cont
 
 # ---- 1. asked, approved once
 $p = OpenGame
+$null = $p.Handle       # so its exit code can be read later
 $req = Until 40 { Waiting | Select-Object -First 1 }
 Check "Windows' password box became a request" ($req.kind -eq "admin") ($req | ConvertTo-Json)
 Check "it names the program" ($req.detail -match "Cool Game Installer" -and $req.admin.path -eq $tool) ($req | ConvertTo-Json)
 Check "with its options" ($req.admin.args -eq '/quiet "two words"') $req.admin.args
 Check "and says nobody signed it" ($req.admin.publisher -eq "") $req.admin.publisher
 Check "the box is gone from the screen" (Until 10 { -not (Get-Process consent -ErrorAction SilentlyContinue) })
+$p.WaitForExit(20000) | Out-Null
+Check "the program that asked hears 'cancelled', like after a No" ($p.ExitCode -eq 1223) $p.ExitCode
 Check "nothing ran before the answer" ((Ran).Count -eq 0) (Ran)
 Decide $req.id @{ approve = $true }
 Until 20 { (Ran).Count -ge 1 } | Out-Null
@@ -113,6 +116,71 @@ AsSystem "one" "start askkid $tool /kid"
 Until 20 { (Ran).Count -ge 4 } | Out-Null
 Check "a standard account's own program runs as administrator" (@(Ran)[-1] -match "\\askkid\|True\|/kid$") "$(Ran) $(Get-Content "$work\one.log" -Raw)"
 Check "his account is still a standard one" (-not (Get-LocalGroupMember -SID S-1-5-32-544 | Where-Object Name -match "askkid"))
+
+# ---- 6. a game's launcher that needs the rights at every start (Marvel Rivals): no box at all, and one yes lasts
+$mr = "${env:ProgramFiles(x86)}\Steam\steamapps\common\MarvelRivals"
+New-Item -ItemType Directory $mr -Force | Out-Null
+@'
+using System.IO; using System.Security.Principal;
+class P { static void Main(string[] a) { var i = WindowsIdentity.GetCurrent(); var admin = new WindowsPrincipal(i).IsInRole(WindowsBuiltInRole.Administrator);
+  File.AppendAllText(@"C:\kidspc-adminask\rivals.txt", admin + "|" + string.Join(",", a) + "\r\n"); System.Threading.Thread.Sleep(admin ? 8000 : 60000); } }
+'@ | Set-Content "$work\m.cs"
+& $csc /nologo "/out:$mr\MarvelRivals_Launcher.exe" "/win32manifest:$work\p.manifest" "$work\m.cs" | Out-Host
+"class S { static int Main() { System.Environment.SetEnvironmentVariable(`"__COMPAT_LAYER`", `"RunAsInvoker`"); var i = new System.Diagnostics.ProcessStartInfo(@`"$mr\MarvelRivals_Launcher.exe`", `"-steam`"); i.UseShellExecute = false; System.Diagnostics.Process.Start(i); return 0; } }" | Set-Content "$work\t.cs"
+& $csc /nologo "/out:$work\Steam2.exe" "$work\t.cs" | Out-Host
+function OpenRivals { Start-Process "$work\Steam2.exe" -Credential $cred -LoadUserProfile -WorkingDirectory $work | Out-Null }
+function AsAdmin { @(Get-Content "$work\rivals.txt" -ErrorAction SilentlyContinue | Where-Object { $_ -eq "True|-steam" }).Count }
+OpenRivals
+$req = Until 40 { Waiting | Select-Object -First 1 }
+Check "the game's launcher became a request, without Windows' box" ($req.admin.own_game -eq 1 -and -not (Get-Process consent -ErrorAction SilentlyContinue)) ($req | ConvertTo-Json)
+Check "the copy without the rights is gone" (-not (Get-Process MarvelRivals_Launcher -ErrorAction SilentlyContinue))
+Decide $req.id @{ approve = $true }
+Until 20 { (AsAdmin) -ge 1 } | Out-Null
+Start-Sleep 4
+Check "a plain yes starts it as administrator, and it is left running" ((AsAdmin) -eq 1 -and (Get-Process MarvelRivals_Launcher -ErrorAction SilentlyContinue)) (Get-Content "$work\rivals.txt" -Raw -ErrorAction SilentlyContinue)
+Until 20 { -not (Get-Process MarvelRivals_Launcher -ErrorAction SilentlyContinue) } | Out-Null
+OpenRivals
+Until 30 { (AsAdmin) -ge 2 } | Out-Null
+Check "the next start needs no answer" ((AsAdmin) -eq 2 -and (Waiting).Count -eq 0) (Get-Content "$work\rivals.txt" -Raw -ErrorAction SilentlyContinue)
+
+# ---- 7. the Epic launcher asks at every start for an Easy Anti-Cheat that is installed already (Fall Guys, 2026-12-24)
+$here = "0123456789abcdef0123456789abcdef"; $new = "fedcba9876543210fedcba9876543210"; $hash = "BD16CA4EF77F0A5E0E10700B7D6A363DA6CE1E65"
+New-Item "HKLM:\SOFTWARE\WOW6432Node\EasyAntiCheat_EOS" -Force | Out-Null
+New-ItemProperty "HKLM:\SOFTWARE\WOW6432Node\EasyAntiCheat_EOS" -Name ProductsInstalled -Value "$here;" -PropertyType String -Force | Out-Null
+$items = "$env:ProgramData\Epic\EpicGamesLauncher\Data\Manifests"
+New-Item -ItemType Directory $items -Force | Out-Null
+function EpicGame($name, $id) {
+  $dir = "$work\epic\$name"
+  New-Item -ItemType Directory "$dir\EasyAntiCheat" -Force | Out-Null
+  Copy-Item $tool "$dir\EasyAntiCheat\EasyAntiCheat_EOS_Setup.exe" -Force
+  "{ `"title`": `"$name`", `"productid`": `"$id`" }" | Set-Content "$dir\EasyAntiCheat\Settings.json"
+  "class S { static int Main() { try { System.Diagnostics.Process.Start(@`"$dir\EasyAntiCheat\EasyAntiCheat_EOS_Setup.exe`", `"install $id`"); return 0; } catch (System.ComponentModel.Win32Exception e) { return e.NativeErrorCode; } } }" | Set-Content "$work\e.cs"
+  & $csc /nologo "/out:$work\Start$name.exe" "$work\e.cs" | Out-Host
+  $dir
+}
+function Item($name, $dir) { [ordered]@{ AppName = $name; DisplayName = "$name é"; InstallLocation = $dir; InstallSize = 1; bIsIncompleteInstall = $false; PrereqSHA1Hash = $hash; LastPrereqSucceededSHA1Hash = "" } | ConvertTo-Json | Set-Content "$items\$name.item" -Encoding UTF8 }
+function OpenEpic($name) { Start-Process "$work\Start$name.exe" -Credential $cred -LoadUserProfile -WorkingDirectory $work | Out-Null }
+$ran = (Ran).Count
+$known = EpicGame "Known" $here; Item "Known" $known
+$fresh = EpicGame "Fresh" $new; Item "Fresh" $fresh
+OpenEpic "Known"
+$note = Until 40 { $i = Get-Content "$items\Known.item" -Raw -Encoding UTF8 | ConvertFrom-Json; if ($i.LastPrereqSucceededSHA1Hash) { $i } }
+Check "Epic's launcher is told that the game's anti-cheat is installed" ($note.LastPrereqSucceededSHA1Hash -eq $hash -and $note.DisplayName -eq "Known é" -and $note.InstallSize -eq 1) (Get-Content "$items\Known.item" -Raw)
+Check "nobody is asked for that, nothing runs, and the box is gone" ((Waiting).Count -eq 0 -and (Ran).Count -eq $ran -and (Until 10 { -not (Get-Process consent -ErrorAction SilentlyContinue) })) (Waiting | ConvertTo-Json)
+OpenEpic "Fresh"
+$req = Until 40 { Waiting | Select-Object -First 1 }
+Check "an anti-cheat that isn't installed yet is still the parents' question" ($req.admin.args -eq "install $new" -and (Get-Content "$items\Fresh.item" -Raw | ConvertFrom-Json).LastPrereqSucceededSHA1Hash -eq "") ($req | ConvertTo-Json)
+Decide $req.id @{ approve = $false }
+# the new launcher's records: a log in the account's own folder, the last line of a game counts
+$v2 = "$env:LOCALAPPDATA\com.epicgames.eglv2"; $v2exe = "$env:LOCALAPPDATA\Epic Games\Launcher"
+New-Item -ItemType Directory $v2, $v2exe -Force | Out-Null
+Copy-Item $tool "$v2exe\EpicGamesLauncher.exe" -Force
+$line = [ordered]@{ installationId = "AB12"; complete = $true; dir = $known; namespace = "ns"; itemId = "it"; artifactId = "Known"; prereqSha1Hash = $hash.ToLower()
+  prereqPath = "EasyAntiCheat/EasyAntiCheat_EOS_Setup.exe"; prereqArgs = "install $here"; sidecar = @{ revision = 0 }; writtenAt = "2026-12-18T19:49:26Z" } | ConvertTo-Json -Compress
+[IO.File]::WriteAllText("$v2\installations.jsonl", "{`"version`":1}`n$line")       # no newline at the end
+OpenEpic "Known"
+$note = Until 40 { $l = @(Get-Content "$v2\installations.jsonl"); if ($l.Count -gt 2) { $l[-1] | ConvertFrom-Json } }
+Check "the same for Epic's new launcher" ($note.lastPrereqSucceededSha1Hash -eq $hash.ToLower() -and $note.dir -eq $known -and $note.sidecar.revision -eq 0 -and @(Get-Content "$v2\installations.jsonl")[1] -eq $line) (Get-Content "$v2\installations.jsonl" -Raw)
 
 New-Item "$work\stop" -ItemType File | Out-Null
 Start-Sleep 3

@@ -1,7 +1,7 @@
 # Lockdown: what keeps the kid inside his screen
 
 Three layers stop a kid PC from being turned into an ordinary Windows PC. All three are on by default; the
-parents can switch the first two per kid on the dashboard (Family & Devices, "Lockdown").
+parents can switch the first two per kid on the dashboard (the kid's page, PC, "Lockdown").
 
 ## 1. Programs: installed ones only (`AppControl.cs`)
 
@@ -27,8 +27,8 @@ outside those folders (in case the rules aren't in force yet, for example before
 update that brings them).
 
 Every refusal and every close is reported: Activity shows "Adam tried to open *X*, which isn't an installed
-program", with the full path and an **Allow this program** button. Allowed programs are listed on Family &
-Devices with Remove. A change (on, off, or a newly allowed program) reaches the PC within a minute, but
+program", with the full path and an **Allow this program** button. Allowed programs are listed on the
+kid's page under PC, Lockdown, with Remove. A change (on, off, or a newly allowed program) reaches the PC within a minute, but
 Windows keeps the rules it already read in each running program, so it is fully in force after the PC's next
 restart or sign-in (the dashboard's Restart button does it). CI saw exactly this: switched off, a program
 started from the same running service was still refused until that service was restarted.
@@ -39,9 +39,28 @@ onto the PC is closed too.
 ## 2. Steam store closed (`SteamLock.cs`)
 
 The helper adds a marked block to `C:\Windows\System32\drivers\etc\hosts` pointing `store.steampowered.com`,
-`checkout.steampowered.com`, `help.steampowered.com`, `steamcommunity.com` and `s.team` nowhere. Steam's
-Store and Community pages (in the app and in the in-game overlay) don't load. Sign-in, the library, downloads
-and approved games use other servers and keep working. Buying stays with the parents (the dashboard's Buy).
+`checkout.steampowered.com` and `help.steampowered.com` nowhere. Steam's Store pages (in the app and in the in-game
+overlay) don't load. Sign-in, the library, downloads and approved games use other servers and keep working. Buying
+stays with the parents (the dashboard's Buy).
+
+**Steam gifts** (`SteamGifts.cs`, `hub/app/gifts.py`). A gift is accepted on a store page (`store.steampowered.com/gifts`),
+so with the store closed Steam's gift window came up empty (both PCs, 2026-12-25). Steam writes in its `webhelper.txt` log
+when it opens that window; the helper sees it and the parents get "Adam got a Steam gift" with Yes and No. Yes opens the
+store on that PC for 30 minutes (`steam_store_until`), and once no game is running the PC restarts Steam, which shows
+waiting gifts at every start. The whole store loads during that time. A no is quiet for 12 hours.
+
+A game he accepted then installs by itself (`SteamLicences.cs`, `POST /api/device/steam`). Steam keeps his account's
+licences in `userdata\<account>\config\licensecache`, each with how it was paid for; 8 is a gift (seen on both real PCs,
+for Patrick's gifts of 2026-12-18 and their uncle's of 2026-12-26). `appcache\packageinfo.vdf` says which apps a licence holds.
+The PC sends the gifts among his own licences, never the family's shared ones, and the hub approves the games: once each,
+accepted within the last 7 days, add-ons left out. A game taken away later stays away. One Steam marks as adult-only
+becomes a request instead. `logs\parental_log.txt` lists what Steam's Family View allows him: a gift that isn't on it
+installs but won't start, so the parents get an alert and the game says "Allow it in Steam" on his PC page. The hub can't
+allow it itself. Both files are Steam's own and undocumented: if Steam changes them, gifts go back to needing an approval.
+
+**Steam friends and community** has its own switch and is **open** by default: Steam adds friends on
+`steamcommunity.com` (invite links on `s.team`), so with those closed the brothers couldn't become Steam friends.
+Open also means public profiles, groups and forums load, and strangers can send friend requests.
 
 Unapproved Steam games are still closed when they start (`Enforcer.cs`), and "Add a non-Steam game" can only
 add programs the allow-list already lets run.
@@ -66,6 +85,10 @@ start. The helper now runs the same installers ahead of time and marks them as d
 to a folder the kid can't write in and only runs it if Microsoft signed it. DirectX and a game's own extras (such as an
 anti-cheat) are not covered: those go to the parents' phones. "Check the PC" shows it under `steam_components`.
 
+Microsoft's own games (Minecraft Dungeons II) bring a tool that installs Xbox Gaming Services the same way, and asked at
+every start too. The helper marks that step as done once Gaming Services are on the PC, and installs them itself if they
+are missing. It doesn't run the game's tool.
+
 ## Marvel Rivals needs an administrator (`AskForAdmin.cs`)
 
 Its launcher needs administrator rights and has to run as the kid's own account:
@@ -73,20 +96,24 @@ Its launcher needs administrator rights and has to run as the kid's own account:
 - With a parent's password it runs as the parent while Steam runs as the kid: "Failed to initialize Steam".
 - With the kid's ordinary rights (`RunAsInvoker`, tried first) it won't start the game: "Game files cannot be restored at
   this time". The game's files and the internet are fine when it says that.
-- With administrator rights on his own account it works. That is what a parent's yes does (next section). "Allow every
-  time" settles it until the launcher gets an update.
+- With administrator rights on his own account it works. That is what a parent's yes does (next section).
 
-The helper only takes the old `RunAsInvoker` setting off. "Check the PC" shows what is left under `run_as_kid`: empty is right.
+Letting Windows ask at each start made Steam and Windows show an error even when a parent had allowed it. So the helper
+sets `RunAsInvoker` on the launcher: Steam's start goes through without a question. The helper then closes that copy and
+starts the launcher with administrator rights. **One yes counts for every start** until the launcher gets an update.
+"Check the PC" shows the setting under `run_as_kid`: `RunAsInvoker` is right.
 
 ## What wants an administrator asks the parents' phones (`AdminRequests.cs`, `hub/app/adminask.py`)
 
 When Windows' administrator password box comes up on his screen, the helper reads which program it is about, closes the
-box and sends the hub a request. The parents get an alert with Yes and No; the Requests page also has "Allow every time".
+box and sends the hub a request. The parents get an alert with Yes and No; Home also has "Allow every time".
 
 - **Yes** starts that one program with administrator rights, as the kid's own account (Steam refuses a game that runs as
   someone else). His account stays a standard one, and no password is typed or sent. The file is checked again first:
   if it changed since it asked, it doesn't run.
 - **Every time** remembers the program's path, contents and options for that kid. An update to it asks again.
+- The box is closed with the code Windows uses for "someone pressed No". Killed any other way, the program that asked shows
+  "cancelled due to restrictions in effect on this computer".
 - **No** also turns down the same program for the next 15 minutes without another alert. Unanswered requests end after 2 hours.
 - Windows' own tools (command line, registry editor and so on) are closed without asking anyone.
 - "Check the PC" lists the last boxes and what became of each under `admin_boxes`.

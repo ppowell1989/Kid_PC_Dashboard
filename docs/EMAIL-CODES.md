@@ -24,7 +24,7 @@ One time, about 5 minutes, signed in to any of your Google accounts (the family 
    sign-in and a limit of 100 accounts.
 5. Data access > Add or remove scopes: tick `.../auth/gmail.readonly` ("Read all your email"). Save.
 6. Clients > Create client: type **Desktop app**, any name. Create, then **Download JSON**.
-7. Dashboard > Connections > Sign-in codes from email: paste the JSON (or the Client ID and secret) and press
+7. Dashboard > Settings > Sign-in codes from email: paste the JSON (or the Client ID and secret) and press
    Save client.
 8. Press **Connect** next to a kid. A Google tab opens: sign in as the kid, press Advanced / Continue past
    "Google hasn't verified this app", tick "Read your email", Continue. The tab ends on a page that can't load
@@ -42,7 +42,7 @@ to allow it, or use a parent mailbox instead.
 1. Make an app password for the mailbox the kids' accounts send to.
    Gmail: myaccount.google.com/apppasswords (needs 2-Step Verification). iCloud and Yahoo have app passwords too.
    Outlook and Hotmail no longer allow this.
-2. Dashboard > Connections > **Sign-in codes from email**: type the address and the app password, press Link mailbox.
+2. Dashboard > Settings > **Sign-in codes from email**: type the address and the app password, press Link mailbox.
 3. Check each kid's address. For dad@gmail.com the hub suggests dad+adam@gmail.com and dad+barrett@gmail.com.
    Use whatever address each kid's game accounts actually use (several are fine, comma separated).
 

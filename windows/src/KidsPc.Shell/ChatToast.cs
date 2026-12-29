@@ -1,4 +1,3 @@
-using System.Media;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -8,8 +7,7 @@ using System.Windows.Threading;
 namespace KidsPc.Shell;
 
 /// <summary>
-/// A small card in the top right corner when someone in the family writes in the chat while it is closed:
-/// which chat it is in, with a sound. It floats over a game without taking the keyboard away from
+/// A small card in the top right corner when someone writes in a chat he isn't looking at: who and what, with a sound. It floats over a game without taking the keyboard away from
 /// it, goes away by itself, and a click on it opens the chat. This is the kid screen's own card, not a Windows
 /// notification (those are switched off for his account).
 ///
@@ -20,10 +18,12 @@ namespace KidsPc.Shell;
 public sealed class ChatToast : Window
 {
     private static ChatToast? _showing;
+    private readonly bool _stay;
     private readonly DispatcherTimer _hide = new() { Interval = TimeSpan.FromSeconds(8) };
 
     private ChatToast(FrameworkElement look, string heading, string text, Action onClick, bool stay)
     {
+        _stay = stay;
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
         Background = Brushes.Transparent;
@@ -63,6 +63,9 @@ public sealed class ChatToast : Window
         };
     }
 
+    /// <summary>Takes down a card that waits for a click, once its message is gone (answered, or cleared on the home screen).</summary>
+    public static void CloseStaying() { if (_showing is { _stay: true } card) card.Close(); }
+
     /// <summary>Shows the card (replacing one that is still up) and plays a sound. With <paramref name="stay"/> it
     /// stays until clicked instead of going away after 8 seconds.</summary>
     public static void Show(FrameworkElement look, string heading, string text, Action onClick, bool stay = false)
@@ -72,7 +75,7 @@ public sealed class ChatToast : Window
             _showing?.Close();
             _showing = new ChatToast(look, heading, text, onClick, stay);
             _showing.Show();
-            SystemSounds.Asterisk.Play();
+            Chimes.Message();
         }
         catch { /* the badge on the Family chat button still shows it */ }
     }

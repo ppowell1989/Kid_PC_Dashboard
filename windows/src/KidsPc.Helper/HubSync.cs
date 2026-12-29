@@ -14,6 +14,20 @@ public sealed class StateCache
     private readonly List<ParentMessage> _messages = [];
     private string _voice = "";
     private DateTimeOffset? _graceUntil;
+    private bool _inGame, _finishing;
+    private List<int> _graceGames = [];
+
+    /// <summary>When he last had a game or a call open, for updates that wait for a quiet moment.</summary>
+    public QuietTime Quiet { get; } = new();
+
+    /// <summary>One of his approved games is running: only then is "Finish my game" for him.</summary>
+    public bool InGame { get { lock (_gate) return _inGame; } set { lock (_gate) _inGame = value; } }
+
+    /// <summary>He pressed "Finish my game": the game he is in stays open past his time (Overtime.cs).</summary>
+    public bool Finishing { get { lock (_gate) return _finishing; } set { lock (_gate) _finishing = value; } }
+
+    /// <summary>The games that may go on until GraceUntil.</summary>
+    public List<int> GraceGames { set { lock (_gate) _graceGames = value; } }
 
     /// <summary>Set while a game is in its last minutes after time ran out (null otherwise). The shell shows it.</summary>
     public DateTimeOffset? GraceUntil { get { lock (_gate) return _graceUntil; } set { lock (_gate) _graceUntil = value; } }
@@ -21,6 +35,7 @@ public sealed class StateCache
     /// <summary>Which voice room the shell has open ("", "family" or "friends"), reported to the hub for the Family row.</summary>
     public string Voice { get { lock (_gate) return _voice; } set { lock (_gate) _voice = value; } }
 
+    public void RemoveMessage(int id) { lock (_gate) _messages.RemoveAll(m => m.Id == id); }
     public void AddMessage(ParentMessage m) { lock (_gate) { _messages.Add(m); if (_messages.Count > 5) _messages.RemoveAt(0); } }
 
     // The lock comes with the rules. Setting it later left a gap after every start-up and sign-in in which the
@@ -76,7 +91,7 @@ public sealed class StateCache
         lock (_gate)
         {
             _messages.RemoveAll(m => DateTimeOffset.Now - m.At > TimeSpan.FromMinutes(30));
-            return new ShellState(_rules, installed.ToList(), _locked, _reachable, _fetchedAt, [.. _messages], nudges, installing, percent, signIn, _graceUntil);
+            return new ShellState(_rules, installed.ToList(), _locked, _reachable, _fetchedAt, [.. _messages], nudges, installing, percent, signIn, _graceUntil, _inGame, _finishing, _graceGames);
         }
     }
 
@@ -97,7 +112,7 @@ public sealed class StateCache
 }
 
 /// <summary>Every PollSeconds: report what is running, pull rules, enforce them.</summary>
-public sealed class HubSync(HttpClient http, DeviceConfig cfg, StateCache cache, GameLibrary library, Enforcer enforcer, ChromePolicy chrome, AppInstaller apps, EventQueue events, CommandRunner commands, Updater updater, NetworkFilter dns, GameDeployer deployer, KidLockdown lockdown, AppControl appControl, SteamLock steamLock, TimeZoneSync clock, GamePrograms gamePrograms, AskForAdmin askForAdmin, GameFirewall gameFirewall, SteamRuntimes steamRuntimes, AddOns addons, ILogger<HubSync> log)
+public sealed class HubSync(HttpClient http, DeviceConfig cfg, StateCache cache, GameLibrary library, Enforcer enforcer, ChromePolicy chrome, AppInstaller apps, EventQueue events, CommandRunner commands, Updater updater, NetworkFilter dns, GameDeployer deployer, KidLockdown lockdown, AppControl appControl, SteamLock steamLock, SteamGifts steamGifts, SteamLicences steamLicences, TimeZoneSync clock, GamePrograms gamePrograms, AskForAdmin askForAdmin, GameFirewall gameFirewall, SteamRuntimes steamRuntimes, AddOns addons, ILogger<HubSync> log)
     : BackgroundService
 {
     // Play the hub never heard about, because it couldn't be reached (network cable out, Wi-Fi off, hub down).
@@ -106,8 +121,7 @@ public sealed class HubSync(HttpClient http, DeviceConfig cfg, StateCache cache,
     // minutes it knew about ran out, but the hub had counted none of them and unlocked it again.
     private static readonly string OfflineFile = Path.Combine(DeviceConfig.Dir, "offline-seconds.txt");
     private double _offlineSeconds = ReadOffline();
-    private bool _wasLocked = true;
-    private DateTimeOffset? _graceEnds;
+    private readonly Overtime _overtime = new();
 
     private static double ReadOffline()
     {
@@ -138,6 +152,7 @@ public sealed class HubSync(HttpClient http, DeviceConfig cfg, StateCache cache,
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
         var lastLoop = DateTimeOffset.UtcNow;
+        var paused = false;   // a parent's pause, as of the last look
         cache.LoadSaved();   // today's time left survives a restart while the home server is down
         while (!ct.IsCancellationRequested)
         {
@@ -147,6 +162,8 @@ public sealed class HubSync(HttpClient http, DeviceConfig cfg, StateCache cache,
             var kidHere = Sessions.KidIsAtConsole(cfg.KidUser);
             var activity = kidHere ? library.CurrentActivity(cache.Rules, Sessions.ConsoleSessionId, appControl.Allowed) : new Activity("", false, []);
             var storeGame = activity.Processes.Any(p => p.Kind is "steam" or "battlenet" or "epic" or "minecraft" or "direct");
+            cache.InGame = activity.Processes.Any(p => p.Approved is not null);
+            if (Updater.IsGame(activity)) cache.Quiet.Busy();
             PcHealth.CurrentGame = activity.Title;
             PcHealth.GameRunning = storeGame;
             try
@@ -159,7 +176,7 @@ public sealed class HubSync(HttpClient http, DeviceConfig cfg, StateCache cache,
                 var games = deployer.Status.ToDictionary(kv => kv.Key.ToString(), kv => new { state = kv.Value.State, detail = kv.Value.Detail, done_bytes = kv.Value.DoneBytes, total_bytes = kv.Value.TotalBytes, retry = kv.Value.Retry, stage = kv.Value.Stage, store_log = kv.Value.StoreLog });
                 var (epicLib, epicKey) = EpicLibraryToSend();
                 var sent = DateTimeOffset.UtcNow;
-                var hb = await http.PostAsJsonAsync("/api/device/heartbeat", new { running = activity.Title, active = activity.Active, apps = appStates, game_id = activity.GameId, voice = kidHere ? cache.Voice : "", offline_minutes = owed, games, disk_free_gb = deployer.FreeGb(), computer = Environment.MachineName,
+                var hb = await http.PostAsJsonAsync("/api/device/heartbeat", new { running = activity.Title, active = activity.Active, apps = appStates, game_id = activity.GameId, voice = kidHere ? cache.Voice : "", offline_minutes = owed, finishing = cache.GraceUntil is not null, games, disk_free_gb = deployer.FreeGb(), computer = Environment.MachineName,
                     steam_account = deployer.SteamAccountHere() is { } sa ? new { id = sa.Id, name = sa.Name, login = sa.Login } : null,
                     epic_library = epicLib, signins = deployer.SignedIn() }, ct);
                 clock.CheckClock(hb.Headers.Date, DateTimeOffset.UtcNow - sent);
@@ -189,13 +206,14 @@ public sealed class HubSync(HttpClient http, DeviceConfig cfg, StateCache cache,
                     try { deployer.Tick(rules, kidHere, storeGame); }
                     catch (Exception ex) { log.LogWarning("game installs: {Msg}", ex.Message); }
                     await commands.RunAsync(rules.Commands ?? [], ct);
+                    await steamLicences.ReportAsync(http, deployer.SteamAccountHere()?.Id, ct);
                 }
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
             {
                 cache.MarkUnreachable();
                 log.LogWarning("hub unreachable: {Message}", ex.Message);
-                if (activity.Active)
+                if (activity.Active && cache.GraceUntil is null && !paused)   // finishing a match isn't counted as play, nor is a game waiting under a pause
                 {
                     _offlineSeconds = Math.Min(_offlineSeconds + elapsed, 24 * 3600);
                     SaveOffline();
@@ -208,25 +226,31 @@ public sealed class HubSync(HttpClient http, DeviceConfig cfg, StateCache cache,
             {
                 appControl.Apply(rulesNow);
                 steamLock.Apply(rulesNow.Lockdown);
+                steamGifts.Tick(rulesNow.Lockdown, kidHere, storeGame);
             }
             var minutesStale = (int)(DateTimeOffset.Now - cache.FetchedAt).TotalMinutes;
             var locked = rulesNow is null
                 ? true
                 : minutesStale > 15 ? cache.OfflineLocked(minutesStale) : rulesNow.Time.Locked;
 
-            // Time ran out in the middle of a game: let it run a few more minutes so he can finish the match or save.
-            // Only for running out of time (never bedtime, outside play hours or a parent's pause), once per lock.
-            if (!locked) _graceEnds = null;
-            else if (!_wasLocked && _graceEnds is null && rulesNow is { GraceMinutes: > 0 } gr && gr.Time.LockReason == "time"
-                     && activity.Processes.Any(p => p.Approved is not null))
-                _graceEnds = DateTimeOffset.Now.AddMinutes(gr.GraceMinutes);
-            _wasLocked = locked;
-            var inGrace = locked && _graceEnds is { } ends && DateTimeOffset.Now < ends;
-            cache.GraceUntil = inGrace ? _graceEnds : null;
-            locked = locked && !inGrace;
+            // Paused by a parent: his games stay open under the lock screen. Not when the lock comes from the offline countdown.
+            paused = locked && minutesStale <= 15 && rulesNow?.Time.LockReason == "paused";
+
+            // Time ran out in the middle of a game: it goes on for a few minutes, or until he leaves it when he pressed
+            // "Finish my game". Bedtime too: leaving a match early can get his account punished at any hour.
+            var (since, names) = (_overtime.Since, _overtime.Games);
+            var playing = activity.Processes.Where(p => p.Approved is not null).Select(p => p.Approved!.Id).Distinct().ToArray();
+            var asked = cache.Finishing;
+            var until = _overtime.Tick(locked, paused ? "paused" : "time", playing, asked, rulesNow?.GraceMinutes ?? 0, rulesNow?.FinishMinutes ?? 0, DateTimeOffset.Now);
+            cache.GraceUntil = until;
+            cache.GraceGames = [.. _overtime.Games];
+            if (since is { } began && until is null && !paused && asked && (int)Math.Round((DateTimeOffset.Now - began).TotalMinutes) is > 0 and var over)
+                events.Add("finish_game", $"{string.Join(" and ", rulesNow?.Games.Where(g => names.Contains(g.Id)).Select(g => g.Title) ?? [])}, {over} min after time ran out");
+            if (asked && until is null && !paused && (locked || rulesNow?.Time.Warn != true)) cache.Finishing = false;   // over, or he got more time
+            locked = locked && until is null;
 
             cache.SetLocked(locked);
-            if (kidHere) enforcer.Enforce(locked, activity);
+            if (kidHere) enforcer.Enforce(locked, activity, until is null ? null : _overtime.Games, paused ? _overtime.Paused : null);
             lockdown.Tick(kidHere, Sessions.ConsoleSessionId);
             // Approved games open without a parent's password: which programs they are, their rights, and the firewall.
             gamePrograms.Tick(rulesNow, storeGame);

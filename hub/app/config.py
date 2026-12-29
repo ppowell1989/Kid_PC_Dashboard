@@ -77,7 +77,7 @@ class Updates(BaseModel):
 
 
 class Consoles(BaseModel):
-    # Game consoles a parent links on the Playtimes tab share each kid's daily time. Nothing happens until
+    # Game consoles a parent links in Settings share each kid's daily time. Nothing happens until
     # an account is linked. False turns the feature off entirely (no Nintendo sign-in, no polling).
     enabled: bool = True
     poll_seconds: int = 180
@@ -89,9 +89,12 @@ class Consoles(BaseModel):
 
 class Settings(BaseModel):
     timezone: str = "America/New_York"
-    # When his time runs out in the middle of a game, the game keeps going this many more minutes so he can finish
-    # the match or save. 0 turns it off. Bedtime and a parent's pause never wait.
+    # When his time runs out (or bedtime comes) in the middle of a game, the game keeps going this many more minutes so
+    # he can save. 0 turns it off. A parent's pause never waits.
     grace_minutes: int = Field(default=3, ge=0, le=10)
+    # If he presses "Finish my game" on the time warning, the game he is in stays open until he leaves it instead, so a
+    # match is never cut off. This is the longest that can last after his time ran out. 0 takes the button away.
+    finish_minutes: int = Field(default=45, ge=0, le=120)
     parents: list[Parent] = Field(default_factory=list)
     kids: list[Kid] = Field(default_factory=list)
     decisions: Decisions = Decisions()

@@ -50,6 +50,25 @@ def test_time_request_flow(parent):
     assert parent.post(f"/api/parent/requests/{rid}", json={"approve": True}).status_code == 409
 
 
+def test_one_time_ask_at_a_time(parent):
+    first = parent.post("/api/device/requests", headers=ADAM, json={"kind": "time", "detail": "15"}).json()
+    again = parent.post("/api/device/requests", headers=ADAM, json={"kind": "time", "detail": "30"}).json()
+    assert again["duplicate"] and again["id"] == first["id"]
+    assert [r["detail"] for r in parent.get("/api/parent/requests").json()] == ["15"]
+    parent.post(f"/api/parent/requests/{first['id']}", json={"approve": False})
+    assert "duplicate" not in parent.post("/api/device/requests", headers=ADAM, json={"kind": "time", "detail": "30"}).json()
+
+
+def test_time_ask_nobody_answered_does_not_block_the_next_day(parent):
+    db = parent.app.state.db
+    old = parent.post("/api/device/requests", headers=ADAM, json={"kind": "time", "detail": "15"}).json()["id"]
+    game = parent.post("/api/device/requests", headers=ADAM, json={"kind": "game", "detail": "Terraria"}).json()["id"]
+    db.x("UPDATE requests SET created_at='2026-11-23 20:00:00'")   # yesterday, for the tests' clock
+    assert [r["id"] for r in parent.get("/api/device/rules", headers=ADAM).json()["pending_requests"]] == [game]   # a game ask waits as long as it takes
+    new = parent.post("/api/device/requests", headers=ADAM, json={"kind": "time", "detail": "15"}).json()
+    assert new["id"] != old and "duplicate" not in new
+
+
 def test_game_request_needs_catalogue_pick(parent):
     gid = parent.post("/api/parent/games", json={"title": "Rocket League", "launcher": "steam", "launch_ref": "252950"}).json()["id"]
     rid = parent.post("/api/device/requests", headers=ADAM, json={"kind": "game", "detail": "Rocket League"}).json()["id"]
@@ -385,6 +404,10 @@ def test_playtimes_api_defaults_save_and_enforce(parent):
     # Granting time outside the windows unlocks him for that long.
     st = parent.post("/api/parent/kids/adam/grant", json={"minutes": 15}).json()
     assert not st["locked"] and st["minutes_left"] == 15
+    # Undo takes back that grant, once, and only for the parent who gave it.
+    assert parent.delete(f"/api/parent/kids/barrett/grant/{st['grant_id']}").status_code == 404
+    assert parent.delete(f"/api/parent/kids/adam/grant/{st['grant_id']}").json()["locked"] is True
+    assert parent.delete(f"/api/parent/kids/adam/grant/{st['grant_id']}").status_code == 404
 
     # Bad input is refused.
     bad = lambda **kw: parent.put("/api/parent/playtimes/adam", json={**body, **kw}).status_code
@@ -759,3 +782,49 @@ def test_every_parent_endpoint_needs_sign_in():
     bad = [r.path for r in app.routes if getattr(r, "path", "").startswith("/api/parent/") and r.path not in open_ok
            and current_parent not in set(deps(r.dependant))]
     assert bad == []
+
+
+def test_blocked_site_lands_on_the_web_page_and_can_alert(parent):
+    from app import push
+    from app.config import get_settings
+    from app.main import app
+    push.scan(app.state.db, get_settings())   # takes the marks
+    r = parent.post("/api/device/events", headers=ADAM, json=[{"kind": "site_blocked", "detail": "YouTube.com", "at": "2026-11-24T15:00:00+00:00"},
+                                                              {"kind": "site_blocked", "detail": " ", "at": "2026-11-24T15:00:00+00:00"}])
+    assert r.status_code == 204
+    (v,) = parent.get("/api/parent/visits/adam").json()
+    assert (v["domain"], v["title"], v["blocked"], v["source"]) == ("youtube.com", "youtube.com", 1, "chrome")
+    assert parent.get("/api/parent/visits/barrett").json() == []
+    feed = [i for i in parent.get("/api/parent/feed?days=90&kid=adam").json()["items"] if i["group"] == "blocked"]
+    assert [i["text"] for i in feed] == ["Adam tried to visit youtube.com (blocked)"]   # once, not again as a plain event
+    alerts = push.scan(app.state.db, get_settings())
+    assert [(a["cat"], a["title"], a["body"]) for a in alerts] == [("web", "Adam: website blocked", "youtube.com")]
+
+
+# Asking for a website --------------------------------------------------------
+
+def _messages(parent, who=ADAM):
+    return [c["arg"] for c in parent.get("/api/device/rules", headers=who).json()["commands"] if c["kind"] == "message"]
+
+
+def test_site_request_is_one_website_never_the_whole_web(parent):
+    ask = lambda d: parent.post("/api/device/requests", headers=ADAM, json={"kind": "site", "detail": d})
+    for bad in ("*", "com", "co.uk", "http://", "https://[", "two words", "*.edu", "192.168.4.54", "localhost", "file:///c:/"):
+        assert ask(bad).status_code == 422, bad
+    first = ask("https://www.Scratch.mit.edu/projects/1?x=2").json()["id"]
+    assert ask("scratch.mit.edu").json() == {"id": first, "duplicate": True, "points": 0}
+    assert [r["detail"] for r in parent.get("/api/parent/requests").json()] == ["scratch.mit.edu"]
+
+
+def test_a_yes_answers_every_kid_who_asked_for_that_website(parent):
+    barrett = {"Authorization": "Bearer tok-barrett"}
+    ids = [parent.post("/api/device/requests", headers=h, json={"kind": "site", "detail": "lego.com"}).json()["id"] for h in (ADAM, barrett)]
+    parent.post(f"/api/parent/requests/{ids[0]}", json={"approve": True})
+    assert parent.get("/api/parent/requests").json() == []
+    for h in (ADAM, barrett):
+        assert _messages(parent, h) == ["Yes! lego.com is approved. You can open it in Chrome."]
+    # Allow on the Web page (or Settings) answers a waiting request too.
+    parent.post("/api/device/requests", headers=ADAM, json={"kind": "site", "detail": "nasa.gov"})
+    parent.post("/api/parent/sites", json={"domain": "nasa.gov"})
+    assert parent.get("/api/parent/requests").json() == []
+    assert "Yes! nasa.gov is approved. You can open it in Chrome." in _messages(parent)

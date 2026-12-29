@@ -117,6 +117,30 @@ public static class Minecraft
     /// <summary>The kid's game folder (%APPDATA%\.minecraft): Java's versions, worlds and the launcher's account list.</summary>
     public static string GameDir(string profile) => Path.Combine(profile, "AppData", "Roaming", ".minecraft");
 
+    /// <summary>Java Edition is ready to play: a game version is downloaded (versions\&lt;name&gt;\&lt;name&gt;.jar), or the launcher
+    /// has it set up for an account that owns it (versions\&lt;name&gt;\&lt;name&gt;.json) and shows Play, which downloads the rest.
+    /// Both boys' PCs, 2026-12-24: the launcher said Play while the kid screen still had Java under "Get more games".</summary>
+    public static bool JavaReady(string gameDir)
+    {
+        try
+        {
+            var versions = Path.Combine(gameDir, "versions");
+            if (!Directory.Exists(versions)) return false;
+            if (Directory.EnumerateFiles(versions, "*.jar", SearchOption.AllDirectories).Any()) return true;
+            return Directory.EnumerateDirectories(versions).Any(d => File.Exists(Path.Combine(d, Path.GetFileName(d) + ".json")))
+                && Directory.EnumerateFiles(gameDir, "launcher_entitlements*.json").Any(OwnsJava);
+        }
+        catch { return false; }
+    }
+
+    /// <summary>The launcher's list of what his account owns names Java as "game_minecraft" (Bedrock is "game_minecraft_bedrock").
+    /// The list is text inside a JSON string, so its quotes are escaped. Seen on both PCs.</summary>
+    private static bool OwnsJava(string file)
+    {
+        var text = File.ReadAllText(file);
+        return text.Contains("game_minecraft\\\"", StringComparison.Ordinal) || text.Contains("game_minecraft\"", StringComparison.Ordinal);
+    }
+
     /// <summary>The launcher's list of signed-in Microsoft accounts, in the game folder: {"accounts": {id: {...}}, ...}.
     /// The Microsoft Store copy of the launcher keeps its own file beside it. GUESS at the keys.</summary>
     public static readonly string[] AccountFiles = ["launcher_accounts.json", "launcher_accounts_microsoft_store.json"];

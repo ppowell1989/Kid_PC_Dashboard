@@ -33,8 +33,16 @@ public static class Launcher
     /// his to see for a while after that, so <see cref="StrayWindows"/> leaves them alone.</summary>
     public static DateTimeOffset KidOpenedStoreAt { get; private set; } = DateTimeOffset.MinValue;
 
+    /// <summary>False while his time is up and he is only finishing a game: nothing else starts (null = Chrome or a store).</summary>
+    public static Func<int?, bool> MayStart { get; set; } = _ => true;
+
+    /// <summary>He pressed a game or a store. The helper is told, so an update doesn't go in while it is still starting.</summary>
+    public static event Action? Starting;
+
     public static bool LaunchGame(Game g)
     {
+        if (!MayStart(g.Id)) return false;
+        Starting?.Invoke();
         if (g.Launcher is "steam" or "battlenet" or "epic" or "minecraft") KidOpenedStoreAt = DateTimeOffset.Now;
         return Try(g.Title, () => StartGame(g));
     }
@@ -77,14 +85,14 @@ public static class Launcher
         }
     }
 
-    public static bool LaunchChrome() => Try("Chrome", () =>
+    public static bool LaunchChrome() => MayStart(null) && Try("Chrome", () =>
     {
         if (App.DemoScene is not null) return;
         Process.Start(new ProcessStartInfo(Chrome, "--start-maximized") { UseShellExecute = false });
     });
 
     /// <summary>A link from chat, in Chrome. Only web addresses; Chrome's own rules decide whether the site opens.</summary>
-    public static bool OpenLink(string link) => Try("Chrome", () =>
+    public static bool OpenLink(string link) => MayStart(null) && Try("Chrome", () =>
     {
         if (App.DemoScene is not null) return;
         var url = link.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? "https://" + link : link;
@@ -115,6 +123,16 @@ public static class Launcher
                         Process.Start(new ProcessStartInfo(Steam, "-shutdown") { UseShellExecute = false })?.Dispose();
                         for (var i = 0; i < 30 && Process.GetProcessesByName("steam").Length > 0; i++) await Task.Delay(1000);
                         Process.Start(new ProcessStartInfo(Steam, "-silent") { UseShellExecute = false })?.Dispose();
+                    });
+                    break;
+                case "steam_gift" when File.Exists(Steam):
+                    // A parent opened the store for a gift. Steam puts its gift window up when it starts, so start it anew, on his screen.
+                    _ = Task.Run(async () =>
+                    {
+                        Process.Start(new ProcessStartInfo(Steam, "-shutdown") { UseShellExecute = false })?.Dispose();
+                        for (var i = 0; i < 30 && Process.GetProcessesByName("steam").Length > 0; i++) await Task.Delay(1000);
+                        BringBack("steam");
+                        Process.Start(new ProcessStartInfo(Steam) { UseShellExecute = false })?.Dispose();
                     });
                     break;
                 case "steam_shutdown" when File.Exists(Steam):
@@ -218,6 +236,8 @@ public static class Launcher
     /// windows are not tidied away (see <see cref="StrayWindows"/>).</summary>
     public static bool OpenStore(string store, string name)
     {
+        if (!MayStart(null)) return false;
+        Starting?.Invoke();
         KidOpenedStoreAt = DateTimeOffset.Now;
         return Try(name, () =>
         {
@@ -287,6 +307,13 @@ public static class Launcher
         if (uri.StartsWith("com.epicgames.launcher://", StringComparison.OrdinalIgnoreCase)) BringBack("epic");
         else if (uri.StartsWith("steam://", StringComparison.OrdinalIgnoreCase)) BringBack("steam");
         return Try(what, () => Open(uri));
+    }
+
+    /// <summary>Steam's on-screen keyboard, which a controller can type on. Nothing happens when Steam isn't running.</summary>
+    public static void ShowSteamKeyboard()
+    {
+        try { if (Process.GetProcessesByName("steam").Length > 0) Open("steam://open/keyboard"); }
+        catch (Exception ex) { ShellLog.Write($"controller: no on-screen keyboard: {ex.Message}"); }
     }
 
     private static void StartEpic(string uri)

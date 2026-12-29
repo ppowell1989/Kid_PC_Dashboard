@@ -26,7 +26,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, BeforeValidator, Field
 
-from . import adguard, adminask, chat, fix, lockdown, media, push, remote, consoles, discover, gamesearch, gmailapi, mailcodes, skylight, installs, purchases, retention, rules, steamlink, updates, xbox
+from . import adguard, adminask, calls, chat, fix, friends, gifts, lockdown, media, push, remote, consoles, discover, gamesearch, gmailapi, mailcodes, skylight, installs, purchases, retention, rules, steamlink, updates, xbox
 from .config import Kid, Settings, get_settings
 from .db import DB
 from .security import (SESSION_COOKIE, SESSION_SECONDS, current_device, current_extension, current_parent, livekit_admin_token, livekit_token,
@@ -57,6 +57,7 @@ async def lifespan(app: FastAPI):
     app.state.chat_dir = retention.PICTURES_DIR = Path(os.environ.get("HUB_DB", "hub.db")).resolve().parent / "chat-pictures"
     app.state.media = media.LocalStore(app.state.chat_dir)   # photos and clips stay on this box; screens get signed links
     load_added_kids(app.state.db, settings)
+    friends.adopt(app.state.db)        # invites from before a friend had one link for every kid
     remote.load(app.state.db)          # the dashboard's away-from-home switch
     seed_playtimes(app.state.db, settings)
     tasks = []
@@ -83,6 +84,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Kids PC hub", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 app.include_router(chat.router)
+app.include_router(calls.router)
 app.include_router(push.router)
 app.include_router(remote.router)
 
@@ -283,6 +285,14 @@ def games_for(db: DB, settings: Settings, kid_id: str) -> list[dict]:
     return [with_art(r) for r in rows]
 
 
+def his_copy(mine: list[dict], refs: list[str], title: str) -> dict | None:
+    """The game in his list (games_for) that a store listing is about, or None. The exact store entry counts first,
+    then the same title from another store: approved on Epic, he needn't ask for it again on Steam."""
+    refs = {r.lower() for r in refs}
+    return next((g for g in mine if f"{g['launcher']}:{g['launch_ref']}".lower() in refs), None) \
+        or next((g for g in mine if gamesearch.norm(g["title"]) == gamesearch.norm(title)), None)
+
+
 CLOUDFLARE_FAMILY = {"servers": ["1.1.1.3", "1.0.0.3", "2606:4700:4700::1113", "2606:4700:4700::1003"],
                      "doh": "https://family.cloudflare-dns.com/dns-query"}
 
@@ -314,6 +324,36 @@ def dns_for(settings: Settings) -> dict:
 def allowed_sites(db: DB, settings: Settings) -> list[str]:
     extra = [r["domain"] for r in db.q("SELECT domain FROM sites ORDER BY domain")]
     return sorted(set(settings.allowed_sites) | set(extra))
+
+
+_HOST = re.compile(r"^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$")
+
+
+def site_asked_for(text: str, path: bool = False) -> str:
+    """The website in what was asked for, as Chrome's rules want it: "https://www.Scratch.mit.edu/projects" is
+    "scratch.mit.edu". Yes puts it on the allow-list, so anything that would open more than one site ("*", "com",
+    "co.uk") is refused with a 422. path=True keeps the page's path, for opening just that part of a site."""
+    text = text.strip()
+    try:
+        u = urlparse(text if "://" in text else "https://" + text)
+        host = (u.hostname or "").removeprefix("www.").rstrip(".")
+    except ValueError:
+        host = ""
+    parts = host.split(".")
+    shared_ending = len(parts) == 2 and len(parts[1]) == 2 and parts[0] in ("co", "com", "org", "net", "gov", "edu", "ac")
+    if len(host) > 200 or not _HOST.match(host) or shared_ending:
+        raise HTTPException(422, "That isn't a website's address. It looks like scratch.mit.edu.")
+    return host + (u.path.rstrip("/") if path else "")
+
+
+def open_site(db: DB, domain: str, parent: str) -> None:
+    """Puts a website on the allow-list, which every kid shares, and answers everyone who was waiting for it."""
+    db.x("INSERT OR IGNORE INTO sites(domain) VALUES(?)", (domain,))
+    for r in db.q("SELECT id, kid_id, asked_by FROM requests WHERE kind='site' AND state='pending' AND lower(detail)=?", (domain,)):
+        db.x("UPDATE requests SET state='approved', decided_by=?, decided_at=datetime('now') WHERE id=?", (parent, r["id"]))
+        if not r["asked_by"]:
+            db.x("INSERT INTO commands(kid_id,kind,arg,created_by) VALUES(?,'message',?,?)",
+                 (r["kid_id"], f"Yes! {domain} is approved. You can open it in Chrome.", parent))
 
 
 def kid_or_404(settings: Settings, kid_id: str) -> Kid:
@@ -371,9 +411,10 @@ class Heartbeat(BaseModel):
     # Minutes played while the PC couldn't reach the hub (cable out, Wi-Fi off, hub down). The helper keeps
     # count and sends them with the first heartbeat that gets through, so going offline isn't free time.
     offline_minutes: int = Field(default=0, ge=0, le=24 * 60)
+    finishing: bool = False      # his time is up and the game he was in may go on so he can finish the match
     games: dict[int, GameInstallState] = Field(default_factory=dict)   # approved games by catalogue id: where each stands on this PC
     disk_free_gb: float | None = Field(default=None, ge=0)              # free space on the drive games go to
-    computer: clipped(64) = ""                                          # Windows' computer name, for Family & Devices
+    computer: clipped(64) = ""                                          # Windows' computer name, for the kid's PC page
     steam_account: SteamAccountIn | None = None                         # who Steam on the PC is signed in as
     # Games on the PC's Epic account, sent when the list changes. Checked one by one (EpicGameIn) in the heartbeat,
     # so one odd entry from Epic's files never makes the PC's whole check-in fail.
@@ -406,8 +447,18 @@ def auto_update(db: DB, kid_id: str) -> bool:
     return (db.one("SELECT value FROM kv WHERE key=?", (f"auto_update:{kid_id}",)) or {}).get("value") == "1"
 
 
+def expire_time_asks(db: DB, settings: Settings) -> None:
+    """More time is about today. One nobody answered goes at midnight: the kid can't ask again while it waits, and a
+    yes the next morning would add minutes to the wrong day."""
+    midnight = rules.local_now(settings.timezone).replace(hour=0, minute=0, second=0, microsecond=0)
+    db.x("""UPDATE requests SET state='declined', decided_by='nobody in time', decided_at=datetime('now')
+            WHERE kind='time' AND state='pending' AND created_at < ?""",
+         (midnight.astimezone(ZoneInfo("UTC")).strftime("%Y-%m-%d %H:%M:%S"),))
+
+
 @app.get("/api/device/rules")
 def device_rules(kid: Kid = Depends(current_device), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
+    expire_time_asks(db, settings)
     st = today_state(db, settings, kid)
     games = games_for(db, settings, kid.id)
     # A game is no use without the program it installs through, so approving a Battle.net (or Epic) game is
@@ -456,7 +507,7 @@ def device_rules(kid: Kid = Depends(current_device), db: DB = Depends(get_db), s
         "uninstalls": uninstall,
         "auto_update": auto_update(db, kid.id),
         "commands": db.q("SELECT id,kind,arg,created_by FROM commands WHERE kid_id=? AND state='pending' ORDER BY id", (kid.id,)),
-        "pending_requests": db.q("SELECT id,kind,detail,state,created_at FROM requests WHERE kid_id=? AND state='pending'", (kid.id,)),
+        "pending_requests": db.q("SELECT id,kind,detail,state,created_at FROM requests WHERE kid_id=? AND state='pending' AND asked_by=''", (kid.id,)),
         # The friend's chat id, never the invite code: the PC has no use for the link, so a kid can't pass it on.
         "friends": [{"code": chat.friend_conv(r["code"]), "friend_name": r["friend_name"]}
                     for r in db.q("SELECT code,friend_name FROM invites WHERE kid_id=? AND revoked=0", (kid.id,))],
@@ -464,6 +515,7 @@ def device_rules(kid: Kid = Depends(current_device), db: DB = Depends(get_db), s
         "family_voice": family_settings(db)["voice"],
         "timezone": settings.timezone,   # the PC's clock follows the hub, which decides "today" and bedtime
         "grace_minutes": settings.grace_minutes,   # a few minutes to finish the match when time runs out mid-game
+        "finish_minutes": settings.finish_minutes,   # how long "Finish my game" can keep his game open after that
         "drivers": drivers_for(db, kid.id),   # NVIDIA and Windows Update drivers kept current by the helper
         # Skylight chore points he can spend on extra time (None when Skylight isn't linked for him)
         "points": skylight.offer(db, kid.id, rules.day_key(rules.local_now(settings.timezone)), st.lock_reason, st.minutes_to_stop),
@@ -479,7 +531,12 @@ def device_heartbeat(hb: Heartbeat, kid: Kid = Depends(current_device), db: DB =
     now = rules.local_now(settings.timezone)
     prev = db.one("SELECT counted_at FROM status WHERE kid_id=?", (kid.id,))
     counted_at = prev["counted_at"] if prev else 0
-    if hb.active and now_ts - counted_at >= HEARTBEAT_COUNT_SECONDS:
+    # Finishing a match after his time ran out isn't counted, or the next minutes a parent gives him would go to it.
+    # A parent's pause leaves his games open under the lock screen; those minutes aren't play either.
+    before = today_state(db, settings, kid, now)
+    paused = before.lock_reason == "paused"
+    finishing = hb.finishing and before.locked and not paused
+    if hb.active and not finishing and not paused and now_ts - counted_at >= HEARTBEAT_COUNT_SECONDS:
         db.x("""INSERT INTO usage(kid_id,day,minutes) VALUES(?,?,1)
                 ON CONFLICT(kid_id,day) DO UPDATE SET minutes = minutes + 1""", (kid.id, rules.day_key(now)))
         counted_at = now_ts
@@ -519,7 +576,7 @@ def device_heartbeat(hb: Heartbeat, kid: Kid = Depends(current_device), db: DB =
              (f"disk_free_gb:{kid.id}", f"{hb.disk_free_gb:.1f}"))
     st = today_state(db, settings, kid, now)
     game_id = hb.game_id if hb.game_id is not None and db.one("SELECT 1 FROM games WHERE id=?", (hb.game_id,)) else None
-    if game_id is not None:
+    if game_id is not None and not paused:
         # Per-game play: when he last played it (home screen order, "Played yesterday") and his minutes in it.
         counted = int(hb.active and counted_at == now_ts)
         db.x("""INSERT INTO game_play(kid_id,game_id,minutes,last_at) VALUES(?,?,?,?)
@@ -529,14 +586,14 @@ def device_heartbeat(hb: Heartbeat, kid: Kid = Depends(current_device), db: DB =
         db.x("""INSERT INTO devices(kid_id,computer,first_seen,last_seen) VALUES(?,?,?,?)
                 ON CONFLICT(kid_id,computer) DO UPDATE SET last_seen=excluded.last_seen""",
              (kid.id, hb.computer.strip(), now.isoformat(timespec="seconds"), now.isoformat(timespec="seconds")))
-    if hb.running and hb.active:
+    if hb.running and hb.active and not paused:
         track_session(db, kid.id, "play", hb.running[:80], now)
     if hb.voice and not st.locked:
         track_session(db, kid.id, "voice", hb.voice, now)
-    db.x("""INSERT INTO status(kid_id,seen_at,running,counted_at,locked,game_id,voice) VALUES(?,?,?,?,?,?,?)
+    db.x("""INSERT INTO status(kid_id,seen_at,running,counted_at,locked,game_id,voice,finishing) VALUES(?,?,?,?,?,?,?,?)
             ON CONFLICT(kid_id) DO UPDATE SET seen_at=excluded.seen_at, running=excluded.running,
-            counted_at=excluded.counted_at, locked=excluded.locked, game_id=excluded.game_id, voice=excluded.voice""",
-         (kid.id, now.isoformat(), hb.running, counted_at, int(st.locked), game_id, hb.voice if not st.locked else ""))
+            counted_at=excluded.counted_at, locked=excluded.locked, game_id=excluded.game_id, voice=excluded.voice, finishing=excluded.finishing""",
+         (kid.id, now.isoformat(), hb.running, counted_at, int(st.locked), game_id, hb.voice if not st.locked else "", int(finishing)))
     return {"time": st.__dict__}
 
 
@@ -610,9 +667,13 @@ def points_offer(db: DB, kid_id: str, ref: str) -> dict | None:
 
 
 @app.post("/api/device/requests", status_code=201)
-async def device_request(req: KidRequest, kid: Kid = Depends(current_device), db: DB = Depends(get_db)):
+async def device_request(req: KidRequest, kid: Kid = Depends(current_device), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
     if req.kind == "time" and not (req.detail.isdigit() and 1 <= int(req.detail) <= 240):
         raise HTTPException(422, "time requests carry minutes (1 to 240) as detail")
+    if req.kind == "site":
+        req.detail = site_asked_for(req.detail)
+    if req.kind == "game" and req.ref and his_copy(games_for(db, settings, kid.id), [req.ref], req.detail):
+        raise HTTPException(409, "You already have this one. Look in My games.")
     pts, price = 0, ""
     if req.kind == "game" and req.points:
         # He offers points: the hub works out the price again (it may have changed since his screen showed it) and
@@ -635,7 +696,10 @@ async def device_request(req: KidRequest, kid: Kid = Depends(current_device), db
         if not o["can_pay"] and not (dup and dup["points"] >= o["points"]):
             raise HTTPException(400, o["why"] or "Can't check your points right now. Try again in a minute.")
         pts, price = o["points"], o["price"]
-    dup = db.one("SELECT id, points FROM requests WHERE kid_id=? AND kind=? AND detail=? AND state='pending'", (kid.id, req.kind, req.detail))
+    if req.kind == "time":
+        expire_time_asks(db, settings)
+    # One ask for time at a time, whatever the minutes: asking for 15 and then 30 is the same question twice.
+    dup = db.one("SELECT id, points FROM requests WHERE kid_id=? AND kind=? AND (detail=? OR kind='time') AND state='pending' AND asked_by=''", (kid.id, req.kind, req.detail))
     if dup:
         if pts and not dup["points"]:   # he asked before and now offers his points for it
             db.x("UPDATE requests SET points=?, price=?, ref=COALESCE(NULLIF(ref,''),?) WHERE id=?", (pts, price, req.ref, dup["id"]))
@@ -649,7 +713,8 @@ async def device_request(req: KidRequest, kid: Kid = Depends(current_device), db
 async def device_game_search(q: str, kid: Kid = Depends(current_device), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
     """Game search for the kid's "Get more games" screen: Steam, Battle.net and (when it's on) PC Game Pass,
     one row per game, the same merge as the parent search. Each row carries the store it would come from
-    ("battlenet:WoWC"), so the request names the exact game. Adult-only titles and non-games are left out."""
+    ("battlenet:WoWC"), so the request names the exact game. Adult-only titles and non-games are left out.
+    A game that is already his carries its game_id, so his screen offers Play instead of asking for it."""
     q = q.strip()[:100]
     if len(q) < 2:
         return []
@@ -658,15 +723,22 @@ async def device_game_search(q: str, kid: Kid = Depends(current_device), db: DB 
                                            gamesearch.gamepass_catalogue(db) if gp else asyncio.sleep(0, None))
     rows = gamesearch.merge(q, steam, gamesearch.battlenet_search(q), gamesearch.xbox_search(q, xbox_cat or []), gp, {},
                             gamesearch.epic_search(q, epic_library(db, [kid.id])), gamesearch.minecraft_search(q))
+    mine = games_for(db, settings, kid.id)
     out = []
     for r in rows:
+        his = his_copy(mine, [f"{p['launcher']}:{p['launch_ref']}" for p in r["platforms"]], r["title"])
+        if his:   # a parent said yes to it already, whatever its rating or default store
+            out.append({"ref": f"{his['launcher']}:{his['launch_ref']}", "name": r["title"], "image_url": r["image_url"],
+                        "esrb": r["esrb"], "description": (r["details"] or {}).get("description") or "",
+                        "store": STORE_LABEL.get(his["launcher"], ""), "points": None, "game_id": his["id"]})
+            continue
         if r["default"] is None or r["adult"]:
             continue
         p = r["platforms"][r["default"]]
         ref = f"{p['launcher']}:{p['launch_ref']}"
         out.append({"ref": ref, "name": r["title"], "image_url": r["image_url"],
                     "esrb": r["esrb"], "description": (r["details"] or {}).get("description") or "", "store": p["label"],
-                    "points": points_offer(db, kid.id, ref)})
+                    "points": points_offer(db, kid.id, ref), "game_id": None})
     return out
 
 
@@ -759,6 +831,32 @@ async def device_diagnostics(request: Request, kid: Kid = Depends(current_device
     return Response(status_code=204)
 
 
+class SteamGiftIn(BaseModel):
+    """A package on the kid's Steam account that came as a gift: when he accepted it, and the app ids in it."""
+    package: int
+    at: int
+    apps: list[int] = Field(max_length=200)
+
+
+class SteamReport(BaseModel):
+    gifts: list[SteamGiftIn] = Field(default_factory=list, max_length=500)
+    family_view: list[int] | None = Field(default=None, max_length=5000)   # app ids Family View allows; null = it holds no games back
+
+
+@app.post("/api/device/steam", status_code=204)
+async def device_steam(body: SteamReport, kid: Kid = Depends(current_device), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
+    """What Steam's own files on the PC say about his account. A game he accepted as a gift is approved and installs by itself."""
+    gifts.save_family_view(db, kid.id, body.family_view)
+
+    async def put_on(appid: str, info: dict) -> None:
+        approve(db, kid.id, await add_game(db, Game(launcher="steam", launch_ref=appid, title=info["name"],
+                                                    image_url=info.get("image_url", ""), together=info.get("together", ""))))
+
+    await gifts.accepted(db, kid.id, [g.model_dump() for g in body.gifts], lambda a: steam_app(a, db), put_on,
+                         rules.local_now(settings.timezone).isoformat())
+    return Response(status_code=204)
+
+
 class Event(BaseModel):
     kind: str = Field(min_length=1, max_length=40)
     detail: str = Field(default="", max_length=300)
@@ -768,6 +866,15 @@ class Event(BaseModel):
 @app.post("/api/device/events", status_code=204)
 def device_events(events: list[Event], kid: Kid = Depends(current_device), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
     for e in events[:100]:
+        if e.kind == "site_blocked":   # a site Chrome refused to open: it belongs with the pages on his Web page
+            host = e.detail.strip().lower()
+            if host:
+                db.x("INSERT INTO visits(kid_id,source,domain,title,blocked,at) VALUES(?,'chrome',?,?,1,?)",
+                     (kid.id, host, host, _hub_time(e.at, settings.timezone)))
+            continue
+        if e.kind == "steam_gift":     # Steam wants to show him a gift, and the store it is accepted on is closed
+            gifts.ask(db, kid.id)
+            continue
         if e.kind in SAME_AS_LAST_SKIPPED:
             last = db.one("SELECT detail FROM events WHERE kid_id=? AND kind=? ORDER BY at DESC, id DESC LIMIT 1", (kid.id, e.kind))
             if last and last["detail"] == e.detail:
@@ -822,24 +929,31 @@ def device_update_file(arch: Literal["x64", "arm64"], kid: Kid = Depends(current
 
 
 @app.get("/api/device/voice-token")
-def device_voice_token(kid: Kid = Depends(current_device), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
-    """The kid's own token for his voice room. One room per kid: friends join his room."""
+def device_voice_token(call: int = 0, kid: Kid = Depends(current_device), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
+    """The kid's own token for his voice room, or for the room of a call he is in. One room per kid: friends join his room."""
     if today_state(db, settings, kid).locked:   # the helper checks too; the hub is the one that can't be skipped
         raise HTTPException(403, "Voice chat is off while the PC is locked.")
-    return {"url": settings.livekit.url, "room": f"room-{kid.id}",
-            "token": livekit_token(settings, f"kid-{kid.id}", kid.name, f"room-{kid.id}")}
+    room = calls.room_for(db, kid, call) if call else calls.kid_room(kid.id)
+    if room == FAMILY_ROOM and not family_settings(db)["voice"]:
+        raise HTTPException(403, "Family voice is turned off. Ask Mom or Dad.")
+    calls.check_kid_fits(db, settings, kid, room)
+    return {"url": settings.livekit.url, "room": room, "token": livekit_token(settings, f"kid-{kid.id}", kid.name, room)}
 
 
 # Family: brothers see each other, join the same game, talk in one family voice room ----------
 
-FAMILY_ROOM = "family-room"   # kid friend rooms are room-<kid id>, so this can't clash
+FAMILY_ROOM = calls.FAMILY_ROOM   # kid friend rooms are room-<kid id>, so this can't clash
+# Calls between the kids start on: even side by side, brothers with headsets on can't hear each other over a game.
 FAMILY_DEFAULTS = {"see": True, "join": True, "voice": True}
 ONLINE_WINDOW = timedelta(minutes=3)
 
 
 def family_settings(db: DB) -> dict:
     row = db.one("SELECT value FROM kv WHERE key='family'")
-    return {**FAMILY_DEFAULTS, **(json.loads(row["value"]) if row else {})}
+    saved = json.loads(row["value"]) if row else {}
+    if saved.pop("v", 1) < 3:
+        saved.pop("voice", None)   # saved while "off" was the default, along with another switch: nobody picked it
+    return {**FAMILY_DEFAULTS, **saved}
 
 
 def presence(db: DB, settings: Settings, kid: Kid) -> dict:
@@ -879,7 +993,9 @@ def now_doing(db: DB, settings: Settings, kid: Kid, s: dict | None, online: bool
             out["detail"] = f"Last on {day}{seen.strftime('%-I:%M %p')}"
         return out
     running = (s["running"] or "").strip()
-    if locked:
+    finishing = locked and bool(s["finishing"]) and bool(running)
+    out["finishing"] = finishing   # his time is up; the match he was in may end first
+    if locked and not finishing:
         out.update(kind="locked", text="Locked", detail={"time": "Out of time for today", "bedtime": "Bedtime", "paused": "Paused by a parent",
                                                          "outside_hours": "Not play time"}.get(lock_reason, ""))
     elif running and running != "Chrome":
@@ -905,7 +1021,9 @@ def now_doing(db: DB, settings: Settings, kid: Kid, s: dict | None, online: bool
             out["text"] = f"On {v['domain'].removeprefix('www.')}"
             out["detail"] = (v["title"] or "")[:120]
     room = (s["voice"] or "") if not locked else ""
-    if room == "family":
+    if room and (who := calls.people_with(db, settings, kid)):
+        out["voice"] = f"In a call with {', '.join(who)}"
+    elif room == "family":
         others = [k.name for k in settings.kids if k.id != kid.id and presence(db, settings, k)["voice"] == "family"]
         out["voice"] = "In family voice" + (f" with {', '.join(others)}" if others else "")
     elif room == "friends":
@@ -964,14 +1082,14 @@ def parent_family(parent: str = Depends(current_parent), db: DB = Depends(get_db
         k["in_family_voice"] = k.pop("voice") == "family"
     games = [k["game_id"] for k in kids if k["game_id"]]
     together = len(games) > 1 and len(set(games)) == 1
-    return {"settings": family_settings(db), "kids": kids, "playing_together": together,
+    return {"settings": family_settings(db), "kids": kids, "playing_together": together, "calls": calls.going_on(db, settings),
             "voice_count": sum(k["in_family_voice"] for k in kids)}
 
 
 @app.put("/api/parent/family")
 def parent_set_family(f: FamilySettings, parent: str = Depends(current_parent), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
     new = {**family_settings(db), **{k: v for k, v in f.model_dump().items() if v is not None}}
-    db.x("INSERT INTO kv(key,value) VALUES('family',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (json.dumps(new),))
+    db.x("INSERT INTO kv(key,value) VALUES('family',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (json.dumps({**new, "v": 3}),))
     if not new["voice"]:
         # Turned off mid-call: take the kids out of the room now. Best effort, LiveKit may be down.
         for k in settings.kids:
@@ -1112,8 +1230,9 @@ def parent_visits(kid_id: str, source: str | None = None, limit: int = 200, days
 
 
 @app.get("/api/parent/requests")
-def parent_requests(state: str = "pending", parent: str = Depends(current_parent), db: DB = Depends(get_db)):
+def parent_requests(state: str = "pending", parent: str = Depends(current_parent), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
     adminask.expire(db)
+    expire_time_asks(db, settings)
     rows = db.q("SELECT * FROM requests WHERE state=? ORDER BY created_at DESC LIMIT 100", (state,))
     for r in rows:
         if r["kind"] == "admin":
@@ -1152,12 +1271,16 @@ async def parent_decide(rid: int, d: Decision, parent: str = Depends(current_par
             if d.game_id is None:
                 raise HTTPException(422, "pick or add the catalogue game to approve")
             approve(db, kid.id, d.game_id)
-        elif r["kind"] == "site":
-            db.x("INSERT OR IGNORE INTO sites(domain) VALUES(?)", (r["detail"].lower(),))
         elif r["kind"] == "admin":
             adminask.approve(db, kid.id, rid, d.always, parent)
+        elif r["kind"] == "gift":
+            lockdown.open_store_for(db, kid.id, gifts.OPEN_MINUTES)
     db.x("UPDATE requests SET state=?, decided_by=?, decided_at=datetime('now'), reason=? WHERE id=?",
          ("approved" if d.approve else "declined", parent, d.reason.strip(), rid))
+    if r["kind"] == "site" and d.approve:
+        open_site(db, r["detail"].lower(), parent)
+    if r["asked_by"]:   # not his own ask (Claude, fixing something): nothing for him to hear
+        return db.one("SELECT * FROM requests WHERE id=?", (rid,))
     # Tell the kid on his screen (same path as a parent's message).
     what = {"time": f"{d.minutes or r['detail']} more minutes", "site": r["detail"]}.get(r["kind"], r["detail"])
     if r["kind"] == "game" and d.approve and d.game_id:
@@ -1167,17 +1290,21 @@ async def parent_decide(rid: int, d: Decision, parent: str = Depends(current_par
     # Points he offered for a game are only taken by Buy, so a plain yes or a no leaves them with him.
     kept = f" Your {r['points']} points weren't used." if r["kind"] == "game" and r.get("points") else ""
     if d.approve:
-        where = " It's installing on your PC now. Look for it on your home screen." if r["kind"] == "game" else ""
+        where = {"game": " It's installing on your PC now. Look for it on your home screen.",
+                 "site": " You can open it in Chrome."}.get(r["kind"], "")
         text = f"Yes! {what} is approved.{where}{kept}{note}"
         if r["kind"] == "admin":
             text = f"Yes! {what} can run now. If your game closed, open it again in a minute.{note}"
     else:
         text = f"Not this time: {what}.{kept}{note}"
+    if r["kind"] == "gift":
+        text = (f"Yes! Steam opens your gift when you're not in a game. You have {gifts.OPEN_MINUTES} minutes to accept it.{note}" if d.approve
+                else f"Not now: your Steam gift stays waiting in Steam.{note}")
     db.x("INSERT INTO commands(kid_id,kind,arg,created_by) VALUES(?,?,?,?)", (kid.id, "message", text[:300], parent))
     return db.one("SELECT * FROM requests WHERE id=?", (rid,))
 
 
-def grant_time(db: DB, settings: Settings, kid: Kid, minutes: int, parent: str) -> None:
+def grant_time(db: DB, settings: Settings, kid: Kid, minutes: int, parent: str) -> int:
     now = rules.local_now(settings.timezone)
     st = today_state(db, settings, kid, now)
     until = ""
@@ -1185,8 +1312,8 @@ def grant_time(db: DB, settings: Settings, kid: Kid, minutes: int, parent: str) 
     # the grant also lets him play past the stop until the minutes are used.
     if st.lock_reason in ("bedtime", "outside_hours") or st.minutes_to_stop < minutes:
         until = (now + timedelta(minutes=minutes)).isoformat()
-    db.x("INSERT INTO grants(kid_id,day,minutes,by,until) VALUES(?,?,?,?,?)",
-         (kid.id, rules.day_key(now), minutes, parent, until))
+    return db.x("INSERT INTO grants(kid_id,day,minutes,by,until) VALUES(?,?,?,?,?)",
+                (kid.id, rules.day_key(now), minutes, parent, until))
 
 
 class Grant(BaseModel):
@@ -1196,7 +1323,18 @@ class Grant(BaseModel):
 @app.post("/api/parent/kids/{kid_id}/grant")
 def parent_grant(kid_id: str, g: Grant, parent: str = Depends(current_parent), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
     kid = kid_or_404(settings, kid_id)
-    grant_time(db, settings, kid, g.minutes, parent)
+    gid = grant_time(db, settings, kid, g.minutes, parent)
+    return {**today_state(db, settings, kid).__dict__, "grant_id": gid}
+
+
+@app.delete("/api/parent/kids/{kid_id}/grant/{grant_id}")
+def parent_undo_grant(kid_id: str, grant_id: int, parent: str = Depends(current_parent), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
+    """Undo: take back extra time this parent just gave by hand (never minutes a kid paid for with Skylight points)."""
+    kid = kid_or_404(settings, kid_id)
+    day = rules.day_key(rules.local_now(settings.timezone))
+    if not db.one("SELECT 1 FROM grants WHERE id=? AND kid_id=? AND day=? AND by=?", (grant_id, kid.id, day, parent)):
+        raise HTTPException(404, "That time can't be taken back any more.")
+    db.x("DELETE FROM grants WHERE id=?", (grant_id,))
     return today_state(db, settings, kid).__dict__
 
 
@@ -1613,6 +1751,7 @@ def installs_for(db: DB, settings: Settings, kid: Kid, now: datetime) -> dict:
     games = []
     acct = steamlink.account(db, kid.id)
     owns = steamlink.owned(db, kid.id)
+    allowed = gifts.family_view(db, kid.id)
     buying = {p["game_id"]: p for p in db.q("SELECT id, game_id, started_by, started_at FROM purchases WHERE kid_id=? AND state='started'", (kid.id,))}
     for r in rows:
         r = with_art(r)
@@ -1622,6 +1761,7 @@ def installs_for(db: DB, settings: Settings, kid: Kid, now: datetime) -> dict:
         if r["launcher"] == "steam":
             r["owned"] = None if owns is None else r["launch_ref"] in owns
             r["free"] = bool(steam_app_cached(db, r["launch_ref"]).get("free"))
+            r["family_view_blocked"] = allowed is not None and r["launch_ref"] not in allowed
             r["steam_name"] = (acct or {}).get("name") or (acct or {}).get("login") or ""
         r["state"] = r["state"] or ("queued" if r["install"] else "not_installed")
         r["plain"] = installs.plain(r, kid.name, on, launchers.get(installs.app_of(r)))
@@ -1855,7 +1995,7 @@ STORE_LABEL = {"steam": "Steam", "battlenet": "Battle.net", "epic": "Epic Games"
 async def device_game_discover(kid: Kid = Depends(current_device), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
     """Shelves for "Get more games": what his brothers have that he doesn't, then the ideas list, up to his
     rating cap. Games already approved for him are left out; ones he already asked for say so (asked)."""
-    mine = {(g["launcher"], g["launch_ref"].lower()) for g in games_for(db, settings, kid.id)}
+    mine = games_for(db, settings, kid.id)
     pending = db.q("SELECT detail, ref FROM requests WHERE kid_id=? AND kind='game' AND state='pending'", (kid.id,))
     asked_refs = {r["ref"].lower() for r in pending if r["ref"]}
     asked_titles = {r["detail"].lower() for r in pending}
@@ -1874,7 +2014,7 @@ async def device_game_discover(kid: Kid = Depends(current_device), db: DB = Depe
         rows = db.q(f"""SELECT DISTINCT g.* FROM games g JOIN approvals a ON a.game_id=g.id
                         WHERE a.kid_id IN ({",".join("?" * len(sibs))}) ORDER BY g.title""", tuple(k.id for k in sibs))
         fam = [hit(g["launcher"], g["launch_ref"], g["title"], with_art(g)["image_url"], g["rating"]) for g in rows
-               if (g["launcher"], g["launch_ref"].lower()) not in mine and g["launcher"] in STORE_LABEL
+               if not his_copy(mine, [f"{g['launcher']}:{g['launch_ref']}"], g["title"]) and g["launcher"] in STORE_LABEL
                and (gp or g["launcher"] != "gamepass")]
         if fam:
             shelves.append({"title": f"{sibs[0].name} has these" if len(sibs) == 1 else "Your family has these", "games": fam[:12]})
@@ -1883,7 +2023,7 @@ async def device_game_discover(kid: Kid = Depends(current_device), db: DB = Depe
         seen = {(s["ref"].lower()) for sh in shelves for s in sh["games"]}
         by_shelf: dict[str, list[dict]] = {}
         for i in await ideas_with_details(db):
-            if (i["launcher"], i["launch_ref"].lower()) in mine or i["ref"].lower() in seen or not discover.rating_ok(i["esrb"], cap):
+            if his_copy(mine, [i["ref"]], i["title"]) or i["ref"].lower() in seen or not discover.rating_ok(i["esrb"], cap):
                 continue
             by_shelf.setdefault(i["shelf"], []).append(hit(i["launcher"], i["launch_ref"], i["title"], i["image_url"], i["esrb"], i["description"]))
         shelves += [{"title": t, "games": g} for t, g in by_shelf.items() if g]
@@ -2190,7 +2330,7 @@ async def parent_buy(body: BuyIn, parent: str = Depends(current_parent), db: DB 
         cfg = skylight.load(db)
         member = cfg["members"].get(kid.id, "")
         if not skylight.linked(cfg) or not member:
-            raise HTTPException(400, f"Skylight isn't linked for {kid.name}, so his points can't be taken. Buy it without points, or link Skylight on Connections.")
+            raise HTTPException(400, f"Skylight isn't linked for {kid.name}, so his points can't be taken. Buy it without points, or link Skylight in Settings.")
         try:
             bal = (await skylight.balances(db, fresh=True)).get(member)
         except skylight.SkylightError:
@@ -2283,7 +2423,7 @@ def parent_sites(parent: str = Depends(current_parent), db: DB = Depends(get_db)
 
 @app.post("/api/parent/sites")
 def parent_add_site(s: Site, parent: str = Depends(current_parent), db: DB = Depends(get_db)):
-    db.x("INSERT OR IGNORE INTO sites(domain) VALUES(?)", (s.domain.lower().strip(),))
+    open_site(db, s.domain.lower().strip(), parent)
     return {}
 
 
@@ -2327,24 +2467,53 @@ def parent_clear_history(kind: str, kid_id: str | None = None, parent: str = Dep
     return {"deleted": retention.clear(db, kind, kid_id=kid_id)}
 
 
+@app.post("/api/parent/start-fresh")
+def parent_start_fresh(parent: str = Depends(current_parent), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
+    """Empty the chats and history of every kid, after a backup next to the database. Settings and accounts stay."""
+    now = rules.local_now(settings.timezone)
+    folder = Path(os.environ.get("HUB_DB", "hub.db")).resolve().parent
+    try:
+        kept = retention.backup(db, folder)
+    except Exception as e:   # no backup, no deleting
+        raise HTTPException(507, f"The backup didn't work, so nothing was deleted ({e}).")
+    return {"deleted": retention.start_fresh(db, rules.day_key(now)), "backup": kept.name}
+
+
 class InviteIn(BaseModel):
-    kid_id: str
+    kid_id: str = ""
+    kid_ids: list[str] = Field(default=[], max_length=20)   # a friend of more than one kid still gets one link
     friend_name: str = Field(min_length=1, max_length=60)
+
+
+class InviteKids(BaseModel):
+    kid_ids: list[str] = Field(min_length=1, max_length=20)
+
+
+def _kick(settings: Settings, identity: str, rooms: list[str]) -> None:
+    """Take someone out of the voice rooms they may be in right now. Best effort: LiveKit may be down."""
+    for room in rooms:
+        try:
+            httpx.post(f"{settings.livekit.api_url}/twirp/livekit.RoomService/RemoveParticipant", json={"room": room, "identity": identity},
+                       headers={"Authorization": f"Bearer {livekit_admin_token(settings, room)}"}, timeout=5)
+        except httpx.HTTPError:
+            pass
 
 
 @app.get("/api/parent/invites")
 def parent_invites(parent: str = Depends(current_parent), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
     rows = db.q("SELECT * FROM invites WHERE kind='friend' ORDER BY created_at DESC")   # family members: /api/parent/relatives
     for r in rows:
-        r["link"] = f"{settings.livekit.public_join_base}/join/{r['code']}"
+        link = friends.link_of(db, r["person"])
+        r["link"] = f"{settings.livekit.public_join_base}/join/{link}" if link else ""
     return rows
 
 
 @app.post("/api/parent/invites", status_code=201)
 def parent_create_invite(i: InviteIn, parent: str = Depends(current_parent), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
-    kid_or_404(settings, i.kid_id)
-    code = secrets.token_urlsafe(18)
-    db.x("INSERT INTO invites(code,kid_id,friend_name) VALUES(?,?,?)", (code, i.kid_id, i.friend_name))
+    kid_ids = list(dict.fromkeys(i.kid_ids or [i.kid_id]))
+    for k in kid_ids:
+        kid_or_404(settings, k)
+    code = friends.add(db, i.friend_name.strip(), kid_ids)
     return {"code": code, "link": f"{settings.livekit.public_join_base}/join/{code}"}
 
 
@@ -2353,49 +2522,52 @@ def parent_revoke_invite(code: str, parent: str = Depends(current_parent), db: D
     inv = db.one("SELECT * FROM invites WHERE code=?", (code,))
     if not inv:
         raise HTTPException(404)
-    db.x("UPDATE invites SET revoked=1, revoked_at=datetime('now') WHERE code=? AND revoked=0", (code,))
-    # Kick the friend if they are in the room right now. Best effort: LiveKit may be down.
-    room = f"room-{inv['kid_id']}"
-    try:
-        httpx.post(f"{settings.livekit.api_url}/twirp/livekit.RoomService/RemoveParticipant",
-                   json={"room": room, "identity": f"friend-{code[:8]}"},
-                   headers={"Authorization": f"Bearer {livekit_admin_token(settings, room)}"}, timeout=5)
-    except httpx.HTTPError:
-        pass
+    friends.revoke(db, inv["person"])
+    _kick(settings, friends.identity(inv["person"]), calls.rooms(settings))
     return {}
+
+
+@app.put("/api/parent/invites/{code}/kids")
+def parent_invite_kids(code: str, body: InviteKids, parent: str = Depends(current_parent), db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
+    """Which kids a friend may talk to. Their link stays the same."""
+    inv = db.one("SELECT * FROM invites WHERE code=? AND kind='friend'", (code,))
+    if not inv or not friends.of_person(db, inv["person"]):
+        raise HTTPException(404)
+    for k in body.kid_ids:
+        kid_or_404(settings, k)
+    gone = friends.set_kids(db, inv["person"], list(dict.fromkeys(body.kid_ids)))
+    _kick(settings, friends.identity(inv["person"]), list({r for k in gone for r in (calls.kid_room(k), calls.room_of_kid(k)) if r}))
+    return {"kid_ids": [i["kid_id"] for i in friends.of_person(db, inv["person"])]}
 
 
 # --------------------------------------------------------------------------- friend join
 
-def live_invite(db: DB, code: str) -> dict:
-    inv = db.one("SELECT * FROM invites WHERE code=? AND revoked=0", (code,))
-    if not inv:
-        raise HTTPException(404, "This invite link is no longer active.")
-    return inv
-
-
 @app.get("/join/{code}", response_class=HTMLResponse)
 def join_page(code: str, db: DB = Depends(get_db)):
-    live_invite(db, code)
-    return FileResponse(STATIC / "join.html")
+    friends.of_link(db, code)
+    # The page's Home Screen file belongs to this link, so the icon a friend adds opens this same page.
+    return HTMLResponse((STATIC / "join.html").read_text(encoding="utf-8").replace("LINK_CODE", code))
 
 
 @app.post("/api/voice/join/{code}")
-def voice_join(code: str, db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
-    inv = live_invite(db, code)
+def voice_join(code: str, kid: str = "", db: DB = Depends(get_db), settings: Settings = Depends(get_settings)):
+    """The friend's token for one kid's room (`kid`; without it, the first kid they are friends with)."""
+    inv = next((i for i in friends.of_link(db, code) if not kid or i["kid_id"] == kid), None)
+    if not inv:
+        raise HTTPException(404, "You can't call that person.")
     if settings.decisions.friend_verification == "discord_oauth" and not inv["verified_by"]:
         # TODO(discord_oauth): redirect the friend's parent through Discord OAuth, store their
         # Discord user id in invites.verified_by, then allow joining. Not built yet.
         raise HTTPException(403, "A parent needs to confirm this invite first.")
     if (inv.get("kind") or "friend") == "relative":
         raise HTTPException(403, "Calls aren't on for family member links yet. Messages work below.")
-    kid = kid_or_404(settings, inv["kid_id"])
-    room = f"room-{kid.id}"
+    who = kid_or_404(settings, inv["kid_id"])
+    room = calls.friend_room(db, settings, inv["person"], who)
     db.x("INSERT INTO events(kid_id,kind,detail,at) VALUES(?,?,?,?)",
-         (kid.id, "friend_joined_voice", inv["friend_name"], rules.local_now(settings.timezone).isoformat(timespec="seconds")))
+         (who.id, "friend_joined_voice", inv["friend_name"], rules.local_now(settings.timezone).isoformat(timespec="seconds")))
     # Identity is tied to the invite, so revoking it lets the hub kick that friend (see voice/README).
-    return {"url": settings.livekit.url, "room": room, "kid_name": kid.name, "friend_name": inv["friend_name"],
-            "token": livekit_token(settings, f"friend-{code[:8]}", inv["friend_name"], room, ttl=3 * 3600)}
+    return {"url": settings.livekit.url, "room": room, "kid_name": who.name, "friend_name": inv["friend_name"],
+            "token": livekit_token(settings, friends.identity(inv["person"]), inv["friend_name"], room, ttl=3 * 3600)}
 
 
 

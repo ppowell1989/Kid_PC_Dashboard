@@ -15,6 +15,10 @@ namespace KidsPc.Helper;
 /// start, although the component is there. Here the same installers run ahead of time, as SYSTEM, and the same registry
 /// value is written.
 ///
+/// Microsoft's own games bring a tool that puts Xbox Gaming Services on the PC (GamingRepair.exe) in the same way:
+/// Minecraft Dungeons II asked for an administrator at every start on Adam's PC (2026-12-23). That tool is never run
+/// here: the helper has its own way to install Gaming Services, and with those in place the step is marked as done.
+///
 /// The kid can change every file in Steam's folder, so nothing in it is trusted: the installer is copied to a folder only
 /// administrators can write in, has to be a Visual C++ setup with Microsoft's valid signature there, and the registry
 /// values can only land in Steam's list of installed components.
@@ -26,9 +30,12 @@ public sealed partial class SteamRuntimes(DeviceConfig cfg, ILogger<SteamRuntime
     private const string SetupFolder = "KidsPc-setup-";
     private static readonly string ProgramFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
 
+    private const string Repair = "GamingRepair";
+
+    /// <summary>For Repair, Version is the game the step belongs to.</summary>
     private sealed record Wanted(string Folder, string Kind, string Version, string Name)
     {
-        public string Key => $@"SOFTWARE\Valve\Steam\Apps\CommonRedist\{Kind}\{Version}";
+        public string Key => Kind == Repair ? $@"SOFTWARE\{Version}\{Repair}" : $@"SOFTWARE\Valve\Steam\Apps\CommonRedist\{Kind}\{Version}";
         public string Id => $"{Kind} {Version} {Name}";
     }
 
@@ -45,7 +52,7 @@ public sealed partial class SteamRuntimes(DeviceConfig cfg, ILogger<SteamRuntime
         _work = Task.Run(() =>
         {
             CleanUp();
-            try { foreach (var w in Missing()) Handle(w); }
+            try { foreach (var w in Missing().Concat(MissingRepairs())) Handle(w); }
             catch (Exception ex) { log.LogWarning("could not look at Steam's game components: {Msg}", ex.Message); }
         });
     }
@@ -53,6 +60,11 @@ public sealed partial class SteamRuntimes(DeviceConfig cfg, ILogger<SteamRuntime
     // "x86 14.52.37025.0" { "HasRunKey" "HKEY_LOCAL_MACHINE\\Software\\Valve\\Steam\\Apps\\CommonRedist\\vcredist\\2022"
     [GeneratedRegex(@"""(?<name>[\w. ]{1,60})""\s*\{\s*""HasRunKey""\s*""HKEY_LOCAL_MACHINE\\+Software\\+Valve\\+Steam\\+Apps\\+CommonRedist\\+(?<kind>vcredist|\.NET)\\+(?<version>[\d.]{1,8})""", RegexOptions.IgnoreCase)]
     private static partial Regex Entry();
+
+    // "GamingRuntime" { "HasRunKey" "HKEY_LOCAL_MACHINE\\Software\\Minecraft Dungeons II\\GamingRepair" ... "command 1" "...GamingRepair.exe..." }
+    // The kid can write such a file himself. All it gets him is a "1" under a key that has to be called GamingRepair.
+    [GeneratedRegex(@"""(?<name>[\w. ]{1,60})""\s*\{\s*""HasRunKey""\s*""HKEY_LOCAL_MACHINE\\+Software\\+(?<game>[^\\""{}\r\n]{1,80})\\+GamingRepair""[^{}]*\\GamingRepair\.exe", RegexOptions.IgnoreCase)]
+    private static partial Regex RepairEntry();
 
     private static RegistryKey Machine() => RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry32);    // Steam is a 32-bit program
 
@@ -74,13 +86,48 @@ public sealed partial class SteamRuntimes(DeviceConfig cfg, ILogger<SteamRuntime
         return list;
     }
 
+    /// <summary>These steps are in each game's own folder, not in the shared one.</summary>
+    private List<Wanted> MissingRepairs()
+    {
+        var games = Path.Combine(cfg.SteamPath, "steamapps", "common");
+        var list = new List<Wanted>();
+        if (!Directory.Exists(games)) return list;
+        using var hklm = Machine();
+        foreach (var game in Directory.EnumerateDirectories(games))
+        {
+            try
+            {
+                foreach (var script in Directory.EnumerateFiles(game, "*.vdf").Where(f => new FileInfo(f).Length < 1_000_000))
+                    foreach (Match m in RepairEntry().Matches(File.ReadAllText(script)))
+                    {
+                        var w = new Wanted(game, Repair, m.Groups["game"].Value, m.Groups["name"].Value);
+                        using var key = hklm.OpenSubKey(w.Key);
+                        if (key?.GetValue(w.Name) is null && list.All(x => x.Id != w.Id)) list.Add(w);
+                    }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* Steam is still writing it: next look */ }
+        }
+        return list;
+    }
+
     private void Handle(Wanted w)
     {
         if (_failed.TryGetValue(w.Id, out var at) && DateTimeOffset.Now - at < TimeSpan.FromHours(6)) return;
         try
         {
             string how;
-            if (w.Kind.Equals(".NET", StringComparison.OrdinalIgnoreCase))
+            if (w.Kind == Repair)
+            {
+                if (Minecraft.GamingServicesReady()) how = "Gaming Services were already there";
+                else if (PcHealth.GameRunning) return;
+                else
+                {
+                    var why = GamingServicesSetup.InstallAsync(log).GetAwaiter().GetResult();   // on this class's own background task
+                    if (why != "") throw new InvalidOperationException(why);
+                    how = "Gaming Services installed";
+                }
+            }
+            else if (w.Kind.Equals(".NET", StringComparison.OrdinalIgnoreCase))
             {
                 if (DotNetRelease() < DotNet48) return;     // Windows 11 always has it; if not, Steam's own question stays
                 how = "part of Windows";

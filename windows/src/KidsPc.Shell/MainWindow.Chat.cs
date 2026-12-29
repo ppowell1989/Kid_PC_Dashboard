@@ -11,7 +11,8 @@ using KidsPc.Shared;
 namespace KidsPc.Shell;
 
 /// <summary>
-/// Chat docked in the bottom-right corner. One pill per conversation: Family (Mom, Dad and both kids), his
+/// The chat panel, opened from the "Friends and family" row on the home screen (or from a new-message card), and from
+/// its own button on the lock screen. One pill per conversation: Family (Mom, Dad and both kids), his
 /// brothers, and each friend a parent invited. The hub decides which ones he has and when they work (only
 /// Family while the PC is locked); Mom and Dad can read all of them, and the panel says so.
 /// Pictures come from his newest screenshots or the clipboard; there is no file browser to wander off in.
@@ -27,17 +28,16 @@ public partial class MainWindow
     private string _conv = "family";
     private long _chatLast;
     private bool _convsStarted, _chatBusy, _convsBusy;
-    private int _chatTick;
 
     private bool ChatOpen => ChatPanel.Visibility == Visibility.Visible;
     private ChatConv CurrentConv => _convs.FirstOrDefault(c => c.Id == _conv) ?? _convs[0];
 
     private void StartChat()
     {
-        // Messages every 4 s while open; the list of conversations (for the unread badge and the new-message card) every 8 s.
+        // Every 4 s: the list of conversations (for the unread badge and the new-message card), and the messages while open.
         _chatPoll.Tick += async (_, _) =>
         {
-            if (++_chatTick % 2 == 0 || ChatOpen) await PollConvsAsync();
+            await PollConvsAsync();
             if (ChatOpen) await PollChatAsync();
         };
         _chatPoll.Start();
@@ -69,11 +69,12 @@ public partial class MainWindow
             if (news is not null)
             {
                 var to = news.Id;
-                ChatToast.Show(this, "New chat message", news.Kind == "family" ? "Family chat" : news.Title, async () =>
+                var from = news.LastFrom.Length == 0 ? "New chat message"
+                    : news.Kind == "family" ? $"{news.LastFrom} in Family chat" : news.Kind == "group" ? $"{news.LastFrom} in {news.Title}" : news.LastFrom;
+                ChatToast.Show(this, from, news.LastText.Length > 0 ? news.LastText : news.Kind == "family" ? "Family chat" : news.Title, async () =>
                 {
                     BringToFront();
-                    if (!ChatOpen) ToggleChat(this, new RoutedEventArgs());
-                    else if (_conv != to) await SwitchConvAsync(to);
+                    await OpenChatAsync(to);
                 });
             }
             _convsStarted = true;
@@ -124,8 +125,9 @@ public partial class MainWindow
     private void UpdateBadge()
     {
         var n = _convs.Count(Unread);
-        ChatBadge.Visibility = n > 0 ? Visibility.Visible : Visibility.Collapsed;
-        ChatBadgeText.Text = n > 9 ? "9+" : n.ToString();
+        ChatBadge.Visibility = LockChatBadge.Visibility = n > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ChatBadgeText.Text = LockChatBadgeText.Text = n > 9 ? "9+" : n.ToString();
+        if (_state?.Rules is { } rules) BuildFamily(rules);   // "New message" on that person's card
     }
 
     private string _pillSig = "";
@@ -185,6 +187,7 @@ public partial class MainWindow
             ChatTitle.Text = "New group";
             ChatWho.Text = "Mom and Dad can read every chat, groups too.";
             ChatBox.IsEnabled = ChatSendButton.IsEnabled = ChatPictureButton.IsEnabled = false;
+            ChatCall.Visibility = Visibility.Collapsed;
             return;
         }
         ChatTitle.Text = c.Kind switch { "family" => "Family chat", "group" => c.Title, _ => $"Chat with {c.Title}" };
@@ -198,6 +201,7 @@ public partial class MainWindow
         ChatBox.IsEnabled = ChatSendButton.IsEnabled = can;
         ChatPictureButton.Visibility = _chatList is { Pictures: false } ? Visibility.Collapsed : Visibility.Visible;
         ChatPictureButton.IsEnabled = can;
+        ChatCall.Visibility = can && CallFor(c).Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         if (!can && c.Note.Length > 0) ShowChatStatus($"{c.Note}. Family chat still works.");
     }
 
@@ -343,15 +347,23 @@ public partial class MainWindow
         ShowBig(null, new Uri(file));
     }
 
+    /// <summary>The lock screen covers the home screen, so there the chat has a button of its own (family chat works while locked).</summary>
+    private void ShowLockChat() =>
+        LockChat.Visibility = LockOverlay.Visibility == Visibility.Visible && !ChatOpen ? Visibility.Visible : Visibility.Collapsed;
+
+    // Opens on the conversation with something new in it, else where he was.
     private async void ToggleChat(object s, RoutedEventArgs e)
     {
-        var open = !ChatOpen;
-        ChatPanel.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
-        ChatPill.Visibility = open ? Visibility.Collapsed : Visibility.Visible;
-        if (!open) return;
-        // Open on the conversation with something new in it, else where he was.
-        var fresh = _convs.FirstOrDefault(Unread);
-        if (fresh is not null && fresh.Id != _conv) { await SwitchConvAsync(fresh.Id); }
+        if (!ChatOpen) { await OpenChatAsync(_convs.FirstOrDefault(Unread)?.Id ?? _conv); return; }
+        ChatPanel.Visibility = Visibility.Collapsed;
+        ShowLockChat();
+    }
+
+    private async Task OpenChatAsync(string conv)
+    {
+        ChatPanel.Visibility = Visibility.Visible;
+        ShowLockChat();
+        if (conv != _conv || _askingGroup) { await SwitchConvAsync(conv); }
         else
         {
             _chatSeen[_conv] = CurrentConv.LastOtherId;

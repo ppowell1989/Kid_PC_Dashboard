@@ -23,8 +23,9 @@ domain-joined or enrolled in Chrome Enterprise Core. Two workable routes:
 2. **Chrome Enterprise Core** (free browser management, Google Admin console). Lets you host the
    `.crx` yourself, but ties the browsers to a Google admin account, which cuts against local-first.
 
-Until one of these is done, everything else works; only page-level history is missing
-(AdGuard still shows which sites were visited).
+Until one of these is done, everything else works. The helper reads Chrome's own history file for the pages he opened,
+and blocked sites are read from the window title: a page Chrome refused to open is titled with just the site's name
+(`BlockedSites.cs`). That gives the site, not the page, and only for a tab he looks at.
 
 ## Testing the extension by hand
 

@@ -77,3 +77,30 @@ def test_parent_ideas(parent):
     portal = next(i for i in d["ideas"] if i["ref"] == "steam:620")
     assert portal["game_id"] and portal["approved_for"] == ["barrett"] and portal["shelf"] == "Puzzles and adventures"
     assert any(i["ref"] == "battlenet:Pro" for i in d["ideas"])
+
+
+def test_search_says_which_games_are_his(parent, monkeypatch):
+    """Minecraft Dungeons was approved and on Barrett's PC, and his search still offered to ask for it (2026-12-22)."""
+    async def store(q, db, kid_safe):
+        return [{"appid": "1", "name": "Blocky Dungeons II", "image_url": "a", "esrb": "E10+", "type": "game"},
+                {"appid": "2", "name": "Blocky Dungeons", "image_url": "b", "esrb": "E10+", "type": "game"}]
+    monkeypatch.setattr(main, "steam_search", store)
+
+    def search(headers):
+        return {h["name"]: h for h in parent.get("/api/device/games/search?q=blocky", headers=headers).json()}
+
+    gid = add(parent, "Blocky Dungeons", "2", ["barrett"])
+    hits = search(BARRETT)
+    assert hits["Blocky Dungeons"]["game_id"] == gid and hits["Blocky Dungeons"]["points"] is None
+    assert hits["Blocky Dungeons II"]["game_id"] is None        # the sequel is still one to ask for
+    assert search(ADAM)["Blocky Dungeons"]["game_id"] is None   # approved for his brother only
+    ask = {"kind": "game", "detail": "Blocky Dungeons", "ref": "steam:2"}
+    r = parent.post("/api/device/requests", headers=BARRETT, json=ask)
+    assert r.status_code == 409 and "already have" in r.json()["detail"]
+    assert parent.post("/api/device/requests", headers=ADAM, json=ask).status_code == 201
+
+
+def test_same_game_from_another_store_is_his_too(parent):
+    parent.post("/api/parent/games", json={"title": "Fall Guys", "launcher": "epic", "image_url": "x",
+                                           "launch_ref": "0a2d9f6403244d12969e11da6713137b", "approved_for": ["adam"]})
+    assert "Fall Guys" not in [g["name"] for games in shelves(parent).values() for g in games]   # Steam's copy isn't offered

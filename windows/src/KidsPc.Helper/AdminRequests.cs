@@ -1,7 +1,9 @@
 using System.Collections.Concurrent;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Management;
 using System.Net.Http.Json;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using KidsPc.Shared;
@@ -18,8 +20,11 @@ namespace KidsPc.Helper;
 ///
 /// The box is left alone when the hub can't be reached, when the question can't be read, and while a parent has the
 /// Windows desktop open on his account: then someone is at the PC and can type the password as before.
+///
+/// A game whose launcher always needs these rights (<see cref="AskForAdmin"/>) never brings the box up: its start is
+/// caught here, and the launcher is started again with the rights once a parent said yes.
 /// </summary>
-public sealed class AdminRequests(HttpClient http, DeviceConfig cfg, StateCache cache, EventQueue events, ILogger<AdminRequests> log) : BackgroundService
+public sealed class AdminRequests(HttpClient http, DeviceConfig cfg, StateCache cache, EventQueue events, ILogger<AdminRequests> log, GameLibrary? library = null) : BackgroundService
 {
     private sealed record Ask(string Exe, string Args, string Sha256, string Program);
     private sealed record Answer(int Id, string State);
@@ -63,10 +68,45 @@ public sealed class AdminRequests(HttpClient http, DeviceConfig cfg, StateCache 
             try
             {
                 FollowOwn();
-                if (Sessions.KidIsAtConsole(cfg.KidUser)) await LookAsync(Sessions.ConsoleSessionId, ct);
+                if (Sessions.KidIsAtConsole(cfg.KidUser))
+                {
+                    await SwapAsync((int)Sessions.ConsoleSessionId, ct);
+                    await LookAsync(Sessions.ConsoleSessionId, ct);
+                }
             }
             catch (Exception ex) when (ex is not OperationCanceledException) { log.LogWarning("administrator box: {Msg}", ex.Message); }
             await Task.Delay(TimeSpan.FromSeconds(1), ct);
+        }
+    }
+
+    /// <summary>The game's launcher just came up with his ordinary rights: close it, and start it with administrator rights
+    /// if a parent allows that every time. Otherwise ask them; their yes starts it.</summary>
+    private async Task SwapAsync(int session, CancellationToken ct)
+    {
+        foreach (var p in Process.GetProcessesByName(AskForAdmin.ProcessName))
+        {
+            using (p)
+            {
+                AdminWish wish;
+                try
+                {
+                    if (p.SessionId != session || Own.ContainsKey(p.Id) || IsElevated(p)) continue;
+                    if (p.MainModule?.FileName is not { } exe || !AskForAdmin.IsLauncher(exe)) continue;
+                    if (ConsentBox.Split(exe, ConsentBox.CommandLine(p.Id)) is not { } w) continue;
+                    wish = w;
+                    p.Kill();
+                    p.WaitForExit(5000);
+                }
+                catch (Exception ex) when (ex is Win32Exception or InvalidOperationException) { continue; }   // it ended by itself
+                var outcome = await DecideAsync(wish, ownGame: true, () => { }, ct);
+                if (outcome.StartsWith(Left, StringComparison.Ordinal))
+                {
+                    outcome = "not started" + outcome[Left.Length..];
+                    Tell(int.MaxValue - 1, "That game can't start right now: this PC can't reach the home server. Try again in a minute.");
+                }
+                lock (_seen) _seen.Add(new(DateTimeOffset.Now, PcHealth.CurrentGame, wish.Exe, outcome, []));
+                log.LogInformation("{Exe} needs an administrator: {Outcome}", wish.Exe, outcome);
+            }
         }
     }
 
@@ -81,7 +121,7 @@ public sealed class AdminRequests(HttpClient http, DeviceConfig cfg, StateCache 
         lock (_seen)
         {
             _seen.Add(new(DateTimeOffset.Now, PcHealth.CurrentGame, wish?.Exe ?? "", outcome, just));
-            if (_seen.Count > 20) _seen.RemoveAt(0);
+            while (_seen.Count > 20) _seen.RemoveAt(0);
         }
         log.LogInformation("Windows asked for an administrator for {Exe}: {Outcome}", wish?.Exe ?? "something it doesn't name", outcome);
     }
@@ -96,6 +136,38 @@ public sealed class AdminRequests(HttpClient http, DeviceConfig cfg, StateCache 
             events.Add("tool_blocked", Path.GetFileNameWithoutExtension(wish.Exe) + " (as administrator)");
             return "closed: one of Windows' own tools";
         }
+        if (EpicAlreadyDone(wish) is { } game)
+        {
+            Close(box);
+            return game;
+        }
+        return await DecideAsync(wish, ownGame: false, () => Close(box), ct);
+    }
+
+    /// <summary>The Epic launcher wants to install Easy Anti-Cheat for a game that has it already. No parent has to decide
+    /// that, and their yes wouldn't help: the launcher only sees its own box closed. It is told that the step is done
+    /// (<see cref="EpicSetup"/>), for which it has to be closed; he opens the game again. Null: not that, so ask.</summary>
+    private string? EpicAlreadyDone(AdminWish wish)
+    {
+        if (library is null || !Path.GetFileName(wish.Exe).Equals(EpicSetup.SetupExe, StringComparison.OrdinalIgnoreCase)) return null;
+        try
+        {
+            if (EpicSetup.IdIn(wish.Args) is not { } id || !EpicSetup.Installed(id)) return null;
+            var rec = library.EpicInstalls().FirstOrDefault(e => wish.Exe.StartsWith(e.Folder + "\\", StringComparison.OrdinalIgnoreCase));
+            if (rec is null) return null;
+            foreach (var p in Process.GetProcessesByName("EpicGamesLauncher")) using (p) { p.Kill(entireProcessTree: true); p.WaitForExit(5000); }
+            if (!EpicSetup.MarkDone(rec)) return null;
+            Tell(EpicReady, "Your game is ready now. Open it again.");
+            return "closed: Easy Anti-Cheat was installed already, and the Epic launcher knows it now";
+        }
+        catch (Exception ex) { log.LogWarning("Epic's setup step: {Msg}", ex.Message); return null; }
+    }
+
+    private const int EpicReady = int.MaxValue;
+    private const string Left = "left on the screen";
+
+    private async Task<string> DecideAsync(AdminWish wish, bool ownGame, Action close, CancellationToken ct)
+    {
         if (wish.Args.Length > 4000) return "left on the screen: its options are too long to show a parent";
         var ask = new Ask(wish.Exe, wish.Args, Hash(wish.Exe), NameOf(wish.Exe));
         Answer? answer;
@@ -104,7 +176,7 @@ public sealed class AdminRequests(HttpClient http, DeviceConfig cfg, StateCache 
             var r = await http.PostAsJsonAsync("/api/device/admin-asks", new
             {
                 computer = Environment.MachineName, program = ask.Program, path = ask.Exe, args = ask.Args, sha256 = ask.Sha256,
-                publisher = Publisher(ask.Exe), game = PcHealth.CurrentGame,
+                publisher = Publisher(ask.Exe), game = PcHealth.CurrentGame, own_game = ownGame,
             }, ct);
             if (!r.IsSuccessStatusCode) return $"left on the screen: the hub answered {(int)r.StatusCode}";
             answer = await r.Content.ReadFromJsonAsync<Answer>(Json.Options, ct);
@@ -112,7 +184,7 @@ public sealed class AdminRequests(HttpClient http, DeviceConfig cfg, StateCache 
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested) { return "left on the screen: the hub can't be reached"; }
         if (answer is null) return "left on the screen: the hub gave no answer";
 
-        Close(box);
+        close();
         _asks[answer.Id] = ask;
         switch (answer.State)
         {
@@ -142,6 +214,7 @@ public sealed class AdminRequests(HttpClient http, DeviceConfig cfg, StateCache 
             Own[pid] = 0;
             _ownSince = DateTimeOffset.Now;
             _asks.TryRemove(id, out _);
+            Untell(id);   // "needs a grown-up's OK" is answered
             events.Add("admin_ran", ask.Program);
             log.LogInformation("started {Exe} as administrator (process {Pid})", ask.Exe, pid);
             return (true, "running");
@@ -155,13 +228,49 @@ public sealed class AdminRequests(HttpClient http, DeviceConfig cfg, StateCache 
         return (false, why);
     }
 
+    /// <summary>Windows takes the box's exit code for the answer. 1223 is what it gives when someone presses No, which programs
+    /// take quietly. Killed the ordinary way (-1), the program that asked shows "This operation has been cancelled due to
+    /// restrictions in effect on this computer". Never 0: that would be a yes.</summary>
     private static void Close(Process box)
     {
-        try { box.Kill(); } catch { /* answered or timed out by itself */ }
+        const uint terminate = 1, cancelled = 1223;
+        var h = OpenProcess(terminate, false, box.Id);
+        if (h == IntPtr.Zero) return;       // answered or timed out by itself
+        try { TerminateProcess(h, cancelled); } finally { CloseHandle(h); }
     }
 
-    /// <summary>Negative numbers: they must not clash with the parents' own messages, which are numbered by the hub.</summary>
-    private void Tell(int id, string text) => cache.AddMessage(new ParentMessage(-id, "This PC", text, DateTimeOffset.Now));
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern IntPtr OpenProcess(uint access, [MarshalAs(UnmanagedType.Bool)] bool inherit, int pid);
+    [DllImport("kernel32.dll", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool TerminateProcess(IntPtr process, uint code);
+    [DllImport("kernel32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool CloseHandle(IntPtr handle);
+    [DllImport("advapi32.dll", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+    [DllImport("advapi32.dll", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetTokenInformation(IntPtr token, int kind, out int value, int length, out int needed);
+
+    /// <summary>Whether it has administrator rights already: the copy started here, or one that copy started.</summary>
+    private static bool IsElevated(Process p)
+    {
+        const uint query = 8;
+        const int tokenElevation = 20;
+        if (!OpenProcessToken(p.Handle, query, out var token)) throw new Win32Exception();
+        try { return GetTokenInformation(token, tokenElevation, out var on, sizeof(int), out _) ? on != 0 : throw new Win32Exception(); }
+        finally { CloseHandle(token); }
+    }
+
+    private readonly ConcurrentDictionary<int, int> _told = new();   // what a message is about (a request's number) -> the message's
+    private int _message = -Random.Shared.Next(1, 1_000_000_000);
+
+    /// <summary>One message per subject: a newer one takes the place of the older. Each has a number of its own, so it shows
+    /// even when he pressed OK on the last one. Negative: they must not clash with the parents' own messages, which are
+    /// numbered by the hub.</summary>
+    private void Tell(int subject, string text)
+    {
+        Untell(subject);
+        var id = Interlocked.Decrement(ref _message);
+        _told[subject] = id;
+        cache.AddMessage(new ParentMessage(id, "This PC", text, DateTimeOffset.Now));
+    }
+
+    private void Untell(int subject) { if (_told.TryRemove(subject, out var id)) cache.RemoveMessage(id); }
 
     private static string Hash(string file)
     {

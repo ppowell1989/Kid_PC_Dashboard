@@ -6,6 +6,10 @@ namespace KidsPc.Shell;
 
 public partial class App : Application
 {
+    /// <summary>Windows draws a dotted outline around whatever has the keyboard once a key is used, and a controller's
+    /// buttons are keys: it stood around the whole list of games on Barrett's PC (2026-12-24). None, unless a style asks.</summary>
+    static App() => FrameworkElement.FocusVisualStyleProperty.OverrideMetadata(typeof(System.Windows.Controls.Control), new FrameworkPropertyMetadata(null));
+
     private static int _restarts;
     private static Mutex? _single;
 
