@@ -558,7 +558,7 @@ span.namepill { display: inline-flex; align-items: center; font-weight: 800; }
   nav button:focus-visible { outline-color: #fff; }
   nav .phonetab, #kidSwitch, .chathead .back, [data-panel="setting"] > .back { display: none; }
   #sideKids { display: grid; gap: 4px; }
-  #sideKids .avatar { width: 26px; height: 26px; font-size: .85rem; }
+  #sideKids .avatar { width: 26px; height: 26px; font-size: .85rem; box-shadow: 0 0 0 2px #fff; }
   .badge:not(:empty) { position: static; margin-left: auto; box-shadow: none; }
   h2.title { font-size: 1.7rem; margin: 0 0 20px; }
   #toast { bottom: 28px; left: calc(50% + 116px); }

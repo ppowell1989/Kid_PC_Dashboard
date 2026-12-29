@@ -5,7 +5,7 @@ from PIL import Image
 
 out = Path(__file__).resolve().parents[1] / "assets/shots"; out.mkdir(exist_ok=True)
 KID = "home catalogue lock warning chat-friend family themes blocks-home royale-home speedway-home retro-home clean-home".split()
-DASH = "phone-home phone-requests phone-activity phone-screentime phone-messages laptop-games laptop-screentime laptop-web laptop-family".split()
+DASH = "phone-home phone-requests phone-activity phone-screentime phone-messages laptop-games laptop-screentime laptop-web laptop-pc".split()
 for folder, names, width in ((sys.argv[1], KID, 1500), (sys.argv[2], DASH, 1500)):
     for n in names:
         im = Image.open(Path(folder) / f"{n}.png").convert("RGB")
