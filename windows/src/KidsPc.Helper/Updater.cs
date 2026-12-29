@@ -217,7 +217,7 @@ public sealed class Updater(HttpClient http, DeviceConfig cfg, StateCache cache,
         log.LogInformation("signing the kid out to install {Version} (restart after: {Restart}, asked by: {By})", version, restart, askedBy ?? "nobody");
         var then = restart ? "This PC will restart in a moment." : "You will be signed out for a moment.";
         var told = -(int)(DateTimeOffset.Now.ToUnixTimeSeconds() & 0x3FFFFFFF);
-        cache.AddMessage(new ParentMessage(told, askedBy ?? "Kids PC",
+        cache.AddMessage(new ParentMessage(told, askedBy ?? "GameBoundaries",
             askedBy is null ? $"Installing an update. {then}" : $"{askedBy} is installing an update. {then}", DateTimeOffset.Now));
         await Task.Delay(TimeSpan.FromSeconds(8), ct);      // long enough for the shell to show it
         if (askedBy is null && !MayInterrupt(shells, rightAway))    // he started something in those seconds: later, then
@@ -248,7 +248,7 @@ public sealed class Updater(HttpClient http, DeviceConfig cfg, StateCache cache,
             _signingOutUntil = DateTimeOffset.MinValue;
             // He may already be signed out. On a PC that signs him in by itself, never leave him at a password prompt.
             if (restart && Process.GetProcessesByName("KidsPcShell").Length == 0)
-                Process.Start(new ProcessStartInfo("shutdown.exe", "/r /t 5 /c \"Kids PC is restarting.\"") { UseShellExecute = false, CreateNoWindow = true });
+                Process.Start(new ProcessStartInfo("shutdown.exe", "/r /t 5 /c \"GameBoundaries is restarting.\"") { UseShellExecute = false, CreateNoWindow = true });
             throw;
         }
     }
@@ -351,7 +351,7 @@ public sealed class Updater(HttpClient http, DeviceConfig cfg, StateCache cache,
           else { Copy-Item -Recurse -Force "$Staged\Shell\*" "$InstallDir\Shell\"; Log "shell copied" }
         } catch { Log ($_ | Out-String) }
         Start-Service KidsPcHelper
-        if ($Restart) { Log "restarting so the kid is signed back in"; shutdown.exe /r /t 5 /c "Kids PC update installed." }
+        if ($Restart) { Log "restarting so the kid is signed back in"; shutdown.exe /r /t 5 /c "GameBoundaries update installed." }
         Log "done"
         """;
 

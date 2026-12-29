@@ -25,7 +25,7 @@ targets:
     info:
       path: KidsPCParent/Info.plist
       properties:
-        CFBundleDisplayName: Kids PC
+        CFBundleDisplayName: GameBoundaries
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
@@ -33,7 +33,7 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         ITSAppUsesNonExemptEncryption: false
-        NSLocalNetworkUsageDescription: Kids PC talks to your family's hub on your home network.
+        NSLocalNetworkUsageDescription: GameBoundaries talks to your family's hub on your home network.
         NSCameraUsageDescription: To send a photo in a chat with the kids.
         NSPhotoLibraryUsageDescription: To send a picture in a chat with the kids.
         NSMicrophoneUsageDescription: To talk in a voice call with the kids.

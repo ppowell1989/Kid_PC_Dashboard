@@ -330,7 +330,7 @@ def manifest(code: str, db: DB = Depends(get_db), settings: Settings = Depends(g
     kids = _kids_of(settings, friends.of_link(db, code))
     name = "Chat with " + " & ".join(k.name for k in kids) if kids else "Family chat"
     return JSONResponse({"name": name, "short_name": "Chat", "start_url": f"/join/{code}", "scope": "/join/", "display": "standalone",
-                         "background_color": "#f4f7fc", "theme_color": "#f4f7fc",
+                         "background_color": "#eaf2ff", "theme_color": "#eaf2ff",
                          "icons": [{"src": f"/join/icon-{s}.png", "sizes": f"{s}x{s}", "type": "image/png"} for s in (192, 512)]},
                         media_type="application/manifest+json")
 

@@ -24,7 +24,7 @@ public partial class MainWindow
                 {
                     var hits = await _helper.GetAsync<List<KidsPc.Shared.GameHit>>(new KidsPc.Shared.PipeRequest("game_search", Detail: "space"));
                     ShowAsk(hits![2]);
-                    AskNote.Text = "Barrett has it and we want to build rockets together";
+                    AskNote.Text = "Nora has it and we want to build rockets together";
                 }
                 break;
             case "chat":
@@ -44,7 +44,7 @@ public partial class MainWindow
                 await PollConvsAsync();
                 ToggleChat(this, new RoutedEventArgs());
                 await Task.Delay(300);
-                ShowGroupAsk(["kid:barrett", "friend:b", "relative:d"], "Minecraft weekend");
+                ShowGroupAsk(["kid:nora", "friend:b", "relative:d"], "Minecraft weekend");
                 break;
             case "new-message":   // Max and Mom wrote while he was playing: their cards and "All chats" say so
                 await PollConvsAsync();
@@ -93,7 +93,7 @@ public partial class MainWindow
                 await PollCallsAsync();
                 break;
             case "family":
-                await OpenVoiceAsync(family: true);   // Barrett is "in family voice" on the card behind it
+                await OpenVoiceAsync(family: true);   // Nora is "in family voice" on the card behind it
                 break;
         }
     }

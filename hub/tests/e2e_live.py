@@ -97,7 +97,7 @@ def run(a) -> int:
     r = F.get("/healthz")
     check("hub answers /healthz", r.status_code == 200 and r.json().get("ok"), r.text)
     r = F.get("/")
-    check("dashboard page loads", r.status_code == 200 and "Kids PC" in r.text)
+    check("dashboard page loads", r.status_code == 200 and "GameBoundaries" in r.text)
     for asset in ("/static/app.js", "/static/app.css"):
         check(f"{asset} served", F.get(asset).status_code == 200)
     check("device API refuses no token", F.get("/api/device/rules").status_code == 401)

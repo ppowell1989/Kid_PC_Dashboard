@@ -16,6 +16,7 @@ public static class Theme
 {
     public static readonly ThemeInfo[] All =
     [
+        new("court",    "Playground",  "Painted lines, bright colours", "Court", "#CFE1FF", "#FFFFFF", "#2F5BEA", "#14213D"),
         new("clean",    "Clean",       "Light and calm",            "Clean",    "#EEF3FB", "#FFFFFF", "#3D6BF5", "#18213A"),
         new("blocks",   "Blocks",      "A blocky world to build in", "Blocks",   "#7EC8F2", "#F3ECDC", "#4E9A2E", "#2B2118"),
         new("royale",   "Royale",      "Loud, bright, party time",  "Royale",   "#5A28C8", "#1B1464", "#FFD400", "#FFFFFF"),

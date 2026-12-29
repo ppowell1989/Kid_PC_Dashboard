@@ -6,10 +6,11 @@
 #>
 param([Parameter(Mandatory)] [string] $BuildDir, [string] $Out = "shots", [int] $Width = 1920, [int] $Height = 1080)
 $ErrorActionPreference = "Stop"
-# Every screen in the default look, then a few screens in each of the other themes. "theme/scene"; no theme = clean.
+# Every screen in the default look, then a few screens in each of the other themes. "theme/scene"; no theme = court.
 $shots = "home", "catalogue", "search", "ask", "ask-short", "chat", "chat-friend", "chat-group", "chat-ask-group", "voice", "calling", "friends", "call", "family", "new-message", "warning", "time-card", "time-up", "time-finish", "asked", "lock-ask", "lock", "themes", "power", "stores", "stuck", "sound", "site-ask", "site-open",
          "tour", "tour-games", "tour-family", "tour-time", "tour-points", "tour-more", "tour-chat", "tour-web", "tour-themes", "tour-bar", "tour-keys", "tour-picks", "tour-plain",
          "blocks/tour", "blocks/tour-games", "royale/tour-time", "speedway/tour-more", "retro/tour-games", "retro/tour-keys", "retro/tour-picks", "blocks/tour-keys",
+         "clean/home", "clean/catalogue", "clean/lock",
          "blocks/home", "blocks/new-message", "blocks/asked", "blocks/catalogue", "blocks/ask", "blocks/voice", "blocks/friends", "blocks/call", "blocks/family", "blocks/themes", "blocks/power", "blocks/stores", "blocks/stuck", "blocks/site-ask", "retro/site-ask",
          "royale/home", "royale/catalogue", "royale/chat", "royale/chat-friend", "royale/chat-group", "royale/chat-ask-group", "royale/lock", "royale/stores", "royale/sound",
          "speedway/home", "speedway/tour-chat", "speedway/new-message", "speedway/catalogue", "speedway/warning", "blocks/time-card", "royale/time-card", "speedway/time-card", "retro/time-card", "speedway/stores", "speedway/sound",
@@ -30,8 +31,8 @@ Write-Host "Screen is $($bounds.Width)x$($bounds.Height)"
 
 $fail = 0
 foreach ($shot in $shots) {
-  $theme, $scene = if ($shot -match "/") { $shot -split "/" } else { "clean", $shot }
-  $name = if ($theme -eq "clean") { $scene } else { "$theme-$scene" }
+  $theme, $scene = if ($shot -match "/") { $shot -split "/" } else { "court", $shot }
+  $name = if ($theme -eq "court") { $scene } else { "$theme-$scene" }
   Remove-Item "$Out\voice-page.txt" -ErrorAction SilentlyContinue
   $p = Start-Process $exe -ArgumentList "--demo", $scene, "--theme", $theme -PassThru
   Start-Sleep 9     # window up, game art downloaded

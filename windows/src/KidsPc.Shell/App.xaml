@@ -6,7 +6,7 @@
     <ResourceDictionary>
       <!-- The look lives in one theme file (Themes\*.xaml). Theme.cs swaps this entry for the kid's choice. -->
       <ResourceDictionary.MergedDictionaries>
-        <ResourceDictionary Source="/KidsPcShell;component/Themes/Clean.xaml"/>
+        <ResourceDictionary Source="/KidsPcShell;component/Themes/Court.xaml"/>
       </ResourceDictionary.MergedDictionaries>
 
       <!-- No dotted keyboard outline from Windows anywhere: the controller's ring shows what is picked (see App.xaml.cs too). -->

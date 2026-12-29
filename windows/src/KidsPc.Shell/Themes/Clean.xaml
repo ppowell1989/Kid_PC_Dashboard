@@ -1,7 +1,7 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:sys="clr-namespace:System;assembly=System.Runtime">
-  <!-- Clean: light and calm. White rounded cards, one blue accent. The default.
+  <!-- Clean: light and calm. White rounded cards, one blue accent.
        A theme is this one file: a set of colours, fonts and corner sizes, plus which control shapes to use
        (Styles\Flat.xaml or Styles\Chunky.xaml). To add a theme, copy this file, change the values, and add a
        line to Theme.All in Theme.cs. Every key below must be present. -->
