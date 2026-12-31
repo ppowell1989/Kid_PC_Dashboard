@@ -84,3 +84,16 @@ launcher" / "Download the New Launcher". Patrick: "there should be a launcher th
   Java; with neither, his screen shows the Store launcher's page, where one press of Install puts it on.
 - Once the Store launcher is set up for the kid, the old launcher is uninstalled (msiexec /x). Worlds stay in `.minecraft`.
 - "Check the PC" has a `minecraft_launcher` section: where Windows has it, the app id for the kid, and each install step.
+
+## The boys' own modded server ("Ships and Ores")
+
+A Minecraft Java server on the TrueNAS that matches the "Ships and Ores" profile on both kid PCs: Minecraft 1.20.1, Forge 47.4.32
+and the same six mod files.
+
+    sudo bash deploy/truenas-minecraft-setup.sh <pool> [port]      # port 25566 unless you name another
+
+- Home network only: don't forward the port. Only the accounts in `whitelist.json` can join.
+- To let someone else in, on the TrueNAS: `sudo docker exec minecraft-ships rcon-cli whitelist add <Minecraft name>`.
+- The boys keep their things when they die (`keepInventory`), set each time the server starts.
+- The world is in `/mnt/<pool>/apps/minecraft-ships/data`; nightly copies are in `backups` beside it and are kept a week.
+- Running the script again keeps the world. Change mods here and on both PCs together, or the game refuses to join.
