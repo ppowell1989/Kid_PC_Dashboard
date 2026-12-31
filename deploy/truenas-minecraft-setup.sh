@@ -67,13 +67,14 @@ rm -rf "$DATA/mods"; mv "$NEW" "$DATA/mods"; chmod 755 "$DATA/mods"
 chown -R "$RUN_AS:$RUN_AS" "$DATA" "$ROOT/backups"
 
 # Flying is allowed because the server otherwise kicks anyone standing on a moving ship.
+# The boys keep their things when they die (set at every start).
 docker run -d --name minecraft-ships --restart unless-stopped --stop-timeout 90 --memory 8g \
   --security-opt no-new-privileges --env-file "$ENVF" -v "$DATA:/data" -p "$PORT:25565" \
   -e EULA=TRUE -e UID="$RUN_AS" -e GID="$RUN_AS" -e TYPE=FORGE -e VERSION=1.20.1 -e FORGE_VERSION="$FORGE" \
   -e INIT_MEMORY=2G -e MAX_MEMORY=6G -e TZ=America/New_York \
   -e ONLINE_MODE=TRUE -e ENABLE_WHITELIST=TRUE -e ENFORCE_WHITELIST=TRUE -e OP_PERMISSION_LEVEL=2 \
   -e ALLOW_FLIGHT=TRUE -e SPAWN_PROTECTION=0 -e MODE=survival -e DIFFICULTY=normal -e MAX_PLAYERS=8 \
-  -e MOTD="Ships and Ores" "$SERVER_IMAGE" >/dev/null
+  -e RCON_CMDS_STARTUP="gamerule keepInventory true" -e MOTD="Ships and Ores" "$SERVER_IMAGE" >/dev/null
 
 echo "Starting. The first time takes a few minutes, while it makes the world."
 for i in $(seq 120); do

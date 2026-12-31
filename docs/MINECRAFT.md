@@ -94,5 +94,6 @@ and the same six mod files.
 
 - Home network only: don't forward the port. Only the accounts in `whitelist.json` can join.
 - To let someone else in, on the TrueNAS: `sudo docker exec minecraft-ships rcon-cli whitelist add <Minecraft name>`.
+- The boys keep their things when they die (`keepInventory`), set each time the server starts.
 - The world is in `/mnt/<pool>/apps/minecraft-ships/data`; nightly copies are in `backups` beside it and are kept a week.
 - Running the script again keeps the world. Change mods here and on both PCs together, or the game refuses to join.
